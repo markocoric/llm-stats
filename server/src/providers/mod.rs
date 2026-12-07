@@ -3,16 +3,13 @@
 //! Each adapter converts a provider-specific payload into [`NormalizedSnapshot`].
 //! Adapters never touch the database and never log secrets.
 
-pub mod anthropic;
 pub mod deepseek;
 pub mod ollama;
-pub mod openai;
 pub mod qwen;
 
 use std::fmt;
 use std::str::FromStr;
 
-use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -24,8 +21,6 @@ pub enum ProviderKind {
     Ollama,
     DeepSeek,
     QwenTokenPlan,
-    OpenAi,
-    Anthropic,
 }
 
 impl ProviderKind {
@@ -34,15 +29,13 @@ impl ProviderKind {
             Self::Ollama => "ollama",
             Self::DeepSeek => "deepseek",
             Self::QwenTokenPlan => "qwen_token_plan",
-            Self::OpenAi => "openai",
-            Self::Anthropic => "anthropic",
         }
     }
 
     /// Unit used for error snapshots when no provider payload is available.
     pub fn default_unit(self) -> Unit {
         match self {
-            Self::Ollama | Self::DeepSeek | Self::OpenAi | Self::Anthropic => Unit::Usd,
+            Self::Ollama | Self::DeepSeek => Unit::Usd,
             Self::QwenTokenPlan => Unit::Percent,
         }
     }
@@ -62,8 +55,6 @@ impl FromStr for ProviderKind {
             "ollama" => Ok(Self::Ollama),
             "deepseek" => Ok(Self::DeepSeek),
             "qwen_token_plan" | "qwen" => Ok(Self::QwenTokenPlan),
-            "openai" => Ok(Self::OpenAi),
-            "anthropic" | "claude" => Ok(Self::Anthropic),
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -166,7 +157,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
     match kind {
         ProviderKind::Ollama => ollama::quota_windows(&value),
         ProviderKind::QwenTokenPlan => qwen::quota_windows(&value),
-        ProviderKind::DeepSeek | ProviderKind::OpenAi | ProviderKind::Anthropic => Vec::new(),
+        ProviderKind::DeepSeek => Vec::new(),
     }
 }
 
@@ -181,69 +172,7 @@ pub async fn fetch(
         ProviderKind::Ollama => ollama::fetch(client, secret).await,
         ProviderKind::DeepSeek => deepseek::fetch(client, secret).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
-        ProviderKind::OpenAi => openai::fetch(client, secret, config).await,
-        ProviderKind::Anthropic => anthropic::fetch(client, secret, config).await,
     }
-}
-
-/// Optional monthly budget configured on an account.
-///
-/// OpenAI and Anthropic only expose spend, not a prepaid balance. A budget
-/// turns that spend into a limit/remaining pair the dashboard can display:
-///
-/// ```json
-/// { "monthly_budget_usd": 100 }
-/// ```
-pub(crate) fn parse_monthly_budget(config: &Value) -> Result<Option<f64>, ProviderError> {
-    let Some(raw) = config.get("monthly_budget_usd") else {
-        return Ok(None);
-    };
-    if raw.is_null() {
-        return Ok(None);
-    }
-    let value = raw.as_f64().ok_or_else(|| {
-        ProviderError::Config("config.monthly_budget_usd must be a number".to_string())
-    })?;
-    if !value.is_finite() || value <= 0.0 || value > 1_000_000.0 {
-        return Err(ProviderError::Config(
-            "config.monthly_budget_usd must be greater than 0 and at most 1000000".to_string(),
-        ));
-    }
-    Ok(Some(value))
-}
-
-/// UTC boundaries of the current billing month: `(start, next month start)`.
-///
-/// Cost reports are bucketed daily in UTC, so the month window is computed the
-/// same way to keep month-to-date totals aligned with provider invoices.
-pub(crate) fn month_window(
-    now: DateTime<Utc>,
-) -> Result<(DateTime<Utc>, DateTime<Utc>), ProviderError> {
-    let invalid = || {
-        ProviderError::InvalidResponse("could not compute the current month window".to_string())
-    };
-
-    let (next_year, next_month) = if now.month() == 12 {
-        (now.year().checked_add(1).ok_or_else(invalid)?, 1)
-    } else {
-        (now.year(), now.month() + 1)
-    };
-
-    let start_date = NaiveDate::from_ymd_opt(now.year(), now.month(), 1).ok_or_else(invalid)?;
-    let next_date = NaiveDate::from_ymd_opt(next_year, next_month, 1).ok_or_else(invalid)?;
-
-    let start_time = start_date.and_hms_opt(0, 0, 0).ok_or_else(invalid)?;
-    let next_time = next_date.and_hms_opt(0, 0, 0).ok_or_else(invalid)?;
-
-    Ok((
-        Utc.from_utc_datetime(&start_time),
-        Utc.from_utc_datetime(&next_time),
-    ))
-}
-
-/// Formats a UTC timestamp the way cost-report APIs expect (`2026-12-01T00:00:00Z`).
-pub(crate) fn rfc3339_utc(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// Shared JSON GET helper with explicit status classification.
@@ -252,22 +181,9 @@ pub(crate) async fn get_json(
     url: &str,
     secret: &str,
 ) -> Result<Value, ProviderError> {
-    let request = client
+    let response = client
         .get(url)
         .bearer_auth(secret)
-        .header(reqwest::header::ACCEPT, "application/json");
-    send_json(request, None).await
-}
-
-/// Sends a prepared request and decodes a JSON body.
-///
-/// `forbidden_hint` lets admin-only endpoints explain that a 403 means "this
-/// key cannot read organization data" instead of the generic credential error.
-pub(crate) async fn send_json(
-    request: reqwest::RequestBuilder,
-    forbidden_hint: Option<&str>,
-) -> Result<Value, ProviderError> {
-    let response = request
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await?;
@@ -275,14 +191,8 @@ pub(crate) async fn send_json(
     let status = response.status();
     let body = response.text().await?;
 
-    if status == reqwest::StatusCode::UNAUTHORIZED {
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         return Err(ProviderError::Unauthorized);
-    }
-    if status == reqwest::StatusCode::FORBIDDEN {
-        return Err(match forbidden_hint {
-            Some(hint) => ProviderError::Config(hint.to_string()),
-            None => ProviderError::Unauthorized,
-        });
     }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(ProviderError::RateLimited);
