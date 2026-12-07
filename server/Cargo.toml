@@ -1,0 +1,93 @@
+[package]
+name = "llm-stats-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Self-hosted multi-subscription LLM quota and balance tracker"
+license = "MIT"
+
+[lib]
+name = "llm_stats_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "llm-stats-server"
+path = "src/main.rs"
+
+[features]
+default = []
+# Remote Turso/libSQL support pulls libsql's hyper 0.14 / rustls 0.22 TLS stack,
+# which carries unpatched advisories (see README "Security"). Local file
+# databases need none of it, so remote support is opt-in at build time:
+#   cargo build --release --features turso-remote
+turso-remote = ["libsql/remote", "libsql/tls"]
+
+[dependencies]
+anyhow = "1"
+aes-gcm = "0.10"
+argon2 = "0.5"
+axum = "0.8"
+axum-extra = { version = "0.10", features = ["cookie"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dotenvy = "0.15"
+futures = "0.3"
+hmac = "0.12"
+libsql = { version = "0.10", default-features = false, features = ["core"] }
+mime_guess = "2"
+parking_lot = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", features = ["limit"] }
+tower-http = { version = "0.6", features = ["trace", "set-header", "timeout"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+zeroize = "1"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Used only by `make deb-debug`: full symbols, no optimization.
+[profile.deb-debug]
+inherits = "dev"
+debug = true
+strip = false
+panic = "abort"
+
+[package.metadata.deb]
+maintainer = "llm-stats maintainers"
+copyright = "2026, llm-stats contributors"
+extended-description = """\
+Self-hosted multi-subscription LLM quota and balance tracker.
+
+Runs a periodic poller against Ollama, DeepSeek and QwenCloud, stores
+normalized snapshots in Turso/libSQL and serves an embedded web dashboard plus
+a JSON API for the macOS menu bar client.
+"""
+depends = "$auto, ca-certificates"
+section = "utils"
+priority = "optional"
+revision = "1"
+assets = [
+    ["target/release/llm-stats-server", "usr/bin/", "755"],
+    ["debian/llm-stats-server.service", "lib/systemd/system/llm-stats-server.service", "644"],
+    ["debian/llm-stats-server.env", "etc/llm-stats/llm-stats-server.env", "600"],
+]
+maintainer-scripts = "debian/"
+

@@ -1,0 +1,9 @@
+target
+tests
+debian
+Dockerfile
+.dockerignore
+*.db
+*.db-shm
+*.db-wal
+.env

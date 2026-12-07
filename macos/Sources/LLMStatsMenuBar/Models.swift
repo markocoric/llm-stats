@@ -1,0 +1,167 @@
+import Foundation
+
+// MARK: - API models (server contract /api/v1/summary)
+
+struct Summary: Codable, Sendable {
+    let generatedAt: String
+    let totalsByCurrency: [String: Double]
+    let hasWarnings: Bool
+    let accounts: [AccountSummary]
+
+    enum CodingKeys: String, CodingKey {
+        case generatedAt = "generated_at"
+        case totalsByCurrency = "totals_by_currency"
+        case hasWarnings = "has_warnings"
+        case accounts
+    }
+}
+
+struct AccountSummary: Codable, Identifiable, Sendable {
+    let id: String
+    let label: String
+    let provider: String
+    let enabled: Bool
+    let sortOrder: Int
+    let warnThreshold: Double?
+    let isWarning: Bool
+    let latest: Snapshot?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case label
+        case provider
+        case enabled
+        case sortOrder = "sort_order"
+        case warnThreshold = "warn_threshold"
+        case isWarning = "is_warning"
+        case latest
+    }
+}
+
+struct Snapshot: Codable, Sendable {
+    let fetchedAt: String
+    let status: String
+    let errorMessage: String?
+    let unit: String
+    let remaining: Double?
+    let limitTotal: Double?
+    let used: Double?
+    let secondaryBalance: Double?
+    let secondaryLabel: String?
+    let resetAt: String?
+    let usage24hUsd: Double?
+    let usage24hTokens: Int?
+    let windows: [QuotaWindow]
+
+    enum CodingKeys: String, CodingKey {
+        case fetchedAt = "fetched_at"
+        case status
+        case errorMessage = "error_message"
+        case unit
+        case remaining
+        case limitTotal = "limit_total"
+        case used
+        case secondaryBalance = "secondary_balance"
+        case secondaryLabel = "secondary_label"
+        case resetAt = "reset_at"
+        case usage24hUsd = "usage_24h_usd"
+        case usage24hTokens = "usage_24h_tokens"
+        case windows
+    }
+
+    var isOK: Bool { status == "ok" }
+}
+
+struct QuotaWindow: Codable, Identifiable, Sendable {
+    let label: String
+    let unit: String
+    let remaining: Double?
+    let limitTotal: Double?
+    let used: Double?
+    let resetAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case label
+        case unit
+        case remaining
+        case limitTotal = "limit_total"
+        case used
+        case resetAt = "reset_at"
+    }
+
+    var id: String { "\(label)|\(resetAt ?? "")" }
+}
+
+// MARK: - Presentation helpers
+
+struct ProviderGroup: Identifiable, Sendable {
+    let id: String
+    let title: String
+    let accounts: [AccountSummary]
+}
+
+enum ProviderCatalog {
+    static let order = ["ollama", "deepseek", "qwen_token_plan"]
+
+    static func title(for provider: String) -> String {
+        switch provider {
+        case "ollama":
+            return "Ollama"
+        case "deepseek":
+            return "DeepSeek"
+        case "qwen_token_plan":
+            return "QwenCloud"
+        default:
+            return provider
+        }
+    }
+}
+
+extension AccountSummary {
+    var hasError: Bool {
+        guard let latest else { return false }
+        return !latest.isOK
+    }
+
+    /// Distinguishes the two Ollama plan shapes (and other providers) in the UI.
+    var planLabel: String? {
+        guard let latest, latest.isOK else { return nil }
+        switch latest.unit {
+        case "PERCENT":
+            return "Time limit"
+        case "USD", "CNY":
+            return latest.limitTotal == nil ? "Prepaid" : "Credit plan"
+        default:
+            return nil
+        }
+    }
+
+    /// Names the lowest quota window when it is the reason for the warning.
+    var warningSubject: String? {
+        guard isWarning, warnThreshold != nil, let latest, latest.isOK else {
+            return nil
+        }
+
+        let unit = latest.unit
+        var lowestLabel: String?
+        var lowestRemaining = latest.remaining
+
+        for window in latest.windows where window.unit == unit {
+            guard let remaining = window.remaining else { continue }
+            if let current = lowestRemaining {
+                if remaining < current {
+                    lowestRemaining = remaining
+                    lowestLabel = window.label
+                }
+            } else {
+                lowestRemaining = remaining
+                lowestLabel = window.label
+            }
+        }
+
+        if let lowestLabel {
+            return "\(lowestLabel) is below the warning threshold"
+        }
+        return "Below the warning threshold"
+    }
+}

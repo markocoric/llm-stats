@@ -1,0 +1,228 @@
+//! Snapshot repository (time-series of normalized provider readings).
+
+use std::collections::HashMap;
+
+use libsql::params;
+
+use super::{Database, DbError};
+
+pub const STATUS_OK: &str = "ok";
+pub const STATUS_ERROR: &str = "error";
+
+const SNAPSHOT_COLUMNS: &str = "id, account_id, fetched_at, status, error_message, unit, \
+     remaining, limit_total, used, secondary_balance, secondary_label, reset_at, \
+     usage_24h_usd, usage_24h_tokens, raw_json";
+
+/// A persisted, normalized provider reading.
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub id: i64,
+    pub account_id: String,
+    pub fetched_at: String,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub unit: String,
+    pub remaining: Option<f64>,
+    pub limit_total: Option<f64>,
+    pub used: Option<f64>,
+    pub secondary_balance: Option<f64>,
+    pub secondary_label: Option<String>,
+    pub reset_at: Option<String>,
+    pub usage_24h_usd: Option<f64>,
+    pub usage_24h_tokens: Option<i64>,
+    pub raw_json: String,
+}
+
+impl Snapshot {
+    pub fn is_ok(&self) -> bool {
+        self.status == STATUS_OK
+    }
+}
+
+/// Fields required to append a snapshot.
+#[derive(Debug, Clone)]
+pub struct NewSnapshot {
+    pub account_id: String,
+    pub fetched_at: String,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub unit: String,
+    pub remaining: Option<f64>,
+    pub limit_total: Option<f64>,
+    pub used: Option<f64>,
+    pub secondary_balance: Option<f64>,
+    pub secondary_label: Option<String>,
+    pub reset_at: Option<String>,
+    pub usage_24h_usd: Option<f64>,
+    pub usage_24h_tokens: Option<i64>,
+    pub raw_json: String,
+}
+
+pub async fn insert(db: &Database, snapshot: &NewSnapshot) -> Result<(), DbError> {
+    db.conn()
+        .execute(
+            "INSERT INTO snapshots \
+             (account_id, fetched_at, status, error_message, unit, remaining, limit_total, used, \
+              secondary_balance, secondary_label, reset_at, usage_24h_usd, usage_24h_tokens, raw_json) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                snapshot.account_id.clone(),
+                snapshot.fetched_at.clone(),
+                snapshot.status.clone(),
+                snapshot.error_message.clone(),
+                snapshot.unit.clone(),
+                snapshot.remaining,
+                snapshot.limit_total,
+                snapshot.used,
+                snapshot.secondary_balance,
+                snapshot.secondary_label.clone(),
+                snapshot.reset_at.clone(),
+                snapshot.usage_24h_usd,
+                snapshot.usage_24h_tokens,
+                snapshot.raw_json.clone(),
+            ],
+        )
+        .await?;
+    Ok(())
+}
+
+/// Returns the newest snapshot for every account that has one.
+pub async fn latest_all(db: &Database) -> Result<HashMap<String, Snapshot>, DbError> {
+    let sql = format!(
+        "SELECT {SNAPSHOT_COLUMNS} FROM ( \
+            SELECT {SNAPSHOT_COLUMNS}, \
+                   ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY fetched_at DESC, id DESC) AS rn \
+            FROM snapshots \
+         ) WHERE rn = 1"
+    );
+
+    let mut rows = db.conn().query(&sql, ()).await?;
+    let mut latest = HashMap::new();
+    while let Some(row) = rows.next().await? {
+        let snapshot = row_to_snapshot(&row)?;
+        latest.insert(snapshot.account_id.clone(), snapshot);
+    }
+    Ok(latest)
+}
+
+/// Returns the newest snapshot for a single account.
+pub async fn latest_for_account(
+    db: &Database,
+    account_id: &str,
+) -> Result<Option<Snapshot>, DbError> {
+    let sql = format!(
+        "SELECT {SNAPSHOT_COLUMNS} FROM snapshots \
+         WHERE account_id = ? ORDER BY fetched_at DESC, id DESC LIMIT 1"
+    );
+    let mut rows = db
+        .conn()
+        .query(&sql, params![account_id.to_string()])
+        .await?;
+    match rows.next().await? {
+        Some(row) => Ok(Some(row_to_snapshot(&row)?)),
+        None => Ok(None),
+    }
+}
+
+/// Downsampling resolution for history queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bucket {
+    /// Every stored snapshot (24h view).
+    Raw,
+    /// One point per UTC hour (7d view).
+    Hour,
+    /// One point per 6-hour quarter-day (30d view).
+    SixHours,
+}
+
+impl Bucket {
+    /// SQL window partition for this resolution, or `None` for raw rows.
+    fn partition(self) -> Option<&'static str> {
+        match self {
+            Self::Raw => None,
+            Self::Hour => Some("strftime('%Y-%m-%dT%H', fetched_at)"),
+            Self::SixHours => Some(
+                "strftime('%Y-%m-%d', fetched_at), \
+                 CAST(strftime('%H', fetched_at) AS INTEGER) / 6",
+            ),
+        }
+    }
+}
+
+/// Returns snapshots for one account at or after `since`, oldest first.
+///
+/// Non-raw buckets keep the newest snapshot inside each bucket so the chart
+/// reflects the latest reading rather than an average.
+pub async fn history(
+    db: &Database,
+    account_id: &str,
+    since: &str,
+    bucket: Bucket,
+    limit: i64,
+) -> Result<Vec<Snapshot>, DbError> {
+    let sql = match bucket.partition() {
+        None => format!(
+            "SELECT {SNAPSHOT_COLUMNS} FROM snapshots \
+             WHERE account_id = ? AND fetched_at >= ? \
+             ORDER BY fetched_at ASC, id ASC LIMIT ?"
+        ),
+        Some(partition) => format!(
+            "SELECT {SNAPSHOT_COLUMNS} FROM ( \
+                SELECT {SNAPSHOT_COLUMNS}, \
+                       ROW_NUMBER() OVER ( \
+                           PARTITION BY {partition} \
+                           ORDER BY fetched_at DESC, id DESC \
+                       ) AS rn \
+                FROM snapshots \
+                WHERE account_id = ? AND fetched_at >= ? \
+             ) WHERE rn = 1 ORDER BY fetched_at ASC, id ASC LIMIT ?"
+        ),
+    };
+
+    let mut rows = db
+        .conn()
+        .query(
+            &sql,
+            params![account_id.to_string(), since.to_string(), limit],
+        )
+        .await?;
+
+    let mut snapshots = Vec::new();
+    while let Some(row) = rows.next().await? {
+        snapshots.push(row_to_snapshot(&row)?);
+    }
+    Ok(snapshots)
+}
+
+/// Deletes snapshots older than `cutoff` and returns roughly how many were removed.
+pub async fn prune_before(db: &Database, cutoff: &str) -> Result<u64, DbError> {
+    let affected = db
+        .conn()
+        .execute(
+            "DELETE FROM snapshots WHERE fetched_at < ?",
+            params![cutoff.to_string()],
+        )
+        .await?;
+    // `execute` already reports the number of affected rows.
+    Ok(affected)
+}
+
+fn row_to_snapshot(row: &libsql::Row) -> Result<Snapshot, DbError> {
+    Ok(Snapshot {
+        id: row.get(0)?,
+        account_id: row.get(1)?,
+        fetched_at: row.get(2)?,
+        status: row.get(3)?,
+        error_message: row.get(4)?,
+        unit: row.get(5)?,
+        remaining: row.get(6)?,
+        limit_total: row.get(7)?,
+        used: row.get(8)?,
+        secondary_balance: row.get(9)?,
+        secondary_label: row.get(10)?,
+        reset_at: row.get(11)?,
+        usage_24h_usd: row.get(12)?,
+        usage_24h_tokens: row.get(13)?,
+        raw_json: row.get(14)?,
+    })
+}

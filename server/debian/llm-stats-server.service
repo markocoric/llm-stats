@@ -1,0 +1,31 @@
+[Unit]
+Description=llm-stats server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=llmstats
+Group=llmstats
+WorkingDirectory=/var/lib/llm-stats
+EnvironmentFile=/etc/llm-stats/llm-stats-server.env
+ExecStart=/usr/bin/llm-stats-server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+UMask=0077
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/llm-stats
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

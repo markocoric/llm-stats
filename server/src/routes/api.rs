@@ -1,0 +1,642 @@
+//! Versioned JSON API (`/api/v1`).
+
+use std::collections::BTreeMap;
+use std::str::FromStr;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::Json;
+use axum_extra::extract::cookie::{Cookie, CookieJar};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use crate::auth::{self, SESSION_COOKIE_NAME};
+use crate::db;
+use crate::db::accounts::{self, Account, AccountChanges, NewAccount};
+use crate::db::snapshots::{self, Bucket, Snapshot};
+use crate::error::ApiError;
+use crate::poller::{RefreshAllOutcome, RefreshOutcome};
+use crate::providers::{safe_add, ProviderKind, QuotaWindow};
+use crate::state::{self, AppState};
+use crate::VERSION;
+
+// ---------------------------------------------------------------------------
+// Health
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct HealthResponse {
+    pub status: &'static str,
+    pub version: &'static str,
+}
+
+pub async fn health() -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "ok",
+        version: VERSION,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Login / logout
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SimpleResponse {
+    pub ok: bool,
+}
+
+pub async fn login(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(body): Json<LoginRequest>,
+) -> Result<(CookieJar, Json<SimpleResponse>), ApiError> {
+    // Throttle before any Argon2id work so brute force and CPU-exhaustion
+    // attempts are rejected cheaply.
+    if !state.login_throttle.allow() {
+        return Err(ApiError::TooManyRequests {
+            retry_after_secs: state::LOGIN_WINDOW_SECS,
+        });
+    }
+
+    if body.password.is_empty() {
+        return Err(ApiError::BadRequest("password is required".to_string()));
+    }
+
+    let valid =
+        auth::verify_admin_password(state.config.admin_password_hash.as_str(), &body.password)
+            .await?;
+
+    if !valid {
+        return Err(ApiError::Unauthorized);
+    }
+
+    let session = state.sessions.issue(state.config.session_ttl);
+    let cookie = auth::session_cookie(session, state.config.cookie_secure);
+    Ok((jar.add(cookie), Json(SimpleResponse { ok: true })))
+}
+
+pub async fn logout(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> (CookieJar, Json<SimpleResponse>) {
+    // Server-side revocation: the signed epoch is bumped, so a copied or
+    // stolen cookie stops working immediately, not just the local one.
+    state.sessions.revoke_all();
+    (
+        jar.remove(Cookie::from(SESSION_COOKIE_NAME)),
+        Json(SimpleResponse { ok: true }),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Summary
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct SummaryResponse {
+    pub generated_at: String,
+    pub totals_by_currency: BTreeMap<String, f64>,
+    pub has_warnings: bool,
+    pub accounts: Vec<AccountView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AccountView {
+    pub id: String,
+    pub label: String,
+    pub provider: String,
+    pub enabled: bool,
+    pub sort_order: i64,
+    pub warn_threshold: Option<f64>,
+    pub is_warning: bool,
+    pub config: Value,
+    pub created_at: String,
+    pub updated_at: String,
+    pub latest: Option<SnapshotView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SnapshotView {
+    pub fetched_at: String,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub unit: String,
+    pub remaining: Option<f64>,
+    pub limit_total: Option<f64>,
+    pub used: Option<f64>,
+    pub secondary_balance: Option<f64>,
+    pub secondary_label: Option<String>,
+    pub reset_at: Option<String>,
+    pub usage_24h_usd: Option<f64>,
+    pub usage_24h_tokens: Option<i64>,
+    /// Additional provider quota windows (e.g. Ollama legacy session + weekly).
+    pub windows: Vec<QuotaWindow>,
+}
+
+impl SnapshotView {
+    fn for_provider(snapshot: &Snapshot, provider: &str) -> Self {
+        let mut view = Self::from(snapshot);
+        view.windows = visible_windows(provider, snapshot);
+        view
+    }
+}
+
+impl From<&Snapshot> for SnapshotView {
+    fn from(snapshot: &Snapshot) -> Self {
+        Self {
+            fetched_at: snapshot.fetched_at.clone(),
+            status: snapshot.status.clone(),
+            error_message: snapshot.error_message.clone(),
+            unit: snapshot.unit.clone(),
+            remaining: snapshot.remaining,
+            limit_total: snapshot.limit_total,
+            used: snapshot.used,
+            secondary_balance: snapshot.secondary_balance,
+            secondary_label: snapshot.secondary_label.clone(),
+            reset_at: snapshot.reset_at.clone(),
+            usage_24h_usd: snapshot.usage_24h_usd,
+            usage_24h_tokens: snapshot.usage_24h_tokens,
+            windows: Vec::new(),
+        }
+    }
+}
+
+/// Returns extra windows that are not already represented by the primary metric.
+fn visible_windows(provider: &str, snapshot: &Snapshot) -> Vec<QuotaWindow> {
+    let kind = match ProviderKind::from_str(provider) {
+        Ok(kind) => kind,
+        Err(_) => return Vec::new(),
+    };
+
+    let mut windows = crate::providers::quota_windows(kind, &snapshot.raw_json);
+    windows.retain(|window| !matches_primary(window, snapshot));
+    windows
+}
+
+fn matches_primary(window: &QuotaWindow, snapshot: &Snapshot) -> bool {
+    if window.unit.as_str() != snapshot.unit.as_str() {
+        return false;
+    }
+    let remaining_matches = match (window.remaining, snapshot.remaining) {
+        (Some(left), Some(right)) => (left - right).abs() < 1e-6,
+        (None, None) => true,
+        _ => false,
+    };
+    remaining_matches && window.reset_at == snapshot.reset_at
+}
+
+pub async fn summary(State(state): State<AppState>) -> Result<Json<SummaryResponse>, ApiError> {
+    Ok(Json(build_summary(&state).await?))
+}
+
+async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
+    let accounts = accounts::list(&state.db, false).await?;
+    let mut latest = snapshots::latest_all(&state.db).await?;
+
+    let mut totals_by_currency: BTreeMap<String, f64> = BTreeMap::new();
+    let mut has_warnings = false;
+    let mut views = Vec::with_capacity(accounts.len());
+
+    for account in &accounts {
+        let snapshot = latest.remove(&account.id);
+
+        if is_warning(account, snapshot.as_ref()) {
+            has_warnings = true;
+        }
+
+        if account.enabled {
+            if let Some(snapshot) = snapshot.as_ref().filter(|snapshot| snapshot.is_ok()) {
+                if let Some(remaining) = snapshot.remaining.filter(|value| value.is_finite()) {
+                    if matches!(snapshot.unit.as_str(), "USD" | "CNY") {
+                        let entry = totals_by_currency
+                            .entry(snapshot.unit.clone())
+                            .or_insert(0.0);
+                        // Money aggregation is overflow-safe: non-finite sums are
+                        // rejected instead of silently poisoning the total.
+                        if let Some(sum) = safe_add(*entry, remaining) {
+                            *entry = sum;
+                        }
+                    }
+                }
+            }
+        }
+
+        views.push(account_view(account, snapshot));
+    }
+
+    Ok(SummaryResponse {
+        generated_at: db::now_rfc3339(),
+        totals_by_currency,
+        has_warnings,
+        accounts: views,
+    })
+}
+
+fn account_view(account: &Account, latest: Option<Snapshot>) -> AccountView {
+    let is_warning = is_warning(account, latest.as_ref());
+    let config = match account.parse_config() {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::warn!(
+                account_id = %account.id,
+                %error,
+                "config_json could not be parsed for API output"
+            );
+            Value::Null
+        }
+    };
+
+    AccountView {
+        id: account.id.clone(),
+        label: account.label.clone(),
+        provider: account.provider.clone(),
+        enabled: account.enabled,
+        sort_order: account.sort_order,
+        warn_threshold: account.warn_threshold,
+        is_warning,
+        config,
+        created_at: account.created_at.clone(),
+        updated_at: account.updated_at.clone(),
+        latest: latest
+            .as_ref()
+            .map(|snapshot| SnapshotView::for_provider(snapshot, &account.provider)),
+    }
+}
+
+fn is_warning(account: &Account, latest: Option<&Snapshot>) -> bool {
+    let Some(snapshot) = latest else {
+        return false;
+    };
+    if !snapshot.is_ok() {
+        return false;
+    }
+    let Some(threshold) = account.warn_threshold.filter(|value| value.is_finite()) else {
+        return false;
+    };
+
+    let below_threshold = |value: Option<f64>| {
+        value
+            .filter(|value| value.is_finite())
+            .is_some_and(|value| value <= threshold)
+    };
+
+    // Warn on the primary metric or on any extra window in the same unit
+    // (e.g. Ollama's weekly limit even when the session limit is healthy).
+    if below_threshold(snapshot.remaining) {
+        return true;
+    }
+
+    let Ok(kind) = ProviderKind::from_str(&account.provider) else {
+        return false;
+    };
+    crate::providers::quota_windows(kind, &snapshot.raw_json)
+        .iter()
+        .any(|window| {
+            window.unit.as_str() == snapshot.unit.as_str() && below_threshold(window.remaining)
+        })
+}
+
+// ---------------------------------------------------------------------------
+// Accounts CRUD
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct AccountsResponse {
+    pub accounts: Vec<AccountView>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateAccountRequest {
+    pub label: String,
+    pub provider: String,
+    pub secret: String,
+    #[serde(default)]
+    pub config_json: Option<Value>,
+    #[serde(default)]
+    pub warn_threshold: Option<f64>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct UpdateAccountRequest {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub secret: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub warn_threshold: Option<Option<f64>>,
+    #[serde(default)]
+    pub config_json: Option<Value>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+}
+
+fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<f64>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<f64>::deserialize(deserializer).map(Some)
+}
+
+pub async fn list_accounts(
+    State(state): State<AppState>,
+) -> Result<Json<AccountsResponse>, ApiError> {
+    let summary = build_summary(&state).await?;
+    Ok(Json(AccountsResponse {
+        accounts: summary.accounts,
+    }))
+}
+
+pub async fn create_account(
+    State(state): State<AppState>,
+    Json(body): Json<CreateAccountRequest>,
+) -> Result<(StatusCode, Json<AccountView>), ApiError> {
+    let label = validate_label(&body.label)?;
+    let provider = ProviderKind::from_str(&body.provider).map_err(ApiError::BadRequest)?;
+    let secret = validate_secret(&body.secret)?;
+    let warn_threshold = validate_threshold(body.warn_threshold)?;
+    let config_json = config_to_string(body.config_json)?;
+
+    let encrypted_secret = state.cipher.encrypt(secret).map_err(|error| {
+        ApiError::Internal(anyhow::anyhow!("secret encryption failed: {error}"))
+    })?;
+
+    let account = accounts::create(
+        &state.db,
+        NewAccount {
+            label,
+            provider: provider.as_str().to_string(),
+            encrypted_secret,
+            config_json,
+            warn_threshold,
+            sort_order: body.sort_order.unwrap_or(0),
+        },
+    )
+    .await?;
+
+    state.poller.spawn_refresh_account(account.id.clone());
+
+    Ok((StatusCode::CREATED, Json(account_view(&account, None))))
+}
+
+pub async fn update_account(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<UpdateAccountRequest>,
+) -> Result<Json<AccountView>, ApiError> {
+    let mut changes = AccountChanges::default();
+
+    if let Some(label) = body.label {
+        changes.label = Some(validate_label(&label)?);
+    }
+
+    // A non-empty secret rotates the key; empty means "leave unchanged".
+    if let Some(secret) = body.secret.as_deref() {
+        if !secret.trim().is_empty() {
+            let secret = validate_secret(secret)?;
+            let encrypted = state.cipher.encrypt(secret).map_err(|error| {
+                ApiError::Internal(anyhow::anyhow!("secret encryption failed: {error}"))
+            })?;
+            changes.encrypted_secret = Some(encrypted);
+        }
+    }
+
+    if let Some(config) = body.config_json {
+        changes.config_json = Some(config_to_string(Some(config))?);
+    }
+
+    if let Some(threshold) = body.warn_threshold {
+        changes.warn_threshold = Some(validate_threshold(threshold)?);
+    }
+
+    if let Some(enabled) = body.enabled {
+        changes.enabled = Some(enabled);
+    }
+
+    if let Some(sort_order) = body.sort_order {
+        changes.sort_order = Some(sort_order);
+    }
+
+    let updated = accounts::update(&state.db, &id, changes)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let latest = snapshots::latest_for_account(&state.db, &id).await?;
+
+    Ok(Json(account_view(&updated, latest)))
+}
+
+pub async fn delete_account(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    if accounts::delete(&state.db, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// History
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct HistoryQuery {
+    #[serde(default)]
+    pub range: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HistoryResponse {
+    pub account_id: String,
+    pub range: &'static str,
+    pub points: Vec<HistoryPoint>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HistoryPoint {
+    pub fetched_at: String,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub unit: String,
+    pub remaining: Option<f64>,
+    pub limit_total: Option<f64>,
+    pub used: Option<f64>,
+    pub usage_24h_usd: Option<f64>,
+    pub usage_24h_tokens: Option<i64>,
+    pub windows: Vec<QuotaWindow>,
+}
+
+impl HistoryPoint {
+    fn for_provider(snapshot: &Snapshot, provider: &str) -> Self {
+        let mut point = Self::from(snapshot);
+        point.windows = visible_windows(provider, snapshot);
+        point
+    }
+}
+
+impl From<&Snapshot> for HistoryPoint {
+    fn from(snapshot: &Snapshot) -> Self {
+        Self {
+            fetched_at: snapshot.fetched_at.clone(),
+            status: snapshot.status.clone(),
+            error_message: snapshot.error_message.clone(),
+            unit: snapshot.unit.clone(),
+            remaining: snapshot.remaining,
+            limit_total: snapshot.limit_total,
+            used: snapshot.used,
+            usage_24h_usd: snapshot.usage_24h_usd,
+            usage_24h_tokens: snapshot.usage_24h_tokens,
+            windows: Vec::new(),
+        }
+    }
+}
+
+pub async fn history(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<HistoryResponse>, ApiError> {
+    let (range, days, bucket) = range_to_days(query.range.as_deref())?;
+
+    let account = accounts::get(&state.db, &id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+
+    let since = db::rfc3339_days_ago(days);
+    let snapshots = snapshots::history(
+        &state.db,
+        &id,
+        &since,
+        bucket,
+        state.config.max_history_points,
+    )
+    .await?;
+    let points = snapshots
+        .iter()
+        .map(|snapshot| HistoryPoint::for_provider(snapshot, &account.provider))
+        .collect();
+
+    Ok(Json(HistoryResponse {
+        account_id: id,
+        range,
+        points,
+    }))
+}
+
+fn range_to_days(raw: Option<&str>) -> Result<(&'static str, i64, Bucket), ApiError> {
+    match raw.unwrap_or("7d") {
+        // 24h keeps every 5-minute snapshot.
+        "24h" => Ok(("24h", 1, Bucket::Raw)),
+        // 7d is bucketed per UTC hour (~168 points).
+        "7d" => Ok(("7d", 7, Bucket::Hour)),
+        // 30d is bucketed per 6 hours (~120 points).
+        "30d" => Ok(("30d", 30, Bucket::SixHours)),
+        other => Err(ApiError::BadRequest(format!(
+            "unsupported range {other:?}; use 24h, 7d or 30d"
+        ))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Refresh
+// ---------------------------------------------------------------------------
+
+pub async fn refresh_account(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<SummaryResponse>, ApiError> {
+    match state.poller.refresh_account(&id).await {
+        RefreshOutcome::Refreshed { success } => {
+            if !success {
+                tracing::warn!(
+                    account_id = %id,
+                    "manual refresh completed without an ok snapshot"
+                );
+            }
+            Ok(Json(build_summary(&state).await?))
+        }
+        RefreshOutcome::Throttled { retry_after_secs } => {
+            Err(ApiError::TooManyRequests { retry_after_secs })
+        }
+        RefreshOutcome::NotFound => Err(ApiError::NotFound),
+        RefreshOutcome::Disabled => Err(ApiError::BadRequest(
+            "account is disabled; enable it before refreshing".to_string(),
+        )),
+        RefreshOutcome::Failed => Err(ApiError::Internal(anyhow::anyhow!(
+            "failed to load account {id}"
+        ))),
+    }
+}
+
+pub async fn refresh_all(State(state): State<AppState>) -> Result<Json<SummaryResponse>, ApiError> {
+    match state.poller.refresh_all().await {
+        RefreshAllOutcome::Refreshed => Ok(Json(build_summary(&state).await?)),
+        RefreshAllOutcome::Throttled { retry_after_secs } => {
+            Err(ApiError::TooManyRequests { retry_after_secs })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Validation helpers
+// ---------------------------------------------------------------------------
+
+fn validate_label(raw: &str) -> Result<String, ApiError> {
+    let label = raw.trim();
+    if label.is_empty() {
+        return Err(ApiError::BadRequest("label must not be empty".to_string()));
+    }
+    if label.chars().count() > 200 {
+        return Err(ApiError::BadRequest(
+            "label must be at most 200 characters".to_string(),
+        ));
+    }
+    Ok(label.to_string())
+}
+
+fn validate_secret(raw: &str) -> Result<&str, ApiError> {
+    let secret = raw.trim();
+    if secret.is_empty() {
+        return Err(ApiError::BadRequest("secret must not be empty".to_string()));
+    }
+    if secret.chars().count() > 8192 {
+        return Err(ApiError::BadRequest(
+            "secret is unreasonably long (max 8192 characters)".to_string(),
+        ));
+    }
+    Ok(secret)
+}
+
+fn validate_threshold(value: Option<f64>) -> Result<Option<f64>, ApiError> {
+    match value {
+        Some(value) if !value.is_finite() => Err(ApiError::BadRequest(
+            "warn_threshold must be a finite number".to_string(),
+        )),
+        Some(value) if value < 0.0 => Err(ApiError::BadRequest(
+            "warn_threshold must be >= 0".to_string(),
+        )),
+        other => Ok(other),
+    }
+}
+
+fn config_to_string(value: Option<Value>) -> Result<String, ApiError> {
+    let value = value.unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+    if !value.is_object() {
+        return Err(ApiError::BadRequest(
+            "config_json must be a JSON object".to_string(),
+        ));
+    }
+    serde_json::to_string(&value).map_err(|error| {
+        ApiError::Internal(anyhow::anyhow!("config_json serialization failed: {error}"))
+    })
+}

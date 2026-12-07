@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>llm-stats</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Cpath d='M8 21 L13 12 L18 17 L24 9' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <script src="/assets/vendor/chart.umd.min.js" defer></script>
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+    <section id="login-view" class="login-view" hidden>
+      <form id="login-form" class="login-card">
+        <div class="brand brand-lg">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="32" height="32">
+              <rect width="32" height="32" rx="9" fill="currentColor" opacity="0.18" />
+              <path
+                d="M8 21 L13 12 L18 17 L24 9"
+                stroke="currentColor"
+                stroke-width="2.5"
+                fill="none"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span>llm-stats</span>
+        </div>
+        <h1>Sign in to your dashboard</h1>
+        <p class="muted">Use the admin password configured on the server.</p>
+
+        <label class="field">
+          <span>Password</span>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+
+        <button id="login-submit" class="btn primary block" type="submit">
+          Sign in
+        </button>
+      </form>
+    </section>
+
+    <div id="app-view" class="app" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="26" height="26">
+              <rect width="32" height="32" rx="9" fill="currentColor" opacity="0.18" />
+              <path
+                d="M8 21 L13 12 L18 17 L24 9"
+                stroke="currentColor"
+                stroke-width="2.5"
+                fill="none"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span>llm-stats</span>
+        </div>
+
+        <div class="topbar-meta">
+          <span id="last-updated" class="muted small"></span>
+          <span class="muted small">Auto-refresh every 60s</span>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="refresh-all" class="btn" type="button">Refresh all</button>
+          <button id="add-account" class="btn primary" type="button">
+            Add subscription
+          </button>
+          <button id="logout" class="btn ghost" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <p id="offline-banner" class="banner" role="status" hidden></p>
+
+      <section id="totals" class="totals" aria-label="Totals"></section>
+
+      <main id="accounts" class="accounts" aria-live="polite"></main>
+    </div>
+
+    <dialog id="account-dialog" class="dialog" aria-labelledby="account-dialog-title">
+      <form id="account-form" novalidate>
+        <header class="dialog-head">
+          <h2 id="account-dialog-title">Add subscription</h2>
+          <button
+            class="btn icon ghost"
+            type="button"
+            data-close-dialog
+            title="Close"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </header>
+
+        <div class="dialog-body">
+          <p id="account-form-error" class="form-error" role="alert" hidden></p>
+
+          <label class="field">
+            <span>Label</span>
+            <input
+              id="account-label"
+              type="text"
+              maxlength="200"
+              required
+              placeholder="e.g. Ollama Personal"
+            />
+          </label>
+
+          <div class="field-row">
+            <label class="field">
+              <span>Provider</span>
+              <select id="account-provider">
+                <option value="ollama">Ollama Cloud</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="qwen_token_plan">QwenCloud Token Plan</option>
+              </select>
+            </label>
+            <label class="field narrow">
+              <span>Sort order</span>
+              <input id="account-sort" type="number" step="1" value="0" />
+            </label>
+          </div>
+
+          <p id="account-provider-hint" class="hint muted small"></p>
+
+          <label class="field">
+            <span>Secret</span>
+            <input
+              id="account-secret"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Paste provider API key / token"
+            />
+            <small id="account-secret-hint" class="muted small">
+              Encrypted with AES-256-GCM on the server.
+            </small>
+          </label>
+
+          <label class="field">
+            <span>Provider config (JSON)</span>
+            <textarea id="account-config" rows="5" spellcheck="false"></textarea>
+          </label>
+
+          <div class="field-row">
+            <label class="field">
+              <span>Warn threshold</span>
+              <input
+                id="account-threshold"
+                type="number"
+                step="any"
+                min="0"
+                placeholder="e.g. 10"
+              />
+              <small class="muted small">
+                Warn when remaining balance / percent falls to or below this value.
+              </small>
+            </label>
+
+            <label class="check" id="account-enabled-row" hidden>
+              <input id="account-enabled" type="checkbox" />
+              <span>Enabled</span>
+            </label>
+          </div>
+        </div>
+
+        <footer class="dialog-foot">
+          <button class="btn ghost" type="button" data-close-dialog>Cancel</button>
+          <button id="account-save" class="btn primary" type="submit">Save</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="history-dialog" class="dialog wide" aria-labelledby="history-title">
+      <header class="dialog-head">
+        <div>
+          <h2 id="history-title">History</h2>
+          <p id="history-subtitle" class="muted small"></p>
+        </div>
+        <button
+          class="btn icon ghost"
+          type="button"
+          data-close-dialog
+          title="Close"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+      </header>
+
+      <div class="dialog-body">
+        <div class="range-switch" role="group" aria-label="History range">
+          <button class="range-btn" type="button" data-range="24h">24h</button>
+          <button class="range-btn" type="button" data-range="7d">7d</button>
+          <button class="range-btn" type="button" data-range="30d">30d</button>
+        </div>
+
+        <p id="history-meta" class="muted small"></p>
+
+        <div class="chart-wrap">
+          <canvas
+            id="history-chart"
+            aria-label="Remaining balance over time"
+            role="img"
+          ></canvas>
+        </div>
+
+        <p id="history-empty" class="empty" hidden>
+          No successful snapshots in this range yet.
+        </p>
+      </div>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
+      <header class="dialog-head">
+        <h2 id="confirm-title">Confirm</h2>
+      </header>
+      <div class="dialog-body">
+        <p id="confirm-message"></p>
+      </div>
+      <footer class="dialog-foot">
+        <button id="confirm-cancel" class="btn ghost" type="button">Cancel</button>
+        <button id="confirm-ok" class="btn danger" type="button">Delete</button>
+      </footer>
+    </dialog>
+  </body>
+</html>

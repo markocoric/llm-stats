@@ -1,0 +1,236 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Bindable var model: StatusViewModel
+
+    @State private var serverURL = ""
+    @State private var token = ""
+    @State private var refreshInterval: TimeInterval = AppSettings.defaultRefreshInterval
+    @State private var showBalance = true
+    @State private var menuBarBadgeMode: MenuBarBadgeMode = .total
+    @State private var preferredProvider = ""
+    @State private var preferredAccountID = ""
+    @State private var launchAtLogin = false
+
+    @State private var statusMessage: String?
+    @State private var statusIsError = false
+    @State private var isTesting = false
+
+    var body: some View {
+        Form {
+            Section("Server") {
+                TextField(
+                    "Base URL",
+                    text: $serverURL,
+                    prompt: Text(AppSettings.defaultServerURL)
+                )
+                .autocorrectionDisabled()
+
+                SecureField("Client API token", text: $token)
+
+                Text(
+                    "The token is stored in the macOS Keychain. Provider API keys remain on the server."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section("Display") {
+                Picker("Refresh interval", selection: $refreshInterval) {
+                    Text("1 minute").tag(60.0)
+                    Text("5 minutes").tag(300.0)
+                    Text("15 minutes").tag(900.0)
+                }
+            }
+
+            Section("Menu bar") {
+                Toggle("Show balance in menu bar", isOn: $showBalance)
+
+                Picker("Menu bar value", selection: $menuBarBadgeMode) {
+                    ForEach(MenuBarBadgeMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Picker("Pin provider first", selection: $preferredProvider) {
+                    Text("Automatic").tag("")
+                    ForEach(ProviderCatalog.order, id: \.self) { provider in
+                        Text(ProviderCatalog.title(for: provider)).tag(provider)
+                    }
+                }
+
+                if menuBarBadgeMode == .preferredProvider && preferredProvider.isEmpty {
+                    Text("Choose a provider, or the badge falls back to the total balance.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
+                if menuBarBadgeMode == .account {
+                    Picker("Account", selection: $preferredAccountID) {
+                        Text("Choose an account").tag("")
+                        ForEach(model.availableAccounts) { account in
+                            Text(
+                                "\(account.label) · \(ProviderCatalog.title(for: account.provider))"
+                            )
+                            .tag(account.id)
+                        }
+                        if !preferredAccountID.isEmpty &&
+                            !model.availableAccounts.contains(where: { $0.id == preferredAccountID }) {
+                            Text("Saved account (not currently loaded)")
+                                .tag(preferredAccountID)
+                        }
+                    }
+                    .disabled(model.availableAccounts.isEmpty)
+
+                    if model.availableAccounts.isEmpty {
+                        Text("No accounts are loaded yet. Add one in the dashboard.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if preferredAccountID.isEmpty {
+                        Text("Choose an account, or the badge falls back to the total balance.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                Text(
+                    "Provider and account modes prefix the menu bar value with O, DS or Q. The pinned provider is shown first in the popover. For a provider with both time-limit and credit accounts the lowest time-limit percentage is used; choose Specific account for an exact balance."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section("General") {
+                Toggle("Launch at login", isOn: $launchAtLogin)
+                    .disabled(!model.isBundledApp)
+
+                if !model.isBundledApp {
+                    Text("Available when running the bundled llm-stats.app.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if model.launchAtLoginNeedsApproval {
+                    Text("Approve LLM Stats in System Settings → General → Login Items.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+
+            Section {
+                HStack(spacing: 10) {
+                    Button("Save") { save() }
+                        .keyboardShortcut(.defaultAction)
+
+                    Button(isTesting ? "Testing…" : "Test connection") { test() }
+                        .disabled(isTesting)
+
+                    Spacer(minLength: 0)
+
+                    if let statusMessage {
+                        Text(statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(statusIsError ? .red : .green)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+
+                HStack {
+                    Button("Open Dashboard") { model.openDashboard() }
+                    Spacer()
+                    Text("LLM Stats \(appVersion)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(
+            minWidth: 480,
+            idealWidth: 480,
+            maxWidth: .infinity,
+            minHeight: 520,
+            maxHeight: .infinity
+        )
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        serverURL = model.serverURL
+        token = model.token
+        refreshInterval = AppSettings.allowedRefreshIntervals.contains(model.refreshInterval)
+            ? model.refreshInterval
+            : AppSettings.defaultRefreshInterval
+        showBalance = model.showBalanceInMenuBar
+        menuBarBadgeMode = model.menuBarBadgeMode
+        preferredProvider = model.preferredProvider
+        preferredAccountID = model.preferredAccountID
+        launchAtLogin = model.launchAtLogin
+    }
+
+    private func save() {
+        statusMessage = nil
+
+        if let error = model.saveSettings(
+            serverURL: serverURL,
+            token: token,
+            refreshInterval: refreshInterval,
+            showBalance: showBalance,
+            menuBarBadgeMode: menuBarBadgeMode,
+            preferredProvider: preferredProvider,
+            preferredAccountID: preferredAccountID
+        ) {
+            statusMessage = error
+            statusIsError = true
+            return
+        }
+
+        if launchAtLogin != model.launchAtLogin {
+            if let error = model.setLaunchAtLogin(launchAtLogin) {
+                statusMessage = error
+                statusIsError = true
+                return
+            }
+        }
+
+        if model.launchAtLoginNeedsApproval {
+            statusMessage = "Approve LLM Stats in System Settings → Login Items."
+            statusIsError = false
+            return
+        }
+
+        serverURL = model.serverURL
+        token = model.token
+        refreshInterval = model.refreshInterval
+        showBalance = model.showBalanceInMenuBar
+        menuBarBadgeMode = model.menuBarBadgeMode
+        preferredProvider = model.preferredProvider
+        preferredAccountID = model.preferredAccountID
+        launchAtLogin = model.launchAtLogin
+
+        statusMessage = "Saved."
+        statusIsError = false
+    }
+
+    private func test() {
+        isTesting = true
+        statusMessage = "Testing connection…"
+        statusIsError = false
+
+        Task {
+            let error = await model.testConnection(serverURL: serverURL, token: token)
+            isTesting = false
+            if let error {
+                statusMessage = error
+                statusIsError = true
+            } else {
+                statusMessage = "Connection OK."
+                statusIsError = false
+            }
+        }
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            ?? "0.1.0"
+    }
+}

@@ -1,0 +1,90 @@
+//! HTTP routing.
+
+pub mod api;
+pub mod web;
+
+use std::time::Duration;
+
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware;
+use axum::routing::{get, patch, post};
+use axum::Router;
+use tower::limit::ConcurrencyLimitLayer;
+use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::auth;
+use crate::state::AppState;
+
+/// Maximum requests processed at once; excess requests queue and eventually
+/// hit the timeout instead of exhausting memory or provider sockets.
+const MAX_CONCURRENT_REQUESTS: usize = 128;
+/// Backstop request timeout. Sized above the worst-case full refresh
+/// (64 accounts / 5 concurrent polls / 15s provider timeout ≈ 200s).
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Content Security Policy for the embedded dashboard.
+///
+/// `style-src` allows inline styles because the dashboard sets progress-bar
+/// widths through the CSSOM; scripts remain same-origin only.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
+     img-src 'self' data:; \
+     style-src 'self' 'unsafe-inline'; \
+     script-src 'self'; \
+     connect-src 'self'; \
+     frame-ancestors 'none'; \
+     base-uri 'none'; \
+     form-action 'self'";
+
+/// Builds the full application router.
+pub fn build_router(state: AppState) -> Router {
+    let protected = Router::new()
+        .route("/summary", get(api::summary))
+        .route(
+            "/accounts",
+            get(api::list_accounts).post(api::create_account),
+        )
+        .route(
+            "/accounts/{id}",
+            patch(api::update_account).delete(api::delete_account),
+        )
+        .route("/accounts/{id}/history", get(api::history))
+        .route("/accounts/{id}/refresh", post(api::refresh_account))
+        .route("/refresh", post(api::refresh_all))
+        .route("/logout", post(api::logout))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
+
+    Router::new()
+        .route("/api/v1/health", get(api::health))
+        .route("/api/v1/login", post(api::login))
+        .nest("/api/v1", protected)
+        .route("/", get(web::index))
+        .route("/assets/{*path}", get(web::asset))
+        .with_state(state)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(ConcurrencyLimitLayer::new(MAX_CONCURRENT_REQUESTS))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
+        .layer(TraceLayer::new_for_http())
+}

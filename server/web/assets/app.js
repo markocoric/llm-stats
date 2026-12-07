@@ -1,0 +1,1285 @@
+'use strict';
+
+(() => {
+  const AUTO_REFRESH_MS = 60_000;
+  const REQUEST_TIMEOUT_MS = 20_000;
+
+  const RANGE_LABELS = {
+    '24h': 'last 24 hours',
+    '7d': 'last 7 days',
+    '30d': 'last 30 days',
+  };
+
+  const PROVIDERS = {
+    ollama: { label: 'Ollama Cloud', accent: '#f97316' },
+    deepseek: { label: 'DeepSeek', accent: '#3b82f6' },
+    qwen_token_plan: { label: 'QwenCloud Token Plan', accent: '#a855f7' },
+  };
+
+  const state = {
+    summary: null,
+    editingId: null,
+    historyId: null,
+    historyAccount: null,
+    historyRange: '7d',
+    historySeq: 0,
+    chart: null,
+    summaryTimer: null,
+    countdownTimer: null,
+    loading: false,
+  };
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+  // ------------------------------------------------------------------ API
+
+  class ApiError extends Error {
+    constructor(message, status, payload) {
+      super(message);
+      this.name = 'ApiError';
+      this.status = status;
+      this.payload = payload;
+    }
+  }
+
+  async function api(path, { method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+    const headers = { accept: 'application/json' };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+
+    try {
+      const response = await fetch(path, {
+        method,
+        credentials: 'same-origin',
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      const text = await response.text();
+      let payload = null;
+      if (text) {
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          payload = { raw: text };
+        }
+      }
+
+      if (!response.ok) {
+        const message =
+          payload?.error?.message || `Request failed with HTTP ${response.status}`;
+        throw new ApiError(message, response.status, payload);
+      }
+
+      return payload;
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        throw new ApiError('The request timed out.', 0, null);
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
+  }
+
+  // -------------------------------------------------------------- helpers
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function makeButton(label, className, onClick, title) {
+    const button = el('button', className, label);
+    button.type = 'button';
+    if (title) button.title = title;
+    if (onClick) {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        onClick(event);
+      });
+    }
+    return button;
+  }
+
+  function hasValue(value) {
+    return value !== null && value !== undefined;
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function providerMeta(provider) {
+    return PROVIDERS[provider] || { label: provider, accent: '#64748b' };
+  }
+
+  function formatNumber(value) {
+    try {
+      return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+    } catch {
+      return String(value);
+    }
+  }
+
+  function formatCompact(value) {
+    try {
+      return new Intl.NumberFormat(undefined, {
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }).format(value);
+    } catch {
+      return formatNumber(value);
+    }
+  }
+
+  function formatUnitValue(value, unit) {
+    if (!hasValue(value) || !Number.isFinite(Number(value))) return '—';
+    const number = Number(value);
+
+    if (unit === 'USD' || unit === 'CNY') {
+      try {
+        return new Intl.NumberFormat(undefined, {
+          style: 'currency',
+          currency: unit,
+          maximumFractionDigits: 2,
+        }).format(number);
+      } catch {
+        return `${number.toFixed(2)} ${unit}`;
+      }
+    }
+
+    if (unit === 'PERCENT') return `${number.toFixed(1)}%`;
+    return `${formatNumber(number)} credits`;
+  }
+
+  function formatAxisValue(value, unit) {
+    if (!Number.isFinite(value)) return '';
+    if (unit === 'PERCENT') return `${Math.round(value)}%`;
+    if (unit === 'USD' || unit === 'CNY') {
+      try {
+        return new Intl.NumberFormat(undefined, {
+          style: 'currency',
+          currency: unit,
+          notation: 'compact',
+          maximumFractionDigits: 1,
+        }).format(value);
+      } catch {
+        return `${Math.round(value)} ${unit}`;
+      }
+    }
+    return formatCompact(value);
+  }
+
+  function formatSecondary(balance, label, primaryUnit) {
+    const unit =
+      label === 'purchased_usd'
+        ? 'USD'
+        : label === 'weekly_remaining_percent'
+          ? 'PERCENT'
+          : primaryUnit || 'USD';
+    const name =
+      label === 'purchased_usd'
+        ? 'purchased'
+        : label === 'granted_balance'
+          ? 'granted'
+          : label || 'secondary';
+    return `${formatUnitValue(balance, unit)} ${name}`;
+  }
+
+  function relativeTime(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+    if (seconds < 45) return 'just now';
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.round(hours / 24)}d ago`;
+  }
+
+  function resetText(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return 'reset unknown';
+    const diff = date.getTime() - Date.now();
+    if (diff <= 0) return 'reset due';
+
+    const minutes = Math.floor(diff / 60_000);
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    const mins = minutes % 60;
+
+    if (days > 0) return `resets in ${days}d ${hours}h`;
+    if (hours > 0) return `resets in ${hours}h ${mins}m`;
+    return `resets in ${Math.max(1, mins)}m`;
+  }
+
+  function formatShortTime(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    const ageDays = (Date.now() - date.getTime()) / 86_400_000;
+    if (ageDays > 2) {
+      return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    }
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
+  function hexToRgba(hex, alpha) {
+    const match = /^#?([0-9a-f]{6})$/i.exec(hex);
+    if (!match) return `rgba(99, 102, 241, ${alpha})`;
+    const value = match[1];
+    const red = parseInt(value.slice(0, 2), 16);
+    const green = parseInt(value.slice(2, 4), 16);
+    const blue = parseInt(value.slice(4, 6), 16);
+    return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+  }
+
+  function setBusy(button, busy, busyLabel) {
+    if (!button) return;
+    if (busy) {
+      if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent;
+      button.disabled = true;
+      if (busyLabel) button.textContent = busyLabel;
+    } else {
+      button.disabled = false;
+      if (button.dataset.idleLabel) {
+        button.textContent = button.dataset.idleLabel;
+        delete button.dataset.idleLabel;
+      }
+    }
+  }
+
+  function toast(message, kind = 'info') {
+    const item = el('div', `toast ${kind}`, message);
+    $('#toast-region').append(item);
+    requestAnimationFrame(() => item.classList.add('show'));
+    window.setTimeout(() => {
+      item.classList.remove('show');
+      window.setTimeout(() => item.remove(), 220);
+    }, 4200);
+  }
+
+  function handleError(error, prefix) {
+    if (error.status === 401) {
+      showLogin();
+      return;
+    }
+    toast(prefix ? `${prefix}: ${error.message}` : error.message, 'error');
+  }
+
+  function setBanner(message) {
+    const banner = $('#offline-banner');
+    banner.textContent = message;
+    banner.hidden = false;
+  }
+
+  function clearBanner() {
+    $('#offline-banner').hidden = true;
+  }
+
+  // ---------------------------------------------------------------- views
+
+  function showLogin(message) {
+    stopTimers();
+    $('#app-view').hidden = true;
+    $('#login-view').hidden = false;
+
+    const errorNode = $('#login-error');
+    if (message) {
+      errorNode.textContent = message;
+      errorNode.hidden = false;
+    } else {
+      errorNode.hidden = true;
+    }
+
+    window.setTimeout(() => $('#login-password')?.focus(), 0);
+  }
+
+  function showApp() {
+    $('#login-view').hidden = true;
+    $('#app-view').hidden = false;
+    startTimers();
+  }
+
+  function startTimers() {
+    stopTimers();
+    state.countdownTimer = window.setInterval(updateCountdowns, 30_000);
+    state.summaryTimer = window.setInterval(() => {
+      if (!document.hidden) loadSummary({ silent: true });
+    }, AUTO_REFRESH_MS);
+  }
+
+  function stopTimers() {
+    if (state.summaryTimer) window.clearInterval(state.summaryTimer);
+    if (state.countdownTimer) window.clearInterval(state.countdownTimer);
+    state.summaryTimer = null;
+    state.countdownTimer = null;
+  }
+
+  function updateCountdowns() {
+    for (const node of $$('[data-reset-at]')) {
+      node.textContent = resetText(node.dataset.resetAt);
+    }
+    for (const node of $$('[data-relative-at]')) {
+      node.textContent = relativeTime(node.dataset.relativeAt);
+    }
+    if (state.summary?.generated_at) {
+      $('#last-updated').textContent = `Updated ${relativeTime(state.summary.generated_at)}`;
+    }
+  }
+
+  // -------------------------------------------------------------- summary
+
+  async function loadSummary({ silent = false } = {}) {
+    if (state.loading) return;
+    state.loading = true;
+
+    const container = $('#accounts');
+    if (!silent) container.classList.add('loading');
+
+    try {
+      const summary = await api('/api/v1/summary');
+      applySummary(summary);
+      clearBanner();
+      container.classList.remove('stale');
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      if (state.summary) {
+        container.classList.add('stale');
+        setBanner(`Could not refresh: ${error.message}. Showing the last known data.`);
+      } else {
+        setBanner(`Could not load data: ${error.message}`);
+      }
+    } finally {
+      state.loading = false;
+      container.classList.remove('loading');
+    }
+  }
+
+  function applySummary(summary) {
+    state.summary = summary;
+    renderTotals(summary);
+    renderAccounts(summary);
+    updateCountdowns();
+  }
+
+  function renderTotals(summary) {
+    const container = $('#totals');
+    container.replaceChildren();
+
+    const totals = summary.totals_by_currency || {};
+    const entries = Object.entries(totals).filter(([, value]) => Number.isFinite(value));
+
+    for (const [unit, value] of entries) {
+      const chip = el('div', 'total-chip');
+      chip.append(
+        el('span', 'total-label', unit),
+        el('span', 'total-value', formatUnitValue(value, unit)),
+      );
+      container.append(chip);
+    }
+
+    if (!entries.length) {
+      const chip = el('div', 'total-chip');
+      chip.append(
+        el('span', 'total-label', 'TOTAL'),
+        el('span', 'total-value muted', 'No balances yet'),
+      );
+      container.append(chip);
+    }
+
+    const countChip = el('div', 'total-chip');
+    countChip.append(
+      el('span', 'total-label', 'ACCOUNTS'),
+      el('span', 'total-value', String(summary.accounts.length)),
+    );
+    container.append(countChip);
+
+    if (summary.has_warnings) {
+      const chip = el('div', 'total-chip warning');
+      chip.append(
+        el('span', 'total-label', 'WARNING'),
+        el('span', 'total-value', 'Low balance'),
+      );
+      container.append(chip);
+    }
+  }
+
+  function renderAccounts(summary) {
+    const container = $('#accounts');
+    container.replaceChildren();
+
+    const accounts = [...(summary.accounts || [])].sort(
+      (left, right) =>
+        (left.sort_order ?? 0) - (right.sort_order ?? 0) ||
+        left.label.localeCompare(right.label),
+    );
+
+    if (!accounts.length) {
+      container.append(emptyState());
+      return;
+    }
+
+    const groups = new Map();
+    for (const account of accounts) {
+      if (!groups.has(account.provider)) groups.set(account.provider, []);
+      groups.get(account.provider).push(account);
+    }
+
+    const knownOrder = Object.keys(PROVIDERS);
+    const providers = [...groups.keys()].sort((left, right) => {
+      const leftIndex = knownOrder.indexOf(left);
+      const rightIndex = knownOrder.indexOf(right);
+      if (leftIndex === -1 && rightIndex === -1) return left.localeCompare(right);
+      if (leftIndex === -1) return 1;
+      if (rightIndex === -1) return -1;
+      return leftIndex - rightIndex;
+    });
+
+    for (const provider of providers) {
+      const meta = providerMeta(provider);
+      const list = groups.get(provider);
+
+      const section = el('section', 'provider-group');
+      const head = el('div', 'provider-head');
+      const dot = el('span', 'provider-dot');
+      dot.style.background = meta.accent;
+      head.append(dot, el('h2', null, meta.label), el('span', 'count muted', String(list.length)));
+
+      const grid = el('div', 'card-grid');
+      for (const account of list) grid.append(renderCard(account, meta));
+
+      section.append(head, grid);
+      container.append(section);
+    }
+  }
+
+  function emptyState() {
+    const wrap = el('div', 'empty-state');
+    wrap.append(
+      el('h2', null, 'No subscriptions yet'),
+      el(
+        'p',
+        'muted',
+        'Add your first Ollama, DeepSeek or QwenCloud subscription to start tracking balances and quota.',
+      ),
+    );
+    wrap.append(makeButton('Add subscription', 'btn primary', () => openAccountDialog(), null));
+    return wrap;
+  }
+
+  function statusBadge(account) {
+    if (!account.enabled) return el('span', 'badge muted', 'Paused');
+    if (!account.latest) return el('span', 'badge muted', 'No data');
+    if (account.latest.status !== 'ok') return el('span', 'badge danger', 'Error');
+    if (account.is_warning) return el('span', 'badge warn', 'Low');
+    return el('span', 'badge ok', 'OK');
+  }
+
+  function planBadge(account) {
+    const latest = account.latest;
+    if (!latest || latest.status !== 'ok') return null;
+    if (latest.unit === 'PERCENT') return el('span', 'badge info', 'Time limit');
+    if (latest.unit === 'USD' || latest.unit === 'CNY') {
+      return hasValue(latest.limit_total)
+        ? el('span', 'badge info', 'Credit plan')
+        : el('span', 'badge info', 'Prepaid');
+    }
+    return null;
+  }
+
+  function warningNote(account, latest) {
+    const threshold = account.warn_threshold;
+    const unit = latest?.unit || 'USD';
+    let lowest = null;
+
+    if (hasValue(latest?.remaining)) {
+      lowest = { label: null, remaining: latest.remaining };
+    }
+
+    for (const quotaWindow of latest?.windows || []) {
+      if (quotaWindow.unit !== unit || !hasValue(quotaWindow.remaining)) continue;
+      if (!lowest || quotaWindow.remaining < lowest.remaining) {
+        lowest = {
+          label: quotaWindow.label || 'Quota',
+          remaining: quotaWindow.remaining,
+        };
+      }
+    }
+
+    const subject = lowest?.label ? `${lowest.label} is` : 'Balance is';
+    return `${subject} below the warning threshold (${formatUnitValue(threshold, unit)}).`;
+  }
+
+  function renderCard(account, meta) {
+    const card = el('article', 'card');
+    card.style.setProperty('--provider', meta.accent);
+    card.dataset.accountId = account.id;
+    if (account.is_warning) card.classList.add('warning');
+    if (!account.enabled) card.classList.add('disabled');
+    if (account.latest && account.latest.status !== 'ok') card.classList.add('error');
+
+    const head = el('header', 'card-head');
+    const titleWrap = el('div', 'card-title');
+    const dot = el('span', 'provider-dot');
+    dot.style.background = meta.accent;
+    const title = el('h3', null, account.label);
+    title.title = account.label;
+    const badges = el('div', 'badges');
+    badges.append(statusBadge(account));
+    const plan = planBadge(account);
+    if (plan) badges.append(plan);
+    titleWrap.append(dot, title, badges);
+    head.append(titleWrap);
+    card.append(head);
+
+    const actions = el('div', 'card-actions');
+    const refreshButton = makeButton(
+      'Refresh',
+      'btn',
+      () => refreshAccount(account, refreshButton),
+      'Fetch a fresh reading now',
+    );
+    refreshButton.disabled = !account.enabled;
+    actions.append(
+      makeButton('History', 'btn ghost', () => openHistoryDialog(account), 'View balance history'),
+      refreshButton,
+      makeButton('Edit', 'btn ghost', () => openAccountDialog(account), 'Edit subscription'),
+      makeButton(
+        account.enabled ? 'Pause' : 'Resume',
+        'btn ghost',
+        () => toggleAccount(account),
+        account.enabled ? 'Pause polling' : 'Resume polling',
+      ),
+      makeButton('Delete', 'btn ghost danger-text', () => deleteAccount(account), 'Delete subscription'),
+    );
+
+    const latest = account.latest;
+    if (!latest) {
+      card.append(el('p', 'empty', 'No snapshot yet — refresh to fetch the first reading.'));
+    } else if (latest.status !== 'ok') {
+      const box = el('div', 'error-box');
+      box.append(
+        el('strong', null, 'Provider error'),
+        el('p', null, latest.error_message || 'The provider call failed.'),
+      );
+      card.append(box);
+    } else {
+      card.append(renderMetric(latest));
+    }
+
+    if (account.is_warning && hasValue(account.warn_threshold)) {
+      card.append(el('p', 'warn-note', warningNote(account, latest)));
+    }
+
+    const metaRow = el('div', 'meta-row');
+    if (latest?.fetched_at) {
+      const fetched = el('span', 'meta-item');
+      fetched.dataset.relativeAt = latest.fetched_at;
+      fetched.textContent = relativeTime(latest.fetched_at);
+      metaRow.append(fetched);
+    }
+    if (latest?.reset_at) {
+      const reset = el('span', 'meta-item');
+      reset.dataset.resetAt = latest.reset_at;
+      reset.textContent = resetText(latest.reset_at);
+      metaRow.append(reset);
+    }
+    if (hasValue(latest?.secondary_balance)) {
+      metaRow.append(
+        el(
+          'span',
+          'meta-item',
+          formatSecondary(latest.secondary_balance, latest.secondary_label, latest.unit),
+        ),
+      );
+    }
+    if (hasValue(latest?.usage_24h_usd)) {
+      metaRow.append(el('span', 'meta-item', `24h ${formatUnitValue(latest.usage_24h_usd, 'USD')}`));
+    }
+    if (hasValue(latest?.usage_24h_tokens)) {
+      metaRow.append(el('span', 'meta-item', `${formatCompact(latest.usage_24h_tokens)} tokens`));
+    }
+    if (metaRow.childElementCount) card.append(metaRow);
+    card.append(actions);
+
+    const open = () => openHistoryDialog(account);
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('button')) return;
+      open();
+    });
+
+    return card;
+  }
+
+  function renderMetric(latest) {
+    const wrap = el('div', 'metric');
+    const unit = latest.unit || 'USD';
+
+    const primary = el('div', 'primary');
+    primary.append(el('span', 'primary-value', formatUnitValue(latest.remaining, unit)));
+    const caption = primaryCaption(latest, unit);
+    if (caption) primary.append(el('span', 'primary-caption', caption));
+    wrap.append(primary);
+
+    const limit = latest.limit_total;
+    const used = hasValue(latest.used)
+      ? latest.used
+      : hasValue(limit) && hasValue(latest.remaining)
+        ? limit - latest.remaining
+        : null;
+
+    if (hasValue(limit) && limit > 0 && hasValue(used)) {
+      const ratio = clamp(used / limit, 0, 1);
+
+      const bar = el('div', 'bar');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.setAttribute('aria-valuenow', String(Math.round(ratio * 1000) / 10));
+      bar.setAttribute('aria-label', unit === 'PERCENT' ? 'Quota used' : 'Allowance used');
+
+      const fill = el('span');
+      fill.style.width = `${ratio * 100}%`;
+      bar.append(fill);
+      wrap.append(bar);
+
+      const captionRow = el('div', 'bar-caption');
+      captionRow.append(
+        el(
+          'span',
+          null,
+          unit === 'PERCENT'
+            ? `${formatUnitValue(used, unit)} used`
+            : `${formatUnitValue(used, unit)} used of ${formatUnitValue(limit, unit)}`,
+        ),
+        el('span', null, `${formatUnitValue(latest.remaining, unit)} left`),
+      );
+      wrap.append(captionRow);
+    }
+
+    const windows = Array.isArray(latest.windows) ? latest.windows : [];
+    if (windows.length) {
+      const list = el('div', 'window-list');
+      for (const quotaWindow of windows) list.append(renderWindow(quotaWindow));
+      wrap.append(list);
+    }
+
+    return wrap;
+  }
+
+  function renderWindow(quotaWindow) {
+    const row = el('div', 'window');
+
+    const head = el('div', 'window-head');
+    head.append(el('span', 'window-label', quotaWindow.label || 'Quota'));
+    head.append(
+      el(
+        'span',
+        'window-meta',
+        `${formatUnitValue(quotaWindow.remaining, quotaWindow.unit)} left`,
+      ),
+    );
+    if (quotaWindow.reset_at) {
+      const reset = el('span', 'window-meta');
+      reset.dataset.resetAt = quotaWindow.reset_at;
+      reset.textContent = resetText(quotaWindow.reset_at);
+      head.append(reset);
+    }
+    row.append(head);
+
+    const limit = quotaWindow.limit_total;
+    const used = hasValue(quotaWindow.used)
+      ? quotaWindow.used
+      : hasValue(limit) && hasValue(quotaWindow.remaining)
+        ? limit - quotaWindow.remaining
+        : null;
+
+    if (hasValue(limit) && limit > 0 && hasValue(used)) {
+      const ratio = clamp(used / limit, 0, 1);
+      const bar = el('div', 'bar bar-sm');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.setAttribute('aria-valuenow', String(Math.round(ratio * 1000) / 10));
+      bar.setAttribute('aria-label', `${quotaWindow.label || 'Quota'} used`);
+      const fill = el('span');
+      fill.style.width = `${ratio * 100}%`;
+      bar.append(fill);
+      row.append(bar);
+    }
+
+    return row;
+  }
+
+  function primaryCaption(latest, unit) {
+    if (!hasValue(latest.remaining)) return 'no balance reported';
+    if (unit === 'PERCENT') return 'remaining quota';
+    if (unit === 'CREDITS') return 'credits remaining';
+    if (hasValue(latest.limit_total)) {
+      return `of ${formatUnitValue(latest.limit_total, unit)} allowance`;
+    }
+    return 'prepaid balance';
+  }
+
+  // --------------------------------------------------------------- actions
+
+  async function refreshAll() {
+    const button = $('#refresh-all');
+    setBusy(button, true, 'Refreshing…');
+    try {
+      const summary = await api('/api/v1/refresh', { method: 'POST', timeoutMs: 90_000 });
+      applySummary(summary);
+      clearBanner();
+      toast('All subscriptions refreshed.', 'ok');
+    } catch (error) {
+      if (error.status === 429) {
+        const retry = error.payload?.error?.retry_after_secs;
+        toast(`Rate limited — try again in ${retry ?? 'a few'}s.`, 'warn');
+      } else {
+        handleError(error, 'Refresh failed');
+      }
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
+  async function refreshAccount(account, button) {
+    setBusy(button, true, 'Refreshing…');
+    try {
+      const summary = await api(
+        `/api/v1/accounts/${encodeURIComponent(account.id)}/refresh`,
+        { method: 'POST', timeoutMs: 40_000 },
+      );
+      applySummary(summary);
+      clearBanner();
+      toast(`Refreshed “${account.label}”.`, 'ok');
+    } catch (error) {
+      if (error.status === 429) {
+        const retry = error.payload?.error?.retry_after_secs;
+        toast(`Rate limited — try again in ${retry ?? 'a few'}s.`, 'warn');
+      } else {
+        handleError(error, 'Refresh failed');
+      }
+    } finally {
+      if (button.isConnected) setBusy(button, false);
+    }
+  }
+
+  async function toggleAccount(account) {
+    try {
+      await api(`/api/v1/accounts/${encodeURIComponent(account.id)}`, {
+        method: 'PATCH',
+        body: { enabled: !account.enabled },
+      });
+      toast(account.enabled ? `Paused “${account.label}”.` : `Resumed “${account.label}”.`, 'ok');
+      await loadSummary();
+    } catch (error) {
+      handleError(error, 'Could not update the subscription');
+    }
+  }
+
+  async function deleteAccount(account) {
+    const confirmed = await askConfirm(
+      'Delete subscription',
+      `Delete “${account.label}”? Its snapshots will be removed permanently.`,
+      'Delete',
+    );
+    if (!confirmed) return;
+
+    try {
+      await api(`/api/v1/accounts/${encodeURIComponent(account.id)}`, { method: 'DELETE' });
+      toast(`Deleted “${account.label}”.`, 'ok');
+      await loadSummary();
+    } catch (error) {
+      handleError(error, 'Could not delete the subscription');
+    }
+  }
+
+  async function logout() {
+    try {
+      await api('/api/v1/logout', { method: 'POST' });
+    } catch {
+      // The cookie may already be invalid; sign out locally regardless.
+    }
+    state.summary = null;
+    $('#accounts').replaceChildren();
+    $('#totals').replaceChildren();
+    showLogin();
+    toast('Signed out.', 'ok');
+  }
+
+  // ------------------------------------------------------- account dialog
+
+  function defaultConfig(provider) {
+    if (provider === 'qwen_token_plan') {
+      return {
+        command: 'bl',
+        args: ['usage', 'token-plan', '--output', 'json'],
+        timeout_secs: 15,
+      };
+    }
+    return {};
+  }
+
+  function updateProviderHint(provider) {
+    const hints = {
+      ollama: 'API key from ollama.com. Add each Ollama subscription as its own account.',
+      deepseek: 'API key from platform.deepseek.com; balance comes from /user/balance.',
+      qwen_token_plan:
+        'Uses the official bl CLI on the server. Set a per-account “home” path in the config to isolate OAuth sessions.',
+    };
+    $('#account-provider-hint').textContent = hints[provider] || '';
+  }
+
+  function showAccountError(message) {
+    const node = $('#account-form-error');
+    node.textContent = message;
+    node.hidden = false;
+  }
+
+  function hideAccountError() {
+    $('#account-form-error').hidden = true;
+  }
+
+  function openAccountDialog(account = null) {
+    state.editingId = account ? account.id : null;
+
+    const dialog = $('#account-dialog');
+    const form = $('#account-form');
+    form.reset();
+
+    const provider = account?.provider || 'ollama';
+    const providerSelect = $('#account-provider');
+
+    $('#account-dialog-title').textContent = account ? 'Edit subscription' : 'Add subscription';
+    providerSelect.disabled = Boolean(account);
+    providerSelect.value = provider;
+
+    $('#account-label').value = account?.label || '';
+    $('#account-secret').value = '';
+    $('#account-secret').required = !account;
+    $('#account-secret').placeholder = account
+      ? 'Leave blank to keep the current key'
+      : 'Paste provider API key / token';
+    $('#account-secret-hint').textContent = account
+      ? 'Only fill this in to rotate the key.'
+      : 'Encrypted with AES-256-GCM on the server.';
+
+    const config =
+      account && account.config && typeof account.config === 'object'
+        ? account.config
+        : defaultConfig(provider);
+    $('#account-config').value = JSON.stringify(config, null, 2);
+    $('#account-threshold').value = hasValue(account?.warn_threshold)
+      ? String(account.warn_threshold)
+      : '';
+    $('#account-sort').value = String(account?.sort_order ?? 0);
+    $('#account-enabled').checked = account ? Boolean(account.enabled) : true;
+    $('#account-enabled-row').hidden = !account;
+
+    updateProviderHint(provider);
+    hideAccountError();
+
+    if (!dialog.open) dialog.showModal();
+    window.setTimeout(() => $('#account-label').focus(), 0);
+  }
+
+  async function submitAccountForm(event) {
+    event.preventDefault();
+
+    const label = $('#account-label').value.trim();
+    if (!label) return showAccountError('Label is required.');
+
+    const provider = $('#account-provider').value;
+    const secret = $('#account-secret').value.trim();
+    if (!state.editingId && !secret) {
+      return showAccountError('An API key / token is required.');
+    }
+
+    let config;
+    try {
+      config = JSON.parse($('#account-config').value || '{}');
+    } catch (error) {
+      return showAccountError(`Config is not valid JSON: ${error.message}`);
+    }
+    if (config === null || typeof config !== 'object' || Array.isArray(config)) {
+      return showAccountError('Config must be a JSON object.');
+    }
+
+    const thresholdRaw = $('#account-threshold').value.trim();
+    let threshold = null;
+    if (thresholdRaw) {
+      threshold = Number(thresholdRaw);
+      if (!Number.isFinite(threshold) || threshold < 0) {
+        return showAccountError('Warn threshold must be a non-negative number.');
+      }
+    }
+
+    const sortOrder = Number($('#account-sort').value || 0);
+    if (!Number.isInteger(sortOrder)) {
+      return showAccountError('Sort order must be an integer.');
+    }
+
+    const payload = {
+      label,
+      config_json: config,
+      warn_threshold: threshold,
+      sort_order: sortOrder,
+    };
+
+    if (state.editingId) {
+      payload.enabled = $('#account-enabled').checked;
+      if (secret) payload.secret = secret;
+    } else {
+      payload.provider = provider;
+      payload.secret = secret;
+    }
+
+    const saveButton = $('#account-save');
+    const editing = Boolean(state.editingId);
+    setBusy(saveButton, true, 'Saving…');
+
+    try {
+      if (editing) {
+        await api(`/api/v1/accounts/${encodeURIComponent(state.editingId)}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+      } else {
+        await api('/api/v1/accounts', { method: 'POST', body: payload });
+      }
+
+      $('#account-dialog').close();
+      toast(editing ? 'Subscription updated.' : 'Subscription added.', 'ok');
+      await loadSummary();
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      showAccountError(error.message);
+    } finally {
+      setBusy(saveButton, false);
+    }
+  }
+
+  // ------------------------------------------------------- history dialog
+
+  function setActiveRange(range) {
+    for (const button of $$('.range-btn')) {
+      const active = button.dataset.range === range;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function openHistoryDialog(account) {
+    state.historyAccount = account;
+    state.historyId = account.id;
+    state.historyRange = '7d';
+
+    const meta = providerMeta(account.provider);
+    $('#history-title').textContent = account.label;
+    $('#history-subtitle').textContent = account.latest?.unit
+      ? `${meta.label} · ${account.latest.unit}`
+      : meta.label;
+
+    setActiveRange(state.historyRange);
+
+    const dialog = $('#history-dialog');
+    if (!dialog.open) dialog.showModal();
+    loadHistory();
+  }
+
+  async function loadHistory() {
+    const account = state.historyAccount;
+    if (!account) return;
+
+    const seq = ++state.historySeq;
+    const range = state.historyRange;
+
+    $('#history-meta').textContent = 'Loading…';
+    $('#history-empty').hidden = true;
+
+    try {
+      const data = await api(
+        `/api/v1/accounts/${encodeURIComponent(account.id)}/history?range=${encodeURIComponent(range)}`,
+      );
+      if (seq !== state.historySeq) return;
+      renderHistory(data, account);
+    } catch (error) {
+      if (seq !== state.historySeq) return;
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      $('#history-meta').textContent = '';
+      const empty = $('#history-empty');
+      empty.textContent = error.message;
+      empty.hidden = false;
+    }
+  }
+
+  function renderHistory(data, account) {
+    const points = Array.isArray(data.points) ? data.points : [];
+    const okPoints = points.filter((point) => point.status === 'ok' && hasValue(point.remaining));
+    const unit = okPoints.length
+      ? okPoints[okPoints.length - 1].unit
+      : account.latest?.unit || 'USD';
+    const rangeLabel = RANGE_LABELS[data.range] || data.range || state.historyRange;
+
+    $('#history-meta').textContent = okPoints.length
+      ? `${okPoints.length} reading${okPoints.length === 1 ? '' : 's'} · ${rangeLabel}`
+      : `No readings · ${rangeLabel}`;
+
+    const canvas = $('#history-chart');
+    const empty = $('#history-empty');
+
+    if (state.chart) {
+      state.chart.destroy();
+      state.chart = null;
+    }
+
+    if (!okPoints.length) {
+      empty.textContent = 'No successful snapshots in this range yet.';
+      empty.hidden = false;
+      canvas.hidden = true;
+      return;
+    }
+
+    if (typeof Chart === 'undefined') {
+      empty.textContent = 'Chart library failed to load.';
+      empty.hidden = false;
+      canvas.hidden = true;
+      return;
+    }
+
+    empty.hidden = true;
+    canvas.hidden = false;
+
+    const css = getComputedStyle(document.documentElement);
+    const muted = css.getPropertyValue('--text-muted').trim() || '#94a3b8';
+    const grid = css.getPropertyValue('--chart-grid').trim() || 'rgba(148,163,184,.14)';
+    const accent = providerMeta(account.provider).accent;
+
+    const context = canvas.getContext('2d');
+    const gradient = context.createLinearGradient(0, 0, 0, canvas.clientHeight || 300);
+    gradient.addColorStop(0, hexToRgba(accent, 0.32));
+    gradient.addColorStop(1, hexToRgba(accent, 0.02));
+
+    state.chart = new Chart(context, {
+      type: 'line',
+      data: {
+        labels: points.map((point) => formatShortTime(point.fetched_at)),
+        datasets: [
+          {
+            label: 'Remaining',
+            data: points.map((point) =>
+              point.status === 'ok' && hasValue(point.remaining) ? point.remaining : null,
+            ),
+            borderColor: accent,
+            backgroundColor: gradient,
+            fill: true,
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            pointHoverBackgroundColor: accent,
+            tension: 0.28,
+            spanGaps: false,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 320 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'rgba(8, 13, 26, 0.94)',
+            borderColor: grid,
+            borderWidth: 1,
+            padding: 10,
+            displayColors: false,
+            callbacks: {
+              label: (item) => `${formatUnitValue(item.parsed.y, unit)} remaining`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: muted, maxTicksLimit: 6, maxRotation: 0 },
+            grid: { display: false },
+          },
+          y: {
+            ...(unit === 'PERCENT'
+              ? { min: 0, max: 100, beginAtZero: true }
+              : { grace: '6%' }),
+            ticks: {
+              color: muted,
+              maxTicksLimit: 5,
+              callback: (value) => formatAxisValue(value, unit),
+            },
+            grid: { color: grid },
+          },
+        },
+      },
+    });
+  }
+
+  // ------------------------------------------------------------ confirm UI
+
+  let confirmResolve = null;
+
+  function askConfirm(title, message, confirmLabel = 'Confirm') {
+    return new Promise((resolve) => {
+      const dialog = $('#confirm-dialog');
+      $('#confirm-title').textContent = title;
+      $('#confirm-message').textContent = message;
+      $('#confirm-ok').textContent = confirmLabel;
+
+      if (confirmResolve) {
+        const previous = confirmResolve;
+        confirmResolve = null;
+        previous(false);
+      }
+
+      confirmResolve = resolve;
+      if (!dialog.open) dialog.showModal();
+    });
+  }
+
+  function settleConfirm(value) {
+    const resolve = confirmResolve;
+    confirmResolve = null;
+
+    const dialog = $('#confirm-dialog');
+    if (dialog.open) dialog.close();
+    if (resolve) resolve(value);
+  }
+
+  // ---------------------------------------------------------------- events
+
+  function bindEvents() {
+    $('#login-form').addEventListener('submit', submitLogin);
+    $('#logout').addEventListener('click', logout);
+    $('#refresh-all').addEventListener('click', refreshAll);
+    $('#add-account').addEventListener('click', () => openAccountDialog());
+    $('#account-form').addEventListener('submit', submitAccountForm);
+
+    $('#account-provider').addEventListener('change', (event) => {
+      const provider = event.target.value;
+      updateProviderHint(provider);
+      if (!state.editingId) {
+        $('#account-config').value = JSON.stringify(defaultConfig(provider), null, 2);
+      }
+    });
+
+    for (const button of $$('.range-btn')) {
+      button.addEventListener('click', () => {
+        state.historyRange = button.dataset.range || '7d';
+        setActiveRange(state.historyRange);
+        loadHistory();
+      });
+    }
+
+    for (const closer of $$('[data-close-dialog]')) {
+      closer.addEventListener('click', () => {
+        const dialog = closer.closest('dialog');
+        if (dialog) dialog.close();
+      });
+    }
+
+    for (const dialog of $$('dialog')) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    }
+
+    $('#history-dialog').addEventListener('close', () => {
+      state.historyId = null;
+      state.historyAccount = null;
+      state.historySeq += 1;
+      if (state.chart) {
+        state.chart.destroy();
+        state.chart = null;
+      }
+    });
+
+    $('#confirm-cancel').addEventListener('click', () => settleConfirm(false));
+    $('#confirm-ok').addEventListener('click', () => settleConfirm(true));
+    $('#confirm-dialog').addEventListener('close', () => {
+      if (confirmResolve) settleConfirm(false);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.summary) loadSummary({ silent: true });
+    });
+  }
+
+  async function submitLogin(event) {
+    event.preventDefault();
+
+    const input = $('#login-password');
+    const password = input.value;
+    if (!password) return;
+
+    const button = $('#login-submit');
+    const errorNode = $('#login-error');
+    errorNode.hidden = true;
+    setBusy(button, true, 'Signing in…');
+
+    try {
+      await api('/api/v1/login', { method: 'POST', body: { password } });
+      input.value = '';
+      showApp();
+      await loadSummary();
+    } catch (error) {
+      errorNode.textContent =
+        error.status === 401 ? 'Incorrect password.' : error.message;
+      errorNode.hidden = false;
+      input.select();
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
+  async function boot() {
+    bindEvents();
+    setActiveRange('7d');
+
+    try {
+      const summary = await api('/api/v1/summary');
+      showApp();
+      applySummary(summary);
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      showLogin(`Unable to reach the server: ${error.message}`);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

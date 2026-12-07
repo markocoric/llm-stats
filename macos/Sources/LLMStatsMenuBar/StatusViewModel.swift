@@ -1,0 +1,483 @@
+import AppKit
+import Foundation
+import Observation
+import ServiceManagement
+import os
+
+private let logger = Logger(subsystem: "com.llmstats.menubar", category: "status")
+
+@MainActor
+@Observable
+final class StatusViewModel {
+    static let shared = StatusViewModel()
+
+    // MARK: Editable settings
+
+    var serverURL: String
+    var token: String
+    var refreshInterval: TimeInterval
+    var showBalanceInMenuBar: Bool
+    var menuBarBadgeMode: MenuBarBadgeMode
+    var preferredProvider: String
+    var preferredAccountID: String
+    var launchAtLogin: Bool
+
+    // MARK: Server state
+
+    private(set) var summary: Summary?
+    private(set) var isFetching = false
+    private(set) var isRefreshing = false
+    private(set) var lastError: String?
+    private(set) var lastUpdated: Date?
+
+    @ObservationIgnored private let client = APIClient()
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+
+    init() {
+        AppSettings.registerDefaults()
+
+        let startupError: String?
+
+        serverURL = AppSettings.environmentServerURL ?? AppSettings.serverURL
+
+        if let environmentToken = AppSettings.environmentToken {
+            token = environmentToken
+            startupError = nil
+        } else {
+            do {
+                token = try KeychainStore.loadToken() ?? ""
+                startupError = nil
+            } catch {
+                token = ""
+                startupError = "Could not read the API token from Keychain: \(error.localizedDescription)"
+            }
+        }
+
+        refreshInterval =
+            AppSettings.environmentRefreshInterval ?? AppSettings.refreshInterval
+        showBalanceInMenuBar = AppSettings.showBalanceInMenuBar
+        menuBarBadgeMode = AppSettings.menuBarBadgeMode
+        preferredProvider = AppSettings.preferredProvider
+        preferredAccountID = AppSettings.preferredAccountID
+
+        let cachedSummary = AppSettings.cachedSummary()
+        summary = cachedSummary
+        lastUpdated = cachedSummary.flatMap { Format.date(from: $0.generatedAt) }
+        lastError = startupError
+
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+
+        startPolling()
+    }
+
+    // MARK: Derived state
+
+    var isConfigured: Bool {
+        !token.isEmpty && AppSettings.normalizeServerURL(serverURL) != nil
+    }
+
+    var isBundledApp: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    var launchAtLoginNeedsApproval: Bool {
+        launchAtLogin && SMAppService.mainApp.status == .requiresApproval
+    }
+
+    var connectionLabel: String {
+        if !isConfigured { return "Not configured" }
+        if lastError != nil {
+            return summary == nil ? "Offline" : "Offline — showing cached data"
+        }
+        return "Connected"
+    }
+
+    var canRefresh: Bool {
+        isConfigured && !isFetching && !isRefreshing
+    }
+
+    var menuBarSymbol: String {
+        if menuBarWarning {
+            return "exclamationmark.triangle.fill"
+        }
+        if lastError != nil {
+            return "exclamationmark.triangle"
+        }
+        let preferred = "gauge.with.dots.needle.67percent"
+        if NSImage(systemSymbolName: preferred, accessibilityDescription: nil) != nil {
+            return preferred
+        }
+        return "chart.bar.fill"
+    }
+
+    /// In provider/account mode the warning icon tracks the selected target;
+    /// global modes keep the global warning state.
+    private var menuBarWarning: Bool {
+        guard let summary else { return false }
+        switch menuBarBadgeMode {
+        case .total, .lowestPercent:
+            return summary.hasWarnings
+        case .preferredProvider:
+            guard !preferredProvider.isEmpty else { return summary.hasWarnings }
+            return summary.accounts.contains {
+                $0.provider == preferredProvider && $0.isWarning
+            }
+        case .account:
+            guard
+                let account = summary.accounts.first(where: { $0.id == preferredAccountID })
+            else {
+                return summary.hasWarnings
+            }
+            return account.isWarning
+        }
+    }
+
+    var menuBarBadge: String? {
+        guard showBalanceInMenuBar, let summary else { return nil }
+        return MenuBarBadge.value(
+            mode: menuBarBadgeMode,
+            summary: summary,
+            preferredProvider: preferredProvider,
+            preferredAccountID: preferredAccountID
+        )
+    }
+
+    var pinnedProvider: String? {
+        MenuBarBadge.pinnedProvider(
+            mode: menuBarBadgeMode,
+            summary: summary,
+            preferredProvider: preferredProvider,
+            preferredAccountID: preferredAccountID
+        )
+    }
+
+    var availableAccounts: [AccountSummary] {
+        (summary?.accounts ?? []).sorted { left, right in
+            if left.sortOrder != right.sortOrder {
+                return left.sortOrder < right.sortOrder
+            }
+            return left.label.localizedCaseInsensitiveCompare(right.label) == .orderedAscending
+        }
+    }
+
+    /// Compact text summary exposed as accessibility help on the status item.
+    var menuBarAccessibilitySummary: String {
+        guard let summary else {
+            return "LLM Stats — no data yet"
+        }
+
+        var lines = ["LLM Stats — updated \(Format.relative(summary.generatedAt))"]
+
+        let totals = summary.totalsByCurrency.keys.sorted().compactMap { unit -> String? in
+            guard let value = summary.totalsByCurrency[unit] else { return nil }
+            return "\(unit) \(Format.value(value, unit: unit))"
+        }
+        if !totals.isEmpty {
+            lines.append("Total: " + totals.joined(separator: " · "))
+        }
+
+        if summary.accounts.isEmpty {
+            lines.append("No subscriptions")
+            return lines.joined(separator: "\n")
+        }
+
+        for account in availableAccounts {
+            let provider = ProviderCatalog.title(for: account.provider)
+            guard let latest = account.latest else {
+                lines.append("• \(provider) / \(account.label): no data")
+                continue
+            }
+
+            if latest.isOK {
+                var line = "• \(provider) / \(account.label): "
+                line += Format.value(latest.remaining, unit: latest.unit)
+                if let limit = latest.limitTotal {
+                    line += " of \(Format.value(limit, unit: latest.unit))"
+                }
+                if let reset = latest.resetAt {
+                    line += " · \(Format.reset(reset))"
+                }
+                if !account.enabled {
+                    line += " (paused)"
+                }
+                if account.isWarning {
+                    line += "  ⚠︎"
+                }
+                lines.append(line)
+
+                for window in latest.windows {
+                    if let remaining = window.remaining {
+                        lines.append(
+                            "   \(window.label): \(Format.value(remaining, unit: window.unit)) left"
+                        )
+                    }
+                }
+            } else {
+                lines.append(
+                    "• \(provider) / \(account.label): error — \(latest.errorMessage ?? "provider failed")"
+                )
+            }
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    var providerGroups: [ProviderGroup] {
+        let accounts = availableAccounts
+
+        let grouped = Dictionary(grouping: accounts, by: \.provider)
+        var providers = ProviderCatalog.order.filter { grouped[$0]?.isEmpty == false }
+        providers += grouped.keys
+            .filter { !ProviderCatalog.order.contains($0) }
+            .sorted()
+
+        if let pinned = pinnedProvider,
+           let index = providers.firstIndex(of: pinned) {
+            let provider = providers.remove(at: index)
+            providers.insert(provider, at: 0)
+        }
+
+        return providers.compactMap { provider in
+            guard let accounts = grouped[provider], !accounts.isEmpty else { return nil }
+            return ProviderGroup(
+                id: provider,
+                title: ProviderCatalog.title(for: provider),
+                accounts: accounts
+            )
+        }
+    }
+
+    // MARK: Polling
+
+    func startPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+
+        guard isConfigured else { return }
+        let interval = max(30, refreshInterval)
+
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.fetchSummary()
+                if Task.isCancelled { break }
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    func fetchSummary(showSpinner: Bool = false) async {
+        guard isConfigured, !isFetching else { return }
+        guard let baseURL = AppSettings.normalizeServerURL(serverURL) else {
+            lastError = "Enter a valid server URL."
+            return
+        }
+
+        isFetching = true
+        if showSpinner { isRefreshing = true }
+        defer {
+            isFetching = false
+            isRefreshing = false
+        }
+
+        do {
+            let fetched = try await client.summary(baseURL: baseURL, token: token)
+            apply(fetched)
+            logger.info("Fetched summary with \(fetched.accounts.count, privacy: .public) accounts")
+        } catch {
+            let message = message(for: error)
+            lastError = message
+            logger.error("Summary fetch failed: \(message, privacy: .public)")
+        }
+    }
+
+    func refreshAll() async {
+        guard isConfigured, !isFetching else { return }
+        guard let baseURL = AppSettings.normalizeServerURL(serverURL) else {
+            lastError = "Enter a valid server URL."
+            return
+        }
+
+        isFetching = true
+        isRefreshing = true
+        defer {
+            isFetching = false
+            isRefreshing = false
+        }
+
+        do {
+            let fetched = try await client.refreshAll(baseURL: baseURL, token: token)
+            apply(fetched)
+            logger.info("Refreshed all subscriptions")
+        } catch {
+            let message = message(for: error)
+            lastError = message
+            logger.error("Refresh all failed: \(message, privacy: .public)")
+        }
+    }
+
+    func refreshAccount(_ account: AccountSummary) async {
+        guard isConfigured, !isFetching else { return }
+        guard let baseURL = AppSettings.normalizeServerURL(serverURL) else {
+            lastError = "Enter a valid server URL."
+            return
+        }
+
+        isFetching = true
+        isRefreshing = true
+        defer {
+            isFetching = false
+            isRefreshing = false
+        }
+
+        do {
+            let fetched = try await client.refreshAccount(
+                id: account.id,
+                baseURL: baseURL,
+                token: token
+            )
+            apply(fetched)
+            logger.info("Refreshed account \(account.id, privacy: .public)")
+        } catch {
+            let message = message(for: error)
+            lastError = message
+            logger.error("Account refresh failed: \(message, privacy: .public)")
+        }
+    }
+
+    // MARK: Settings
+
+    /// Persists settings and restarts polling. Returns a user-facing error, or
+    /// `nil` on success.
+    func saveSettings(
+        serverURL rawURL: String,
+        token rawToken: String,
+        refreshInterval interval: TimeInterval,
+        showBalance: Bool,
+        menuBarBadgeMode: MenuBarBadgeMode,
+        preferredProvider: String,
+        preferredAccountID: String
+    ) -> String? {
+        guard let url = AppSettings.normalizeServerURL(rawURL) else {
+            return "Enter a valid http(s) server URL."
+        }
+
+        let trimmedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedToken.count >= 16 else {
+            return "The client API token must be at least 16 characters."
+        }
+
+        do {
+            try KeychainStore.saveToken(trimmedToken)
+        } catch {
+            return "Could not save the token to Keychain: \(error.localizedDescription)"
+        }
+
+        let previousServer = serverURL
+        let interval = max(30, interval)
+        let provider = ProviderCatalog.order.contains(preferredProvider) ? preferredProvider : ""
+
+        AppSettings.serverURL = url.absoluteString
+        AppSettings.refreshInterval = interval
+        AppSettings.showBalanceInMenuBar = showBalance
+        AppSettings.menuBarBadgeMode = menuBarBadgeMode
+        AppSettings.preferredProvider = provider
+        AppSettings.preferredAccountID = preferredAccountID
+
+        serverURL = url.absoluteString
+        token = trimmedToken
+        refreshInterval = interval
+        showBalanceInMenuBar = showBalance
+        self.menuBarBadgeMode = menuBarBadgeMode
+        self.preferredProvider = provider
+        self.preferredAccountID = preferredAccountID
+
+        if previousServer != url.absoluteString {
+            summary = nil
+            lastUpdated = nil
+            AppSettings.clearCachedSummary()
+        }
+
+        lastError = nil
+        startPolling()
+        return nil
+    }
+
+    func openDashboard() {
+        guard let url = AppSettings.normalizeServerURL(serverURL) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Validates unsaved settings by performing a real summary request.
+    /// Returns `nil` on success or a user-facing error message.
+    func testConnection(serverURL rawURL: String, token rawToken: String) async -> String? {
+        guard let url = AppSettings.normalizeServerURL(rawURL) else {
+            return "Enter a valid http(s) server URL."
+        }
+        let trimmedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedToken.count >= 16 else {
+            return "The client API token must be at least 16 characters."
+        }
+
+        do {
+            _ = try await client.summary(baseURL: url, token: trimmedToken)
+            return nil
+        } catch {
+            return message(for: error)
+        }
+    }
+
+    /// Registers or unregisters the app in macOS Login Items. Returns a
+    /// user-facing error message, or `nil` on success.
+    @discardableResult
+    func setLaunchAtLogin(_ enabled: Bool) -> String? {
+        guard isBundledApp else {
+            launchAtLogin = false
+            let message = "Launch at Login requires the bundled llm-stats.app."
+            lastError = message
+            return message
+        }
+
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+
+            let status = SMAppService.mainApp.status
+            if status == .requiresApproval {
+                launchAtLogin = true
+                lastError = "Approve LLM Stats in System Settings → General → Login Items."
+                return nil
+            }
+            if enabled && status != .enabled {
+                launchAtLogin = false
+                let message = "macOS did not register LLM Stats for launch at login."
+                lastError = message
+                return message
+            }
+
+            launchAtLogin = enabled
+            return nil
+        } catch {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+            let message = "Could not update Launch at Login: \(error.localizedDescription)"
+            lastError = message
+            return message
+        }
+    }
+
+    // MARK: Private
+
+    private func apply(_ fetched: Summary) {
+        summary = fetched
+        lastUpdated = Format.date(from: fetched.generatedAt) ?? Date()
+        lastError = nil
+        AppSettings.saveCachedSummary(fetched)
+    }
+
+    private func message(for error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+}

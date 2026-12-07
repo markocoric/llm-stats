@@ -1,0 +1,394 @@
+//! Background poller: periodic snapshots, on-demand refreshes and retention.
+
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::StreamExt;
+use parking_lot::Mutex;
+use serde_json::{json, Map, Value};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use zeroize::Zeroizing;
+
+use crate::config::Config;
+use crate::crypto::SecretCipher;
+use crate::db::accounts::{self, Account};
+use crate::db::snapshots::{self, NewSnapshot, STATUS_ERROR, STATUS_OK};
+use crate::db::{self, Database};
+use crate::providers::{self, ProviderKind, Unit};
+
+/// Maximum number of provider calls in flight at once.
+pub const MAX_CONCURRENT_POLLS: usize = 5;
+
+/// Outcome of an on-demand refresh request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefreshOutcome {
+    Refreshed { success: bool },
+    Throttled { retry_after_secs: u64 },
+    NotFound,
+    Disabled,
+    Failed,
+}
+
+/// Outcome of a full refresh request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefreshAllOutcome {
+    Refreshed,
+    Throttled { retry_after_secs: u64 },
+}
+
+/// Owns the periodic polling loop and the refresh throttle.
+pub struct Poller {
+    db: Database,
+    cipher: Arc<SecretCipher>,
+    config: Arc<Config>,
+    http: reqwest::Client,
+    throttle: Mutex<HashMap<String, Instant>>,
+    last_full_refresh: Mutex<Option<Instant>>,
+    tracker: TaskTracker,
+    /// Bounds fire-and-forget refreshes so bulk account creation cannot spawn
+    /// an unbounded number of concurrent provider calls / CLI processes.
+    background_permits: Arc<tokio::sync::Semaphore>,
+}
+
+impl Poller {
+    pub fn new(
+        db: Database,
+        cipher: Arc<SecretCipher>,
+        config: Arc<Config>,
+        http: reqwest::Client,
+    ) -> Self {
+        Self {
+            db,
+            cipher,
+            config,
+            http,
+            throttle: Mutex::new(HashMap::new()),
+            last_full_refresh: Mutex::new(None),
+            tracker: TaskTracker::new(),
+            background_permits: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_POLLS)),
+        }
+    }
+
+    /// Runs until `cancel` is triggered. The first poll happens immediately.
+    pub async fn run(self: Arc<Self>, cancel: CancellationToken) {
+        let mut poll_interval = tokio::time::interval(self.config.poll_interval);
+        poll_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+        let mut retention_interval = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+        retention_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => break,
+                _ = poll_interval.tick() => {
+                    self.clone().poll_all().await;
+                }
+                _ = retention_interval.tick() => {
+                    self.clone().prune().await;
+                }
+            }
+        }
+
+        tracing::info!("poller loop stopped");
+    }
+
+    /// Polls every enabled account concurrently, isolating failures.
+    pub async fn poll_all(self: &Arc<Self>) {
+        let accounts = match accounts::list(&self.db, true).await {
+            Ok(accounts) => accounts,
+            Err(error) => {
+                tracing::error!(%error, "failed to list accounts for polling");
+                return;
+            }
+        };
+
+        if accounts.is_empty() {
+            tracing::debug!("no enabled accounts to poll");
+            return;
+        }
+
+        let total = accounts.len();
+        let outcomes: Vec<bool> = futures::stream::iter(accounts.into_iter())
+            .map(|account| {
+                let poller = Arc::clone(self);
+                async move { poller.poll_account(&account).await }
+            })
+            .buffer_unordered(MAX_CONCURRENT_POLLS)
+            .collect()
+            .await;
+
+        let succeeded = outcomes.iter().filter(|ok| **ok).count();
+        tracing::info!(
+            total,
+            succeeded,
+            failed = total.saturating_sub(succeeded),
+            "poll cycle finished"
+        );
+    }
+
+    /// Fetches one account and stores either an ok or an error snapshot.
+    /// Returns `true` when an ok snapshot was persisted.
+    async fn poll_account(&self, account: &Account) -> bool {
+        let kind = match ProviderKind::from_str(&account.provider) {
+            Ok(kind) => kind,
+            Err(message) => {
+                self.record_error(account, Unit::Usd, message).await;
+                return false;
+            }
+        };
+
+        let secret = match self.cipher.decrypt(&account.encrypted_secret) {
+            Ok(secret) => Zeroizing::new(secret),
+            Err(error) => {
+                self.record_error(
+                    account,
+                    kind.default_unit(),
+                    format!("secret decryption failed: {error}"),
+                )
+                .await;
+                return false;
+            }
+        };
+
+        let config = match account.parse_config() {
+            Ok(Value::Object(map)) => Value::Object(map),
+            Ok(_) => {
+                tracing::warn!(
+                    account_id = %account.id,
+                    "config_json is not an object; using defaults"
+                );
+                Value::Object(Map::new())
+            }
+            Err(error) => {
+                tracing::warn!(
+                    account_id = %account.id,
+                    %error,
+                    "config_json is invalid; using defaults"
+                );
+                Value::Object(Map::new())
+            }
+        };
+
+        let fetch = providers::fetch(&self.http, kind, secret.as_str(), &config);
+        let result = match tokio::time::timeout(self.config.http_request_timeout, fetch).await {
+            Ok(result) => result,
+            Err(_) => {
+                self.record_error(
+                    account,
+                    kind.default_unit(),
+                    format!(
+                        "provider request timed out after {}s",
+                        self.config.http_request_timeout.as_secs()
+                    ),
+                )
+                .await;
+                return false;
+            }
+        };
+
+        let normalized = match result {
+            Ok(normalized) => normalized,
+            Err(error) => {
+                self.record_error(account, kind.default_unit(), error.to_string())
+                    .await;
+                return false;
+            }
+        };
+
+        let snapshot = NewSnapshot {
+            account_id: account.id.clone(),
+            fetched_at: db::now_rfc3339(),
+            status: STATUS_OK.to_string(),
+            error_message: None,
+            unit: normalized.unit.as_str().to_string(),
+            remaining: normalized.remaining,
+            limit_total: normalized.limit_total,
+            used: normalized.used,
+            secondary_balance: normalized.secondary_balance,
+            secondary_label: normalized.secondary_label,
+            reset_at: normalized.reset_at,
+            usage_24h_usd: normalized.usage_24h_usd,
+            usage_24h_tokens: normalized.usage_24h_tokens,
+            raw_json: normalized.raw_json.to_string(),
+        };
+
+        match snapshots::insert(&self.db, &snapshot).await {
+            Ok(()) => {
+                tracing::info!(
+                    account_id = %account.id,
+                    provider = %account.provider,
+                    unit = %snapshot.unit,
+                    remaining = ?snapshot.remaining,
+                    "snapshot stored"
+                );
+                true
+            }
+            Err(error) => {
+                tracing::error!(
+                    account_id = %account.id,
+                    %error,
+                    "failed to persist snapshot"
+                );
+                false
+            }
+        }
+    }
+
+    async fn record_error(&self, account: &Account, unit: Unit, message: impl Into<String>) {
+        let message = message.into();
+        tracing::warn!(
+            account_id = %account.id,
+            provider = %account.provider,
+            error_message = %message,
+            "provider poll failed"
+        );
+
+        let snapshot = NewSnapshot {
+            account_id: account.id.clone(),
+            fetched_at: db::now_rfc3339(),
+            status: STATUS_ERROR.to_string(),
+            error_message: Some(message.clone()),
+            unit: unit.as_str().to_string(),
+            remaining: None,
+            limit_total: None,
+            used: None,
+            secondary_balance: None,
+            secondary_label: None,
+            reset_at: None,
+            usage_24h_usd: None,
+            usage_24h_tokens: None,
+            raw_json: json!({ "error": message }).to_string(),
+        };
+
+        if let Err(error) = snapshots::insert(&self.db, &snapshot).await {
+            tracing::error!(
+                account_id = %account.id,
+                %error,
+                "failed to persist error snapshot"
+            );
+        }
+    }
+
+    /// Refreshes a single account synchronously, honouring the throttle.
+    pub async fn refresh_account(self: &Arc<Self>, id: &str) -> RefreshOutcome {
+        let account = match accounts::get(&self.db, id).await {
+            Ok(Some(account)) => account,
+            Ok(None) => return RefreshOutcome::NotFound,
+            Err(error) => {
+                tracing::error!(%error, account_id = %id, "failed to load account");
+                return RefreshOutcome::Failed;
+            }
+        };
+
+        if !account.enabled {
+            return RefreshOutcome::Disabled;
+        }
+
+        if let Err(retry_after_secs) = self.reserve(id) {
+            return RefreshOutcome::Throttled { retry_after_secs };
+        }
+
+        let success = self.poll_account(&account).await;
+        RefreshOutcome::Refreshed { success }
+    }
+
+    /// Refreshes every enabled account synchronously and returns once all
+    /// provider calls finish. A single 15s provider timeout bounds each call;
+    /// with `MAX_CONCURRENT_POLLS` in flight this is sized for a personal
+    /// deployment (a handful of accounts).
+    pub async fn refresh_all(self: &Arc<Self>) -> RefreshAllOutcome {
+        let now = Instant::now();
+        {
+            let mut last = self.last_full_refresh.lock();
+            if let Some(previous) = *last {
+                let elapsed = now.saturating_duration_since(previous);
+                if elapsed < self.config.refresh_throttle {
+                    let wait = self
+                        .config
+                        .refresh_throttle
+                        .checked_sub(elapsed)
+                        .unwrap_or_default();
+                    return RefreshAllOutcome::Throttled {
+                        retry_after_secs: wait.as_secs().saturating_add(1),
+                    };
+                }
+            }
+            *last = Some(now);
+        }
+
+        self.poll_all().await;
+        RefreshAllOutcome::Refreshed
+    }
+
+    /// Fire-and-forget refresh used after account creation/rotation.
+    ///
+    /// Bounded by a semaphore: when all permits are busy the immediate
+    /// refresh is skipped and the regular poll cycle picks the account up.
+    /// The outcome is logged inside the poller, so it is intentionally ignored.
+    pub fn spawn_refresh_account(self: &Arc<Self>, id: String) {
+        let Ok(permit) = Arc::clone(&self.background_permits).try_acquire_owned() else {
+            tracing::debug!(
+                account_id = %id,
+                "background refresh deferred to the next poll cycle"
+            );
+            return;
+        };
+        let poller = Arc::clone(self);
+        self.tracker.spawn(async move {
+            let _permit = permit;
+            let _ = poller.refresh_account(&id).await;
+        });
+    }
+
+    /// Closes the tracker and waits for in-flight background refreshes.
+    pub async fn wait_background(&self) {
+        self.tracker.close();
+        self.tracker.wait().await;
+    }
+
+    /// Per-account throttle. `Err` carries the suggested `Retry-After`.
+    fn reserve(&self, id: &str) -> Result<(), u64> {
+        let now = Instant::now();
+        let mut throttle = self.throttle.lock();
+
+        if throttle.len() > 256 {
+            let ttl = self
+                .config
+                .refresh_throttle
+                .checked_mul(4)
+                .unwrap_or(Duration::from_secs(60));
+            throttle.retain(|_, last| now.saturating_duration_since(*last) < ttl);
+        }
+
+        if let Some(last) = throttle.get(id) {
+            let elapsed = now.saturating_duration_since(*last);
+            if elapsed < self.config.refresh_throttle {
+                let wait = self
+                    .config
+                    .refresh_throttle
+                    .checked_sub(elapsed)
+                    .unwrap_or_default();
+                return Err(wait.as_secs().saturating_add(1));
+            }
+        }
+
+        throttle.insert(id.to_string(), now);
+        Ok(())
+    }
+
+    async fn prune(&self) {
+        let cutoff = db::rfc3339_days_ago(self.config.snapshot_retention_days);
+        match snapshots::prune_before(&self.db, &cutoff).await {
+            Ok(removed) => {
+                tracing::info!(removed, cutoff = %cutoff, "pruned old snapshots");
+            }
+            Err(error) => {
+                tracing::error!(%error, "failed to prune old snapshots");
+            }
+        }
+    }
+}

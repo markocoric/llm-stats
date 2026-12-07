@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+# Data in /var/lib/llm-stats is intentionally preserved on remove and purge:
+# it contains QwenCloud OAuth sessions and possibly a local database.
+# Remove it explicitly if you really want to delete all state.
+
+exit 0

@@ -1,0 +1,37 @@
+{
+	# Uncomment to receive ACME certificate expiry notices. This requires
+	# ACME_EMAIL in the compose environment (see docker-compose.yml).
+	# email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 2MB
+	}
+
+	reverse_proxy llm-stats:8080 {
+		health_uri /api/v1/health
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# API responses are dynamic and must not be cached by intermediaries.
+	@api path /api/*
+	header @api Cache-Control "no-store"
+
+	# The server also sets this; keep vendored assets immutable at the edge.
+	@vendor path /assets/vendor/*
+	header @vendor Cache-Control "public, max-age=31536000, immutable"
+
+	log {
+		output stdout
+		format console
+	}
+}

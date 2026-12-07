@@ -1,0 +1,32 @@
+#!/bin/sh
+set -e
+
+# Create the service account and its data directory. The service is not
+# started automatically: edit /etc/llm-stats/llm-stats-server.env first.
+
+if ! getent group llmstats >/dev/null; then
+    addgroup --system llmstats
+fi
+
+if ! getent passwd llmstats >/dev/null; then
+    adduser --system \
+        --ingroup llmstats \
+        --home /var/lib/llm-stats \
+        --no-create-home \
+        --disabled-login \
+        --gecos "llm-stats" \
+        llmstats
+fi
+
+install -d -o llmstats -g llmstats -m 0750 /var/lib/llm-stats
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+if [ -f /etc/llm-stats/llm-stats-server.env ] && \
+   grep -q '^MASTER_KEY=$' /etc/llm-stats/llm-stats-server.env 2>/dev/null; then
+    echo "llm-stats-server: edit /etc/llm-stats/llm-stats-server.env and run 'systemctl enable --now llm-stats-server'." >&2
+fi
+
+exit 0
