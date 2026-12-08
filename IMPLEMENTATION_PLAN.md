@@ -214,6 +214,19 @@ llm-stats/
         └── SettingsView.swift    # Server URL, Bearer Token, refresh interval, thresholds
 ```
 
+Planned third client (see `docs/android-app-plan.md`):
+
+```
+└── android/                      # Kotlin / Jetpack Compose client
+    ├── gradle/libs.versions.toml # Pinned versions, Makefile-style single source
+    └── app/src/main/kotlin/com/llmstats/android/
+        ├── domain/               # Badge.kt, Format.kt, ProviderCatalog.kt (parity with macOS)
+        ├── data/                 # OkHttp client, DTOs, cache, DataStore, Keystore token
+        ├── sync/                 # WorkManager periodic sync (no always-on FGS)
+        ├── notify/               # Persistent badge notification + alert channel
+        └── ui/                   # Status list, account detail, settings
+```
+
 ---
 
 ## 4. Database Schema (Turso / libSQL)
@@ -371,6 +384,28 @@ Pure **Swift 5.9+ / SwiftUI** targeting **macOS 14+**:
   - Refresh interval picker (`1m`, `5m`, `15m`).
   - Optional "Launch at Login" (`SMAppService.mainApp`).
 - **Offline / Error handling:** Shows cached last-known values dimmed with an error banner if the VPS is unreachable.
+
+### 8.1 Android Client (`android/`) — planned
+
+Full build plan: [`docs/android-app-plan.md`](docs/android-app-plan.md).
+
+- Kotlin / Jetpack Compose, `minSdk 26`, `targetSdk 36`, same
+  `/api/v1` contract and the same `CLIENT_API_TOKEN` bearer as macOS.
+- **Persistent notification** carries the pinned metric (same badge modes as the
+  menu bar), the opened screen lists all accounts. Android cannot draw text in
+  the status bar, so a Glance widget and a Quick Settings tile reuse the same
+  badge code for the "always visible" cases.
+- **WorkManager (15/30/60 min, default 15) + expedited on demand — v0.1 has no
+  foreground service at all:** Android 15+ caps `dataSync` services at 6 h/24 h
+  and Android 14+ lets users swipe `setOngoing` notifications away. An opt-in
+  `specialUse` "live mode" is a later milestone.
+- Three surfaces, one source of truth: the persistent notification, a Glance
+  widget and a Quick Settings tile all render from the same published state,
+  because Android cannot draw text in the status bar.
+- The badge logic is pinned by a shared vector file (`tests/badge-cases.json`) so
+  Swift and Kotlin can never drift apart on the number users trust most.
+- **Prerequisite:** the phone points at the VPS, and the VPS has no accounts
+  until the data is migrated or recreated there (`docs/android-app-plan.md` §2.1).
 
 ---
 
