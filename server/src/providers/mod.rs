@@ -4,6 +4,9 @@
 //! Adapters never touch the database and never log secrets.
 
 pub mod deepseek;
+pub mod kimi;
+pub mod mimo;
+pub mod minimax;
 pub mod ollama;
 pub mod qwen;
 
@@ -21,6 +24,9 @@ pub enum ProviderKind {
     Ollama,
     DeepSeek,
     QwenTokenPlan,
+    Kimi,
+    MiMo,
+    MiniMax,
 }
 
 impl ProviderKind {
@@ -29,13 +35,21 @@ impl ProviderKind {
             Self::Ollama => "ollama",
             Self::DeepSeek => "deepseek",
             Self::QwenTokenPlan => "qwen_token_plan",
+            Self::Kimi => "kimi",
+            Self::MiMo => "mimo",
+            Self::MiniMax => "minimax",
         }
     }
 
     /// Unit used for error snapshots when no provider payload is available.
+    ///
+    /// Subscription providers whose normal unit depends on the plan (Ollama
+    /// legacy, MiniMax Token Plan) report `PERCENT` once a real snapshot exists;
+    /// this is only the placeholder for error rows.
     pub fn default_unit(self) -> Unit {
         match self {
-            Self::Ollama | Self::DeepSeek => Unit::Usd,
+            Self::Ollama | Self::DeepSeek | Self::Kimi | Self::MiniMax => Unit::Usd,
+            Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
         }
     }
@@ -55,6 +69,9 @@ impl FromStr for ProviderKind {
             "ollama" => Ok(Self::Ollama),
             "deepseek" => Ok(Self::DeepSeek),
             "qwen_token_plan" | "qwen" => Ok(Self::QwenTokenPlan),
+            "kimi" | "moonshot" => Ok(Self::Kimi),
+            "mimo" | "xiaomi_mimo" => Ok(Self::MiMo),
+            "minimax" => Ok(Self::MiniMax),
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -160,7 +177,10 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
     match kind {
         ProviderKind::Ollama => ollama::quota_windows(&value),
         ProviderKind::QwenTokenPlan => qwen::quota_windows(&value),
-        ProviderKind::DeepSeek => Vec::new(),
+        // Only the Token Plan surface has windows; the balance payload has none.
+        ProviderKind::MiniMax => minimax::quota_windows(&value),
+        // Prepaid balances: no reset windows.
+        ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
     }
 }
 
@@ -174,6 +194,9 @@ pub async fn fetch(
     match kind {
         ProviderKind::Ollama => ollama::fetch(client, secret).await,
         ProviderKind::DeepSeek => deepseek::fetch(client, secret).await,
+        ProviderKind::Kimi => kimi::fetch(client, secret, config).await,
+        ProviderKind::MiMo => mimo::fetch(client, secret).await,
+        ProviderKind::MiniMax => minimax::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -184,9 +207,17 @@ pub(crate) async fn get_json(
     url: &str,
     secret: &str,
 ) -> Result<Value, ProviderError> {
-    let response = client
-        .get(url)
-        .bearer_auth(secret)
+    get_json_with(client, url, |request| request.bearer_auth(secret)).await
+}
+
+/// Same as [`get_json`], but the caller supplies the authorization header
+/// because some providers document a non-`Bearer` scheme.
+pub(crate) async fn get_json_with(
+    client: &reqwest::Client,
+    url: &str,
+    authorize: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+) -> Result<Value, ProviderError> {
+    let response = authorize(client.get(url))
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await?;
@@ -255,6 +286,18 @@ fn flush_alnum_run(run: &mut String, out: &mut String) {
     run.clear();
 }
 
+/// Reads a money amount from a provider payload.
+///
+/// Providers are inconsistent here: Moonshot documents plain numbers, DeepSeek
+/// and MiMo return fixed-point strings. Accept both and reject non-finite input.
+pub(crate) fn as_amount(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64().filter(|value| value.is_finite()),
+        Value::String(text) => deepseek::parse_money(text).ok(),
+        _ => None,
+    }
+}
+
 /// Clamps a 0..=100 percentage, rejecting NaN/infinity.
 pub(crate) fn clamp_percent(value: f64) -> Option<f64> {
     if value.is_finite() {
@@ -312,6 +355,20 @@ pub(crate) fn safe_mul(left: f64, right: f64) -> Option<f64> {
     }
 }
 
+/// Finite-guarded float division, rejecting a zero divisor instead of
+/// producing an infinity that would poison a percentage.
+pub(crate) fn safe_div(left: f64, right: f64) -> Option<f64> {
+    if right == 0.0 {
+        return None;
+    }
+    let value = left / right;
+    if value.is_finite() {
+        Some(value)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,10 +379,26 @@ mod tests {
             ProviderKind::Ollama,
             ProviderKind::DeepSeek,
             ProviderKind::QwenTokenPlan,
+            ProviderKind::Kimi,
+            ProviderKind::MiMo,
+            ProviderKind::MiniMax,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
         }
         assert!(ProviderKind::from_str("unknown").is_err());
+    }
+
+    #[test]
+    fn provider_kind_aliases_resolve() {
+        assert_eq!(ProviderKind::from_str("moonshot"), Ok(ProviderKind::Kimi));
+        assert_eq!(
+            ProviderKind::from_str("xiaomi_mimo"),
+            Ok(ProviderKind::MiMo)
+        );
+        assert_eq!(
+            ProviderKind::from_str(" QWEN "),
+            Ok(ProviderKind::QwenTokenPlan)
+        );
     }
 
     #[test]

@@ -28,6 +28,9 @@ const TEST_TOKEN: &str = "test-client-token-0123456789";
 const TEST_PASSWORD: &str = "correct horse battery staple";
 const LEGACY_BALANCE: &str = include_str!("fixtures/ollama_balance_legacy.json");
 const STANDARD_BALANCE: &str = include_str!("fixtures/ollama_balance_standard.json");
+const KIMI_BALANCE: &str = include_str!("fixtures/kimi_balance.json");
+const MIMO_BALANCE: &str = include_str!("fixtures/mimo_balance.json");
+const MINIMAX_TOKEN_PLAN: &str = include_str!("fixtures/minimax_token_plan.json");
 
 struct TestApp {
     _dir: tempfile::TempDir,
@@ -641,6 +644,265 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
     );
     assert_eq!(credit_view["is_warning"].as_bool(), Some(false));
     assert_eq!(body["has_warnings"].as_bool(), Some(true));
+}
+
+#[tokio::test]
+async fn kimi_prepaid_snapshot_has_no_windows_and_warns_on_low_balance() {
+    let test = test_app().await;
+    let auth = format!("Bearer {TEST_TOKEN}");
+
+    let account = accounts::create(
+        &test.db,
+        NewAccount {
+            label: "Kimi PAYG".to_string(),
+            provider: "kimi".to_string(),
+            encrypted_secret: "placeholder".to_string(),
+            config_json: r#"{"region":"intl"}"#.to_string(),
+            warn_threshold: Some(10.0),
+            sort_order: 0,
+        },
+    )
+    .await
+    .expect("kimi account");
+
+    let raw: Value = serde_json::from_str(KIMI_BALANCE).expect("kimi fixture");
+    snapshots::insert(
+        &test.db,
+        &NewSnapshot {
+            account_id: account.id.clone(),
+            fetched_at: db::now_rfc3339(),
+            status: STATUS_OK.to_string(),
+            error_message: None,
+            unit: "USD".to_string(),
+            remaining: Some(9.5),
+            limit_total: None,
+            used: None,
+            secondary_balance: Some(6.5),
+            secondary_label: Some("voucher_balance".to_string()),
+            reset_at: None,
+            usage_24h_usd: None,
+            usage_24h_tokens: None,
+            raw_json: raw.to_string(),
+        },
+    )
+    .await
+    .expect("insert kimi snapshot");
+
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/summary")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let view = body["accounts"]
+        .as_array()
+        .expect("accounts array")
+        .iter()
+        .find(|account| account["label"] == "Kimi PAYG")
+        .expect("kimi account view");
+
+    assert_eq!(view["provider"].as_str(), Some("kimi"));
+    assert_eq!(view["latest"]["unit"].as_str(), Some("USD"));
+    assert_eq!(view["latest"]["remaining"].as_f64(), Some(9.5));
+    assert_eq!(view["latest"]["reset_at"].as_str(), None);
+    assert_eq!(
+        view["latest"]["secondary_label"].as_str(),
+        Some("voucher_balance")
+    );
+    // Prepaid balance has no reset cycle, so the badge must not invent windows.
+    assert_eq!(view["latest"]["windows"].as_array().map(Vec::len), Some(0));
+    assert_eq!(view["is_warning"].as_bool(), Some(true));
+    assert_eq!(body["has_warnings"].as_bool(), Some(true));
+}
+
+#[tokio::test]
+async fn prepaid_providers_report_balances_without_windows() {
+    let test = test_app().await;
+    let auth = format!("Bearer {TEST_TOKEN}");
+
+    // Both adapters store a provider payload that has no reset cycle; the API
+    // must not synthesize quota windows from it.
+    let cases = [
+        (
+            "mimo",
+            MIMO_BALANCE,
+            "CNY",
+            15.0,
+            Some("gift_balance"),
+            r#"{}"#,
+        ),
+        (
+            "moonshot",
+            KIMI_BALANCE,
+            "USD",
+            49.58894,
+            Some("voucher_balance"),
+            r#"{"region":"cn"}"#,
+        ),
+    ];
+
+    for (index, (provider, fixture, unit, remaining, secondary, config)) in
+        cases.into_iter().enumerate()
+    {
+        let label = format!("Prepaid {provider}");
+        let account = accounts::create(
+            &test.db,
+            NewAccount {
+                label: label.clone(),
+                provider: provider.to_string(),
+                encrypted_secret: "placeholder".to_string(),
+                config_json: config.to_string(),
+                warn_threshold: Some(100.0),
+                sort_order: index as i64,
+            },
+        )
+        .await
+        .expect("prepaid account");
+
+        let raw: Value = serde_json::from_str(fixture).expect("provider fixture");
+        snapshots::insert(
+            &test.db,
+            &NewSnapshot {
+                account_id: account.id.clone(),
+                fetched_at: db::now_rfc3339(),
+                status: STATUS_OK.to_string(),
+                error_message: None,
+                unit: unit.to_string(),
+                remaining: Some(remaining),
+                limit_total: None,
+                used: None,
+                secondary_balance: Some(2.5),
+                secondary_label: secondary.map(str::to_string),
+                reset_at: None,
+                usage_24h_usd: None,
+                usage_24h_tokens: None,
+                raw_json: raw.to_string(),
+            },
+        )
+        .await
+        .expect("insert prepaid snapshot");
+    }
+
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/summary")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let accounts_json = body["accounts"].as_array().expect("accounts array");
+    for (provider, _, unit, remaining, secondary, _) in cases {
+        let view = accounts_json
+            .iter()
+            .find(|account| account["label"] == format!("Prepaid {provider}"))
+            .unwrap_or_else(|| panic!("{provider} account view"));
+
+        // The alias must normalize to the canonical provider id.
+        let canonical = if provider == "moonshot" {
+            "kimi"
+        } else {
+            provider
+        };
+        assert_eq!(view["provider"].as_str(), Some(canonical));
+        assert_eq!(view["latest"]["unit"].as_str(), Some(unit));
+        assert_eq!(view["latest"]["remaining"].as_f64(), Some(remaining));
+        assert_eq!(view["latest"]["reset_at"].as_str(), None);
+        assert_eq!(view["latest"]["secondary_label"].as_str(), secondary);
+        assert_eq!(
+            view["latest"]["windows"].as_array().map(Vec::len),
+            Some(0),
+            "{provider} prepaid balance has no windows"
+        );
+        // warn_threshold of 100 must trip for any finite balance.
+        assert_eq!(view["is_warning"].as_bool(), Some(true));
+    }
+}
+
+#[tokio::test]
+async fn minimax_token_plan_windows_are_exposed_and_deduplicated() {
+    let test = test_app().await;
+    let auth = format!("Bearer {TEST_TOKEN}");
+
+    let account = accounts::create(
+        &test.db,
+        NewAccount {
+            label: "MiniMax Plan".to_string(),
+            provider: "minimax".to_string(),
+            encrypted_secret: "sk-api-placeholder".to_string(),
+            config_json: r#"{"region":"intl","product":"token_plan"}"#.to_string(),
+            warn_threshold: Some(50.0),
+            sort_order: 0,
+        },
+    )
+    .await
+    .expect("minimax account");
+
+    let raw: Value = serde_json::from_str(MINIMAX_TOKEN_PLAN).expect("minimax fixture");
+    snapshots::insert(
+        &test.db,
+        &NewSnapshot {
+            account_id: account.id.clone(),
+            fetched_at: db::now_rfc3339(),
+            status: STATUS_OK.to_string(),
+            error_message: None,
+            unit: "PERCENT".to_string(),
+            // Primary is the tightest window (session at 6.5%).
+            remaining: Some(6.5),
+            limit_total: Some(100.0),
+            used: Some(93.5),
+            secondary_balance: None,
+            secondary_label: None,
+            // Same value and reset as the session window, so it must be hidden.
+            reset_at: Some("2024-04-12T21:00:00Z".to_string()),
+            usage_24h_usd: None,
+            usage_24h_tokens: None,
+            raw_json: raw.to_string(),
+        },
+    )
+    .await
+    .expect("insert minimax snapshot");
+
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/summary")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let view = body["accounts"]
+        .as_array()
+        .expect("accounts array")
+        .iter()
+        .find(|account| account["label"] == "MiniMax Plan")
+        .expect("minimax account view");
+
+    let windows = view["latest"]["windows"]
+        .as_array()
+        .expect("minimax windows");
+    assert_eq!(
+        windows.len(),
+        1,
+        "the session window duplicates the primary metric"
+    );
+    assert_eq!(windows[0]["label"].as_str(), Some("Weekly"));
+    assert_eq!(windows[0]["remaining"].as_f64(), Some(77.5));
+    assert_eq!(
+        windows[0]["reset_at"].as_str(),
+        Some("2024-04-15T00:00:00Z")
+    );
+
+    // Session at 6.5% is below the 50% threshold.
+    assert_eq!(view["is_warning"].as_bool(), Some(true));
 }
 
 #[tokio::test]

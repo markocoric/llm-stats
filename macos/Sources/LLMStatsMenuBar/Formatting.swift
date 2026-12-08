@@ -50,6 +50,10 @@ enum Format {
             name = "purchased"
         case "granted_balance":
             name = "granted"
+        case "voucher_balance":
+            name = "vouchers"
+        case "gift_balance":
+            name = "gift"
         default:
             name = label ?? "secondary"
         }

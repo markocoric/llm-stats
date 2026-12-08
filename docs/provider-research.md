@@ -1,6 +1,11 @@
 # Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode
 
-> **Status:** research only, nothing implemented yet.
+> **Status:** Kimi PAYG, Xiaomi MiMo PAYG and MiniMax (balance + Token Plan) are
+> implemented (`server/src/providers/*.rs`, provider ids `kimi`, `mimo`,
+> `minimax`); the rest is research only. The fixtures in
+> `server/tests/fixtures/` are **documented samples, not live captures** — no key
+> for these providers exists on this machine, so re-verify against a real
+> response before trusting a new field.
 > **Research date:** 2026-12-08.
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
@@ -18,13 +23,13 @@
 
 | Provider | Product | Endpoint | Auth | Payload | Status | Effort |
 |---|---|---|---|---|---|---|
-| Kimi | PAYG balance | `GET https://api.moonshot.ai/v1/users/me/balance` | Bearer | USD balance (+voucher, cash) | **Documented** | trivial |
+| Kimi | PAYG balance | `GET https://api.moonshot.ai/v1/users/me/balance` | Bearer | USD balance (+voucher, cash) | **Implemented** (documented shape) | done |
 | Kimi | For Coding | `GET https://api.kimi.com/coding/v1/usages` | Bearer `sk-kimi-*` | 5h + weekly + monthly ratio | **Community** | medium |
 | Z.ai | GLM Coding Plan | `GET https://api.z.ai/api/monitor/usage/quota/limit` | Bearer | 5h + weekly + monthly MCP | **Community** (stable) | low |
-| Xiaomi | MiMo PAYG | `GET https://api.xiaomimimo.com/v1/platform/balance` | `api-key:` or Bearer | cash / gift / frozen / credit | **Documented** | trivial |
+| Xiaomi | MiMo PAYG | `GET https://api.xiaomimimo.com/v1/platform/balance` | `api-key:` | cash / gift / frozen / credit | **Implemented** (documented shape) | done |
 | Xiaomi | MiMo Token Plan | `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` | Bearer | monthly tokens `used/limit` | **Unverified** | low |
-| MiniMax | PAYG | `GET https://api.minimax.io/account/query_balance` | Bearer `sk-api-*` | available / cash / voucher / owed | **Community** | low |
-| MiniMax | Token Plan | `GET https://api.minimax.io/v1/token_plan/remains` | Bearer | 5h + weekly request counts | **Community** | low |
+| MiniMax | PAYG | `GET https://api.minimax.io/account/query_balance` | Bearer `sk-api-*` | available / cash / voucher / owed | **Implemented** (community shape) | done |
+| MiniMax | Token Plan | `GET https://api.minimax.io/v1/token_plan/remains` | Bearer | 5h + weekly request counts | **Implemented** (community shape) | done |
 | OpenCode | Go (subscription) | `GET https://opencode.ai/zen/go/v1/usage` | Bearer | rolling + weekly + monthly % | **Community** | low |
 | OpenCode | Zen (credits) | console only | **session cookie** | USD balance | **Unverified / no API** | defer |
 
@@ -41,7 +46,18 @@ schema change is needed, only new adapters.
 Two independent products with independent credentials. Keys are **not**
 interchangeable between platforms or regions (wrong combination → `401`).
 
-### 1.1 PAYG balance — Documented
+### 1.1 PAYG balance — Implemented
+
+> **Implementation:** `server/src/providers/kimi.rs` (provider id `kimi`, alias
+> `moonshot`). Region comes from `config_json.region` (`intl` →
+> `api.moonshot.ai`/USD, `cn` → `api.moonshot.cn`/CNY); an unknown region is a
+> configuration error instead of a silent fallback. There is deliberately **no**
+> `base_url` override: `config_json` is writable with any API credential, so a
+> configurable host would let a dashboard write leak the Bearer secret to an
+> attacker-controlled server. `code != 0` inside HTTP 200 maps to
+> `ProviderError::InvalidResponse`; `cash_balance` is preserved as
+> `llm_stats_cash_balance` in the raw payload because debt is invisible in
+> `available_balance`.
 
 - **Endpoint:** `GET https://api.moonshot.ai/v1/users/me/balance`
 - **CN mirror:** `GET https://api.moonshot.cn/v1/users/me/balance`
@@ -197,7 +213,16 @@ the primary metric; keep the rest as windows. Never derive remaining from
 
 ## 3. Xiaomi MiMo
 
-### 3.1 PAYG balance — Documented
+### 3.1 PAYG balance — Implemented
+
+> **Implementation:** `server/src/providers/mimo.rs` (provider id `mimo`, alias
+> `xiaomi_mimo`). The request sends the documented `api-key` header (Bearer is
+> accepted by the API too). Currency is read from the payload, never inferred
+> from the host; an unknown currency code is an error rather than a silent
+> `CNY`. `total_available` is the primary figure, `gift_balance` the secondary
+> one, and `is_available: false` is stored as `llm_stats_blocked` in the raw
+> payload because the API can report a positive balance while rejecting
+> requests (frozen credit).
 
 - **Endpoint:** `GET https://api.xiaomimimo.com/v1/platform/balance`
   (older path `/v1/user/balance` still observed)
@@ -262,6 +287,20 @@ with a ~30-day period implied by the name, not by the payload.
 ---
 
 ## 4. MiniMax
+
+> **Implemented:** `server/src/providers/minimax.rs` (provider id `minimax`).
+> `config_json.product` selects the surface, otherwise the key prefix decides
+> (`sk-api-*` → balance, anything else → Token Plan), mirroring the official CLI.
+> `config_json.region` picks `intl` (`api.minimax.io`) or `cn`
+> (`api.minimaxi.com`); there is no `base_url` override, for the same reason as
+> Kimi. The Token Plan snapshot uses `Unit::Percent` with the tightest window as
+> the primary metric and exposes `Session (5h)` / `Weekly` as `QuotaWindow`s
+> (`*_remaining_percent` preferred; counters are only used as a fallback and are
+> read as REMAINING because of the upstream naming bug). `base_resp.status_code
+> != 0` maps to `ProviderError::InvalidResponse`, and `owed_amount` is mirrored
+> into the raw payload as `llm_stats_owed_amount`. Both fixtures are documented
+> samples, not live captures.
+
 
 The endpoint depends on the **key type**. MiniMax's own CLI routes on the key
 prefix, so mirror that logic instead of asking the user.
@@ -386,12 +425,19 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 
 | Provider | Config keys |
 |---|---|
-| Kimi PAYG | `region: "intl" \| "cn"` (currency + host) |
-| Kimi Coding | `region`, optional `base_url` override |
+| Kimi PAYG | `region: "intl" \| "cn"` (currency + host) — **implemented** |
+| Kimi Coding | `region`. No `base_url` override: see the note below. |
 | Z.ai | `region: "zai" \| "bigmodel_cn"`; team: `organization_id`, `project_id` |
-| Xiaomi | `product: "payg" \| "token_plan"` (or auto-detect from the host probe) |
-| MiniMax | `region: "intl" \| "cn"`; key type is auto-detected from the prefix |
-| OpenCode | `product: "go"` (Zen would need a `cookie` auth mode) |
+| Xiaomi MiMo PAYG | none needed (currency comes from the payload) — **implemented** |
+| Xiaomi MiMo Token Plan | would need a host choice; blocked on a live capture |
+| MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
+| OpenCode Go | `product: "go"` (Zen would need a separate `cookie` auth mode) |
+
+**No `base_url` override for any provider.** `config_json` is writable through
+the dashboard with any API credential, so a configurable host would let a
+compromised or malicious dashboard write point the adapter at an attacker-controlled
+server and exfiltrate the `Authorization` header. Regions are a fixed allowlist
+instead.
 
 ### 6.3 Stability signalling
 
@@ -425,15 +471,30 @@ adapter is written. Procedure:
 4. Record the capture date in this file; add a test that fails loudly if the
    top-level envelope changes shape.
 
+### 6.7 Live probe log (2026-12-08, no valid keys)
+
+Every host above was reached with a deliberately fake key from this machine to
+confirm the path, the auth scheme and the error envelope. These are **live
+captures of error responses**; the success payloads are still documented
+samples.
+
+| Endpoint | HTTP | Body | Consequence for the adapter |
+|---|---|---|---|
+| `api.moonshot.ai/v1/users/me/balance` | 401 | `{"error":{"message":"Invalid Authentication","type":"invalid_authentication_error"}}` | OpenAI-style error body; `Unauthorized` mapping is right, and the path is confirmed. |
+| `api.moonshot.cn/v1/users/me/balance` | 401 | same as above | The CN mirror exists and behaves identically. |
+| `api.xiaomimimo.com/v1/platform/balance` | 401 | `{"error":{"message":"Invalid API key.","code":"invalid_api_key"}}` | Path and auth layer confirmed. A request with the `api-key` header and one with no header are indistinguishable (`401 invalid_api_key` for both, also for `Authorization: Bearer`), so the "either header" claim still needs a real key. |
+| `api.minimax.io/v1/token_plan/remains` | **200** | `{"base_resp":{"status_code":1004,"status_msg":"login fail: Please carry the API secret key in the 'Authorization' field..."}}` | Confirms Bearer auth on the international surface **and** that business errors ride inside HTTP 200 — `base_resp.status_code` must be checked, which `minimax.rs` does. |
+| `api.minimax.io/account/query_balance` | 400 | `{"base_resp":{"status_code":1000,"status_msg":"biz error: code=2013, msg=params error"}}` | The endpoint exists; a syntactically plausible `sk-api-*` key fails as a params error, not a 401, so surface it verbatim (already sanitized). |
+| `api.z.ai/api/monitor/usage/quota/limit` | **200** | `{"code":401,"msg":"token expired or incorrect","success":false}` | The `code` / `success` envelope is confirmed live. A Z.ai adapter **must** treat HTTP 200 with `success: false` as an error; relying on the status code alone would store a bogus reading. |
+| `opencode.ai/zen/go/v1/usage` | 401 | `{"type":"error","error":{"type":"AuthError","message":"Unauthorized"}}` | Anthropic-style error envelope; the endpoint is live and Bearer-authenticated. |
+
 ---
 
 ## 7. Suggested order
 
-1. **Kimi PAYG balance** — copy `deepseek.rs`; documented contract; ~50 lines.
-2. **Xiaomi MiMo PAYG** — same shape with a different auth header and string
-   parsing.
-3. **MiniMax** — one adapter, two branches (balance vs token plan) routed by
-   key prefix.
+1. **Kimi PAYG balance** — ✅ done (`server/src/providers/kimi.rs`).
+2. **Xiaomi MiMo PAYG** — ✅ done (`server/src/providers/mimo.rs`).
+3. **MiniMax** — ✅ done (`server/src/providers/minimax.rs`, both branches).
 4. **Z.ai Coding Plan** — highest value (same 5h/weekly pattern as Ollama);
    capture a fixture first.
 5. **Kimi For Coding** / **OpenCode Go** — multi-window, but shapes vary;

@@ -557,6 +557,12 @@ struct MenuBarView: View {
             return .blue
         case "qwen_token_plan":
             return .purple
+        case "kimi":
+            return .indigo
+        case "mimo":
+            return .teal
+        case "minimax":
+            return .pink
         default:
             return .gray
         }

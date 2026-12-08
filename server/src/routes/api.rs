@@ -252,10 +252,16 @@ fn account_view(account: &Account, latest: Option<Snapshot>) -> AccountView {
         }
     };
 
+    // Canonical id, so a stored alias (e.g. "moonshot") cannot split the
+    // dashboard grouping or lose its accent colour.
+    let provider = ProviderKind::from_str(&account.provider)
+        .map(|kind| kind.as_str().to_string())
+        .unwrap_or_else(|_| account.provider.clone());
+
     AccountView {
         id: account.id.clone(),
         label: account.label.clone(),
-        provider: account.provider.clone(),
+        provider: provider.clone(),
         enabled: account.enabled,
         sort_order: account.sort_order,
         warn_threshold: account.warn_threshold,
@@ -265,7 +271,7 @@ fn account_view(account: &Account, latest: Option<Snapshot>) -> AccountView {
         updated_at: account.updated_at.clone(),
         latest: latest
             .as_ref()
-            .map(|snapshot| SnapshotView::for_provider(snapshot, &account.provider)),
+            .map(|snapshot| SnapshotView::for_provider(snapshot, &provider)),
     }
 }
 

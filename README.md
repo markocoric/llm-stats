@@ -3,8 +3,9 @@
 Self-hosted multi-subscription LLM quota and balance tracker.
 
 - **Server (`server/`)**: Rust (`axum` + `tokio`) + Turso/libSQL, with the web
-  dashboard embedded in a single binary. Polls Ollama, DeepSeek and QwenCloud,
-  encrypts provider keys with AES-256-GCM, and serves `/api/v1`.
+  dashboard embedded in a single binary. Polls Ollama, DeepSeek, QwenCloud, Kimi,
+  Xiaomi MiMo and MiniMax, encrypts provider keys with AES-256-GCM, and serves
+  `/api/v1`.
 - **Web dashboard**: embedded vanilla HTML/CSS/JS (no build step), dark-mode
   first, per-provider cards, history charts and account management.
 - **macOS app (`macos/`)**: native SwiftUI menu bar client. It only holds the

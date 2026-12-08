@@ -14,6 +14,9 @@
     ollama: { label: 'Ollama Cloud', accent: '#f97316' },
     deepseek: { label: 'DeepSeek', accent: '#3b82f6' },
     qwen_token_plan: { label: 'QwenCloud Token Plan', accent: '#a855f7' },
+    kimi: { label: 'Kimi', accent: '#6366f1' },
+    mimo: { label: 'Xiaomi MiMo', accent: '#0d9488' },
+    minimax: { label: 'MiniMax', accent: '#db2777' },
   };
 
   const state = {
@@ -189,7 +192,11 @@
         ? 'purchased'
         : label === 'granted_balance'
           ? 'granted'
-          : label || 'secondary';
+          : label === 'voucher_balance'
+            ? 'vouchers'
+            : label === 'gift_balance'
+              ? 'gift'
+              : label || 'secondary';
     return `${formatUnitValue(balance, unit)} ${name}`;
   }
 
@@ -909,6 +916,9 @@
         timeout_secs: 15,
       };
     }
+    if (provider === 'kimi') {
+      return { region: 'intl' };
+    }
     return {};
   }
 
@@ -918,6 +928,12 @@
       deepseek: 'API key from platform.deepseek.com; balance comes from /user/balance.',
       qwen_token_plan:
         'Uses the official bl CLI on the server. Set a per-account “home” path in the config to isolate OAuth sessions.',
+      kimi:
+        'API key from platform.kimi.ai (region "intl", USD) or platform.kimi.com (region "cn", CNY). Keys do not work across regions.',
+      mimo:
+        'API key from the Xiaomi MiMo platform. The balance comes from /v1/platform/balance in the currency reported by the account.',
+      minimax:
+        'Works for both products: an sk-api-* key reads the pay-as-you-go balance, any other key is treated as a Token Plan key. Override with product: "payg" or "token_plan".',
     };
     $('#account-provider-hint').textContent = hints[provider] || '';
   }

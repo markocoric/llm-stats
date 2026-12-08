@@ -177,6 +177,12 @@ enum MenuBarBadge {
             return "DS"
         case "qwen_token_plan":
             return "Q"
+        case "kimi":
+            return "K"
+        case "mimo":
+            return "M"
+        case "minimax":
+            return "MM"
         default:
             return "•"
         }

@@ -1,0 +1,13 @@
+{
+  "available_amount": "10.0000",
+  "cash_balance": "8.0000",
+  "voucher_balance": "2.0000",
+  "credit_balance": "0.0000",
+  "owed_amount": "0.0000",
+  "balance_alert_switch": true,
+  "balance_alert_threshold": "5.0000",
+  "base_resp": {
+    "status_code": 0,
+    "status_msg": ""
+  }
+}

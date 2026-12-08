@@ -146,6 +146,101 @@ final class MenuBarBadgeTests: XCTestCase {
         XCTAssertEqual(badge(.account, summary: summary), "DS " + Format.value(7.56, unit: "USD"))
     }
 
+    func testAccountBadgeUsesKimiCodeAndCurrency() {
+        let summary = Summary(
+            generatedAt: "2026-12-08T09:00:00Z",
+            totalsByCurrency: ["USD": 49.59],
+            hasWarnings: false,
+            accounts: [
+                account(
+                    id: ollamaID,
+                    provider: "kimi",
+                    latest: Snapshot(
+                        fetchedAt: "2026-12-08T09:00:00Z",
+                        status: "ok",
+                        errorMessage: nil,
+                        unit: "USD",
+                        remaining: 49.58894,
+                        limitTotal: nil,
+                        used: nil,
+                        secondaryBalance: 46.58893,
+                        secondaryLabel: "voucher_balance",
+                        resetAt: nil,
+                        usage24hUsd: nil,
+                        usage24hTokens: nil,
+                        windows: []
+                    )
+                )
+            ]
+        )
+
+        XCTAssertEqual(badge(.account, summary: summary), "K " + Format.value(49.58894, unit: "USD"))
+        XCTAssertEqual(
+            Format.secondary(46.58893, label: "voucher_balance", unit: "USD"),
+            Format.value(46.58893, unit: "USD") + " vouchers"
+        )
+        XCTAssertEqual(ProviderCatalog.title(for: "kimi"), "Kimi")
+    }
+
+    func testAccountBadgeUsesMiMoCodeAndCurrency() {
+        let summary = Summary(
+            generatedAt: "2026-12-08T09:00:00Z",
+            totalsByCurrency: ["CNY": 15.0],
+            hasWarnings: false,
+            accounts: [
+                account(
+                    id: ollamaID,
+                    provider: "mimo",
+                    latest: Snapshot(
+                        fetchedAt: "2026-12-08T09:00:00Z",
+                        status: "ok",
+                        errorMessage: nil,
+                        unit: "CNY",
+                        remaining: 15.0,
+                        limitTotal: nil,
+                        used: nil,
+                        secondaryBalance: 2.5,
+                        secondaryLabel: "gift_balance",
+                        resetAt: nil,
+                        usage24hUsd: nil,
+                        usage24hTokens: nil,
+                        windows: []
+                    )
+                )
+            ]
+        )
+
+        XCTAssertEqual(badge(.account, summary: summary), "M " + Format.value(15.0, unit: "CNY"))
+        XCTAssertEqual(
+            Format.secondary(2.5, label: "gift_balance", unit: "CNY"),
+            Format.value(2.5, unit: "CNY") + " gift"
+        )
+        XCTAssertEqual(ProviderCatalog.title(for: "mimo"), "Xiaomi MiMo")
+    }
+
+    func testAccountBadgeShowsMiniMaxSessionAndWeeklyPair() {
+        // MiniMax Token Plan uses the same 5h + weekly shape as Ollama, so the
+        // badge must show both windows instead of only the tightest one.
+        let summary = Summary(
+            generatedAt: "2026-12-08T09:00:00Z",
+            totalsByCurrency: [:],
+            hasWarnings: true,
+            accounts: [
+                account(
+                    id: ollamaID,
+                    provider: "minimax",
+                    latest: percentSnapshot(
+                        primary: 6.5,
+                        resetAt: "2026-12-08T21:00:00Z",
+                        windows: [window("Weekly", 77.5, resetAt: "2026-12-14T00:00:00Z")]
+                    )
+                )
+            ]
+        )
+
+        XCTAssertEqual(badge(.account, summary: summary), "MM 7% · 78%")
+    }
+
     // MARK: - Provider mode
 
     func testProviderBadgeUsesLowestWindowAcrossAccounts() {
