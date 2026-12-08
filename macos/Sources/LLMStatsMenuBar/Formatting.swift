@@ -9,9 +9,15 @@ enum Format {
             return currency(value, code: unit.uppercased())
         case "PERCENT":
             return value.formatted(.number.precision(.fractionLength(0...1))) + "%"
+        case "TOKENS":
+            return "\(compact(value)) tokens"
         default:
             return value.formatted(.number.precision(.fractionLength(0...2))) + " credits"
         }
+    }
+
+    static func compact(_ value: Double) -> String {
+        value.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
     }
 
     static func currency(_ value: Double, code: String) -> String {

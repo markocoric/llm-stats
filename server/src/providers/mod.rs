@@ -69,6 +69,8 @@ pub enum Unit {
     Cny,
     #[serde(rename = "CREDITS")]
     Credits,
+    #[serde(rename = "TOKENS")]
+    Tokens,
     #[serde(rename = "PERCENT")]
     Percent,
 }
@@ -79,6 +81,7 @@ impl Unit {
             Self::Usd => "USD",
             Self::Cny => "CNY",
             Self::Credits => "CREDITS",
+            Self::Tokens => "TOKENS",
             Self::Percent => "PERCENT",
         }
     }

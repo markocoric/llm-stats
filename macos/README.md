@@ -25,7 +25,7 @@ make app
 make run
 ```
 
-The bundle is written to `macos/build/llm-stats.app` and shows the name
+The bundle is written to `macos/build/LLM Stats.app` and shows the name
 **LLM Stats** with its app icon. `LSUIElement` in `Resources/Info.plist`
 keeps it out of the Dock.
 
@@ -51,8 +51,14 @@ trailing `/api/v1` is stripped automatically if pasted anyway.
 ## What it shows
 
 - Menu bar icon plus an optional compact badge (total USD, or the lowest
-  remaining percentage when no USD balance exists). The icon switches to a
-  warning triangle when the server reports low balances.
+  remaining percentage when no USD balance exists). Percentage badges never
+  ignore a quota window: `Preferred provider` and `Lowest remaining %` show the
+  tightest window, while `Specific account` lists every window of that account
+  in order (`O 98% · 75%` for the Ollama 5-hour session and the 7-day limit).
+  This keeps an almost exhausted weekly limit from hiding behind a healthy
+  session value, which is also how the server decides `is_warning`. Hover the
+  icon for the full per-window breakdown with reset countdowns. The icon
+  switches to a warning triangle when the server reports low balances.
 - **Menu bar default:** Settings → Menu bar lets you choose what the badge
   shows (`Total balance`, `Preferred provider`, `Lowest remaining %`, or a
   `Specific account`) and which provider is pinned first in the popover.
@@ -96,7 +102,7 @@ are never persisted or logged:
 LLM_STATS_SERVER_URL=http://localhost:8080 \
 LLM_STATS_API_TOKEN=your-client-token \
 LLM_STATS_REFRESH_SECONDS=60 \
-./build/llm-stats.app/Contents/MacOS/LLMStatsMenuBar
+./build/"LLM Stats.app"/Contents/MacOS/LLMStatsMenuBar
 ```
 
 These are useful for testing against a local server without touching the

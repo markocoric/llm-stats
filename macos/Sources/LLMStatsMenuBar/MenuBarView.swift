@@ -284,7 +284,7 @@ struct MenuBarView: View {
                 Text(Format.value(latest.remaining, unit: latest.unit))
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text(primaryCaption(latest))
+                Text(primaryCaption(latest, provider: account.provider))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -341,6 +341,11 @@ struct MenuBarView: View {
                 Text("\(Format.value(window.remaining, unit: window.unit)) left")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                if window.unit == "TOKENS", let limit = window.limitTotal, let used = window.used {
+                    Text("(\(Format.compact(used)) / \(Format.compact(limit)))")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
                 Spacer(minLength: 0)
                 if let resetAt = window.resetAt {
                     Text(Format.reset(resetAt, now: now))
@@ -349,11 +354,13 @@ struct MenuBarView: View {
                 }
             }
 
-            if let ratio = usedRatio(
-                limit: window.limitTotal,
-                used: window.used,
-                remaining: window.remaining
-            ) {
+            if window.unit != "TOKENS",
+                let ratio = usedRatio(
+                    limit: window.limitTotal,
+                    used: window.used,
+                    remaining: window.remaining
+                )
+            {
                 ProgressView(value: ratio)
                     .progressViewStyle(.linear)
                     .tint(providerColor(provider).opacity(0.75))
@@ -374,10 +381,16 @@ struct MenuBarView: View {
         }
     }
 
-    private func primaryCaption(_ latest: Snapshot) -> String {
+    private func primaryCaption(_ latest: Snapshot, provider: String) -> String {
         guard latest.remaining != nil else { return "no balance" }
         switch latest.unit {
         case "PERCENT":
+            // Ollama legacy plans expose a 5-hour session as the primary
+            // metric plus a weekly window. Naming the primary keeps the
+            // headline from looking like the whole plan's balance.
+            if provider == "ollama", !latest.windows.isEmpty {
+                return "5h session remaining"
+            }
             return "remaining quota"
         case "USD", "CNY":
             if let limit = latest.limitTotal {

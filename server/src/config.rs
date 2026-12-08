@@ -124,6 +124,7 @@ impl Config {
             Duration::from_secs(parse_u64("HTTP_CONNECT_TIMEOUT_SECS", 5, 1)?);
         let http_request_timeout =
             Duration::from_secs(parse_u64("HTTP_REQUEST_TIMEOUT_SECS", 15, 1)?);
+        // INVARIANT: compile-time constant (7 days in seconds); cannot overflow.
         let session_ttl = Duration::from_secs(parse_u64("SESSION_TTL_SECS", 7 * 24 * 60 * 60, 60)?);
         let max_history_points = parse_u64("MAX_HISTORY_POINTS", 5000, 1)?.min(50_000);
         let max_history_points =

@@ -1,0 +1,28 @@
+{
+  "code": "200",
+  "data": {
+    "DataV2": {
+      "ret": ["SUCCESS::接口调用成功"],
+      "data": {
+        "msg": "Success.",
+        "code": "SUCCESS",
+        "data": {
+          "per1MonthPercentage": 0.40645352949583297,
+          "per1MonthUsedCredits": 81290.7058991666,
+          "per1MonthTotalCredits": 200000,
+          "per1MonthResetTime": 1798300800000
+        },
+        "requestId": "24ca2e94-471a-95b4-a88b-c6d78ca10c7d",
+        "success": true
+      }
+    },
+    "success": true,
+    "httpStatus": 200,
+    "errorCode": "",
+    "api": "zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage",
+    "errorMsg": ""
+  },
+  "httpStatusCode": "200",
+  "requestId": "24ca2e94-471a-95b4-a88b-c6d78ca10c7d",
+  "successResponse": true
+}

@@ -16,7 +16,7 @@ use crate::db::accounts::{self, Account, AccountChanges, NewAccount};
 use crate::db::snapshots::{self, Bucket, Snapshot};
 use crate::error::ApiError;
 use crate::poller::{RefreshAllOutcome, RefreshOutcome};
-use crate::providers::{safe_add, ProviderKind, QuotaWindow};
+use crate::providers::{safe_add, safe_sub, ProviderKind, QuotaWindow};
 use crate::state::{self, AppState};
 use crate::VERSION;
 
@@ -184,7 +184,7 @@ fn matches_primary(window: &QuotaWindow, snapshot: &Snapshot) -> bool {
         return false;
     }
     let remaining_matches = match (window.remaining, snapshot.remaining) {
-        (Some(left), Some(right)) => (left - right).abs() < 1e-6,
+        (Some(left), Some(right)) => safe_sub(left, right).is_some_and(|diff| diff.abs() < 1e-6),
         (None, None) => true,
         _ => false,
     };

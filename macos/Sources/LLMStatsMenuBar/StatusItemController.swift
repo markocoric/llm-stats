@@ -58,6 +58,9 @@ final class StatusItemController: NSObject {
             model.menuBarBadge.map { "LLM Stats, \($0)" } ?? "LLM Stats"
         )
         button.setAccessibilityHelp(model.menuBarAccessibilitySummary)
+        // Native hover tooltip with the full per-window breakdown (for example
+        // Ollama's 5-hour session and 7-day window side by side).
+        button.toolTip = model.menuBarAccessibilitySummary
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {

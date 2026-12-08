@@ -155,6 +155,7 @@
     }
 
     if (unit === 'PERCENT') return `${number.toFixed(1)}%`;
+    if (unit === 'TOKENS') return `${formatCompact(number)} tokens`;
     return `${formatNumber(number)} credits`;
   }
 
@@ -377,6 +378,39 @@
     updateCountdowns();
   }
 
+  function accountStatusCounts(accounts) {
+    const counts = { total: accounts.length, ok: 0, low: 0, error: 0, missing: 0, paused: 0 };
+    for (const account of accounts) {
+      if (!account.enabled) counts.paused += 1;
+      else if (!account.latest) counts.missing += 1;
+      else if (account.latest.status !== 'ok') counts.error += 1;
+      else if (account.is_warning) counts.low += 1;
+      else counts.ok += 1;
+    }
+    return counts;
+  }
+
+  function statusBreakdown(counts) {
+    const wrap = el('span', 'status-breakdown');
+    const parts = [
+      [counts.low, 'low', 'status-warn'],
+      [counts.error, 'error', 'status-danger'],
+      [counts.missing, 'no data', 'status-muted'],
+      [counts.paused, 'paused', 'status-muted'],
+    ].filter(([count]) => count > 0);
+
+    if (!parts.length) {
+      wrap.append(el('span', 'status-ok', 'all OK'));
+      return wrap;
+    }
+
+    for (const [count, label, tone] of parts) {
+      if (wrap.childElementCount) wrap.append(el('span', 'status-sep', '·'));
+      wrap.append(el('span', tone, `${count} ${label}`));
+    }
+    return wrap;
+  }
+
   function renderTotals(summary) {
     const container = $('#totals');
     container.replaceChildren();
@@ -387,7 +421,7 @@
     for (const [unit, value] of entries) {
       const chip = el('div', 'total-chip');
       chip.append(
-        el('span', 'total-label', unit),
+        el('span', 'total-label', entries.length > 1 ? unit : 'TOTAL'),
         el('span', 'total-value', formatUnitValue(value, unit)),
       );
       container.append(chip);
@@ -402,21 +436,14 @@
       container.append(chip);
     }
 
+    const counts = accountStatusCounts(summary.accounts || []);
     const countChip = el('div', 'total-chip');
     countChip.append(
       el('span', 'total-label', 'ACCOUNTS'),
-      el('span', 'total-value', String(summary.accounts.length)),
+      el('span', 'total-value', String(counts.total)),
     );
+    if (counts.total > 0) countChip.append(statusBreakdown(counts));
     container.append(countChip);
-
-    if (summary.has_warnings) {
-      const chip = el('div', 'total-chip warning');
-      chip.append(
-        el('span', 'total-label', 'WARNING'),
-        el('span', 'total-value', 'Low balance'),
-      );
-      container.append(chip);
-    }
   }
 
   function renderAccounts(summary) {
@@ -460,12 +487,51 @@
       dot.style.background = meta.accent;
       head.append(dot, el('h2', null, meta.label), el('span', 'count muted', String(list.length)));
 
+      const aggregate = list.length > 1 ? groupAggregate(list) : null;
+      if (aggregate) head.append(aggregate);
+
       const grid = el('div', 'card-grid');
       for (const account of list) grid.append(renderCard(account, meta));
 
       section.append(head, grid);
       container.append(section);
     }
+  }
+
+  // Aggregates a provider group: money units are summed, percentages show
+  // the most constrained account (a sum of percentages would be meaningless).
+  function groupAggregate(accounts) {
+    const aggregates = new Map();
+    for (const account of accounts) {
+      if (!account.enabled || !account.latest || account.latest.status !== 'ok') continue;
+      const remaining = account.latest.remaining;
+      if (!Number.isFinite(remaining)) continue;
+
+      const unit = account.latest.unit || 'USD';
+      const current = aggregates.get(unit);
+      if (!current) {
+        aggregates.set(unit, { value: remaining, mode: unit === 'PERCENT' ? 'min' : 'sum' });
+      } else if (current.mode === 'min') {
+        current.value = Math.min(current.value, remaining);
+      } else {
+        const sum = current.value + remaining;
+        if (Number.isFinite(sum)) current.value = sum;
+      }
+    }
+
+    if (!aggregates.size) return null;
+
+    const wrap = el('div', 'aggregate');
+    wrap.title =
+      'Remaining for this group: money is summed, percentages show the lowest account.';
+    for (const [unit, entry] of aggregates) {
+      const text =
+        entry.mode === 'min'
+          ? `min ${formatUnitValue(entry.value, unit)}`
+          : formatUnitValue(entry.value, unit);
+      wrap.append(el('span', 'aggregate-item', text));
+    }
+    return wrap;
   }
 
   function emptyState() {
@@ -609,10 +675,10 @@
       );
     }
     if (hasValue(latest?.usage_24h_usd)) {
-      metaRow.append(el('span', 'meta-item', `24h ${formatUnitValue(latest.usage_24h_usd, 'USD')}`));
+      metaRow.append(el('span', 'meta-chip', `24h ${formatUnitValue(latest.usage_24h_usd, 'USD')}`));
     }
     if (hasValue(latest?.usage_24h_tokens)) {
-      metaRow.append(el('span', 'meta-item', `${formatCompact(latest.usage_24h_tokens)} tokens`));
+      metaRow.append(el('span', 'meta-chip', `${formatCompact(latest.usage_24h_tokens)} tokens`));
     }
     if (metaRow.childElementCount) card.append(metaRow);
     card.append(actions);
@@ -685,15 +751,30 @@
   function renderWindow(quotaWindow) {
     const row = el('div', 'window');
 
+    const limit = quotaWindow.limit_total;
+    const used = hasValue(quotaWindow.used)
+      ? quotaWindow.used
+      : hasValue(limit) && hasValue(quotaWindow.remaining)
+        ? limit - quotaWindow.remaining
+        : null;
+
+    const isTokens = quotaWindow.unit === 'TOKENS';
     const head = el('div', 'window-head');
     head.append(el('span', 'window-label', quotaWindow.label || 'Quota'));
     head.append(
       el(
         'span',
         'window-meta',
-        `${formatUnitValue(quotaWindow.remaining, quotaWindow.unit)} left`,
+        isTokens
+          ? `${formatCompact(quotaWindow.remaining)} left`
+          : `${formatUnitValue(quotaWindow.remaining, quotaWindow.unit)} left`,
       ),
     );
+    if (isTokens && hasValue(limit) && hasValue(used)) {
+      head.append(
+        el('span', 'window-meta', `${formatCompact(used)} / ${formatCompact(limit)} used`),
+      );
+    }
     if (quotaWindow.reset_at) {
       const reset = el('span', 'window-meta');
       reset.dataset.resetAt = quotaWindow.reset_at;
@@ -702,14 +783,9 @@
     }
     row.append(head);
 
-    const limit = quotaWindow.limit_total;
-    const used = hasValue(quotaWindow.used)
-      ? quotaWindow.used
-      : hasValue(limit) && hasValue(quotaWindow.remaining)
-        ? limit - quotaWindow.remaining
-        : null;
-
-    if (hasValue(limit) && limit > 0 && hasValue(used)) {
+    // Token windows mirror the primary percentage (same plan), so a second
+    // identical progress bar would be redundant.
+    if (!isTokens && hasValue(limit) && limit > 0 && hasValue(used)) {
       const ratio = clamp(used / limit, 0, 1);
       const bar = el('div', 'bar bar-sm');
       bar.setAttribute('role', 'progressbar');

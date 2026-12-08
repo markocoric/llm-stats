@@ -89,7 +89,7 @@ make check          # cargo check --all-targets
 make fmt            # rustfmt
 make all            # lint + check + test
 make doctor         # toolchain / Docker / bl / Swift diagnostics
-make macos-app      # build macos/build/llm-stats.app
+make macos-app      # build macos/build/LLM Stats.app
 make macos-run      # build and open the menu bar app
 ```
 
@@ -296,7 +296,7 @@ Build the app and enter the dashboard URL (`https://$DOMAIN`) plus
 
 ```bash
 make macos-app
-open macos/build/llm-stats.app
+open "macos/build/LLM Stats.app"
 ```
 
 See `macos/README.md` for Keychain, Launch at Login and development overrides.

@@ -64,17 +64,10 @@ enum MenuBarBadge {
 
     private static func lowestPercentBadge(_ summary: Summary) -> String? {
         let percentages = summary.accounts.compactMap { account -> Double? in
-            guard
-                account.enabled,
-                let latest = account.latest,
-                latest.isOK,
-                latest.unit == "PERCENT"
-            else {
-                return nil
-            }
-            return latest.remaining
+            guard account.enabled, let latest = account.latest else { return nil }
+            return lowestPercent(latest)
         }
-        return percentages.min().map { "\(Int($0.rounded()))%" }
+        return percentages.min().map(percentText)
     }
 
     private static func providerBadge(_ provider: String, summary: Summary) -> String? {
@@ -83,13 +76,11 @@ enum MenuBarBadge {
         // For mixed Ollama accounts the time-limit percentage is the urgent
         // metric; choose a specific account for an exact credit balance.
         let percentages = accounts.compactMap { account -> Double? in
-            guard let latest = account.latest, latest.isOK, latest.unit == "PERCENT" else {
-                return nil
-            }
-            return latest.remaining
+            guard let latest = account.latest else { return nil }
+            return lowestPercent(latest)
         }
         if let lowest = percentages.min() {
-            return "\(Int(lowest.rounded()))%"
+            return percentText(lowest)
         }
 
         for code in ["USD", "CNY"] {
@@ -114,15 +105,68 @@ enum MenuBarBadge {
         return nil
     }
 
+    /// Badge for one account.
+    ///
+    /// A time-limit plan carries more than one window (Ollama: a short session
+    /// plus a 7-day window), and hiding the weekly number behind a healthy
+    /// session value defeats the badge, so every percentage window is shown in
+    /// server order: `"98% · 75%"`. Currency accounts keep their exact balance.
     private static func accountBadge(_ account: AccountSummary) -> String? {
-        guard
-            let latest = account.latest,
-            latest.isOK,
-            let remaining = latest.remaining
-        else {
-            return nil
+        guard let latest = account.latest, latest.isOK else { return nil }
+
+        let percentages = percentWindows(of: latest)
+        if percentages.count > 1 {
+            return percentages.map(percentText).joined(separator: " · ")
         }
+        if let single = percentages.first {
+            return Format.value(single, unit: "PERCENT")
+        }
+
+        guard let remaining = latest.remaining else { return nil }
         return Format.value(remaining, unit: latest.unit)
+    }
+
+    /// Remaining percentages in display order: the primary metric (the short
+    /// session window) first, then any additional PERCENT windows. Windows in
+    /// other units never mix into a percentage badge.
+    private static func percentWindows(of latest: Snapshot) -> [Double] {
+        guard latest.isOK, latest.unit == "PERCENT" else { return [] }
+
+        var percentages: [Double] = []
+        if let remaining = latest.remaining, remaining.isFinite {
+            percentages.append(remaining)
+        }
+        for window in latest.windows where window.unit == "PERCENT" {
+            guard let remaining = window.remaining, remaining.isFinite else { continue }
+            // The API already drops the window that became the primary metric;
+            // guard anyway so a duplicate can never render as "98% · 98% · 75%".
+            if representsPrimary(remaining, resetAt: window.resetAt, in: latest) { continue }
+            percentages.append(remaining)
+        }
+        return percentages
+    }
+
+    /// True when a window is the same quota the primary metric already reports.
+    /// Mirrors `matches_primary` in the server's API layer.
+    private static func representsPrimary(
+        _ remaining: Double,
+        resetAt: String?,
+        in latest: Snapshot
+    ) -> Bool {
+        guard let primary = latest.remaining, primary.isFinite else { return false }
+        return abs(primary - remaining) < 0.005 && resetAt == latest.resetAt
+    }
+
+    /// Most urgent percentage on a snapshot. Mirrors the server's `is_warning`,
+    /// which also scans extra windows: a nearly empty weekly limit must never be
+    /// hidden behind a healthy session value.
+    private static func lowestPercent(_ latest: Snapshot) -> Double? {
+        percentWindows(of: latest).min()
+    }
+
+    /// Menu bar percentages use whole numbers; there is no room for decimals.
+    private static func percentText(_ value: Double) -> String {
+        "\(Int(value.rounded()))%"
     }
 
     private static func shortProviderCode(_ provider: String) -> String {

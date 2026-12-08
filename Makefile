@@ -110,7 +110,7 @@ help:
 		"" \
 		"macOS menu bar app:" \
 		"  macos-build      swift build" \
-		"  macos-app        build build/llm-stats.app" \
+		"  macos-app        build \"LLM Stats.app\"" \
 		"  macos-run        build and open the app" \
 		"" \
 		"Local server daemon (per-user, no root):" \
@@ -344,7 +344,7 @@ macos-app:
 	cd macos && ./scripts/bundle.sh release
 
 macos-run: macos-app
-	open macos/build/llm-stats.app
+	open "macos/build/LLM Stats.app"
 
 # ---------------------------------------------------------------------------
 # Local server daemon (per-user)

@@ -56,44 +56,48 @@
       </form>
     </section>
 
-    <div id="app-view" class="app" hidden>
+    <div id="app-view" hidden>
       <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="26" height="26">
-              <rect width="32" height="32" rx="9" fill="currentColor" opacity="0.18" />
-              <path
-                d="M8 21 L13 12 L18 17 L24 9"
-                stroke="currentColor"
-                stroke-width="2.5"
-                fill="none"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <span>llm-stats</span>
-        </div>
+        <div class="topbar-inner">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="26" height="26">
+                <rect width="32" height="32" rx="9" fill="currentColor" opacity="0.18" />
+                <path
+                  d="M8 21 L13 12 L18 17 L24 9"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+            <span>llm-stats</span>
+          </div>
 
-        <div class="topbar-meta">
-          <span id="last-updated" class="muted small"></span>
-          <span class="muted small">Auto-refresh every 60s</span>
-        </div>
+          <div class="topbar-meta">
+            <span id="last-updated" class="muted small"></span>
+            <span class="muted small">Auto-refresh every 60s</span>
+          </div>
 
-        <div class="topbar-actions">
-          <button id="refresh-all" class="btn" type="button">Refresh all</button>
-          <button id="add-account" class="btn primary" type="button">
-            Add subscription
-          </button>
-          <button id="logout" class="btn ghost" type="button">Sign out</button>
+          <div class="topbar-actions">
+            <button id="refresh-all" class="btn" type="button">Refresh all</button>
+            <button id="add-account" class="btn primary" type="button">
+              Add subscription
+            </button>
+            <button id="logout" class="btn ghost" type="button">Sign out</button>
+          </div>
         </div>
       </header>
 
-      <p id="offline-banner" class="banner" role="status" hidden></p>
+      <div class="app">
+        <p id="offline-banner" class="banner" role="status" hidden></p>
 
-      <section id="totals" class="totals" aria-label="Totals"></section>
+        <section id="totals" class="totals" aria-label="Totals"></section>
 
-      <main id="accounts" class="accounts" aria-live="polite"></main>
+        <main id="accounts" class="accounts" aria-live="polite"></main>
+      </div>
     </div>
 
     <dialog id="account-dialog" class="dialog" aria-labelledby="account-dialog-title">

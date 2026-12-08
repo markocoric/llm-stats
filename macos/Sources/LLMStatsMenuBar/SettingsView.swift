@@ -94,7 +94,7 @@ struct SettingsView: View {
                 }
 
                 Text(
-                    "Provider and account modes prefix the menu bar value with O, DS or Q. The pinned provider is shown first in the popover. For a provider with both time-limit and credit accounts the lowest time-limit percentage is used; choose Specific account for an exact balance."
+                    "Provider and lowest-percent modes show the single most urgent time-limit percentage. Specific account mode lists every window of that account, session then weekly (Ollama: 98% · 75%), and prefixes the value with O, DS or Q. The pinned provider is shown first in the popover; hover the menu bar icon for the full breakdown with reset times."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -105,7 +105,7 @@ struct SettingsView: View {
                     .disabled(!model.isBundledApp)
 
                 if !model.isBundledApp {
-                    Text("Available when running the bundled llm-stats.app.")
+                    Text("Available when running the bundled LLM Stats.app.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if model.launchAtLoginNeedsApproval {

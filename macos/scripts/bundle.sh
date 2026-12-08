@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds llm-stats.app, a menu-bar-only macOS application bundle.
+# Builds "LLM Stats.app", a menu-bar-only macOS application bundle.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,7 +14,7 @@ esac
 swift build -c "$CONFIG"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 
-APP="$ROOT/build/llm-stats.app"
+APP="$ROOT/build/LLM Stats.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 

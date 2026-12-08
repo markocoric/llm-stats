@@ -13,6 +13,11 @@ let package = Package(
         .executableTarget(
             name: "LLMStatsMenuBar",
             path: "Sources/LLMStatsMenuBar"
-        )
+        ),
+        .testTarget(
+            name: "LLMStatsMenuBarTests",
+            dependencies: ["LLMStatsMenuBar"],
+            path: "Tests/LLMStatsMenuBarTests"
+        ),
     ]
 )

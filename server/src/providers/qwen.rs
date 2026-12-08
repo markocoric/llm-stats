@@ -18,12 +18,22 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    clamp_percent, ratio_to_percent, safe_sub, NormalizedSnapshot, ProviderError, QuotaWindow, Unit,
+    clamp_percent, ratio_to_percent, safe_mul, safe_sub, NormalizedSnapshot, ProviderError,
+    QuotaWindow, Unit,
 };
 
 const DEFAULT_COMMAND: &str = "bl";
 const DEFAULT_TIMEOUT_SECS: u64 = 15;
 const MAX_TIMEOUT_SECS: u64 = 60;
+
+/// Internal console action used by `bl usage token-plan`. It returns the same
+/// monthly percentage *plus* the plan's credit totals, which the public
+/// `usage token-plan` projection drops.
+const TOKENPLAN_USAGE_API: &str = "zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage";
+
+/// The credit lookup is a best-effort enrichment; never let it eat the whole
+/// provider request budget.
+const TOKEN_USAGE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The only executable the adapter may ever run (matched by file name, so an
 /// absolute path such as `/usr/local/bin/bl` is fine). Account config is
@@ -57,10 +67,13 @@ fn validate_command(command: &str) -> Result<(), ProviderError> {
 
 /// Restricts arguments to the quota-read subcommand and known flags.
 fn validate_args(args: &[String]) -> Result<(), ProviderError> {
-    if args.len() < 2 || args[0] != "usage" || args[1] != "token-plan" {
-        return Err(ProviderError::Config(
-            "config.args must start with [\"usage\", \"token-plan\"]".to_string(),
-        ));
+    match args {
+        [first, second, ..] if first.as_str() == "usage" && second.as_str() == "token-plan" => {}
+        _ => {
+            return Err(ProviderError::Config(
+                "config.args must start with [\"usage\", \"token-plan\"]".to_string(),
+            ));
+        }
     }
     for arg in args {
         if !ALLOWED_ARGS.contains(&arg.as_str()) {
@@ -157,13 +170,46 @@ impl CliOptions {
 pub async fn fetch(config: &Value) -> Result<NormalizedSnapshot, ProviderError> {
     let options = CliOptions::from_config(config)?;
     let value = run_cli(&options).await?;
-    normalize(&value)
+    let mut snapshot = normalize(&value)?;
+
+    // Token/credit totals are optional: `token_limit` in the account config is
+    // the fallback when the undocumented console action is unavailable.
+    let token_limit = parse_token_limit(config)?;
+    match fetch_token_credits(&options).await {
+        Ok(credits) => attach_token_plan(&mut snapshot, credits.total, credits.used, "api"),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                provider = "qwen_token_plan",
+                "token plan credit lookup failed"
+            );
+            if let Some(limit) = token_limit {
+                attach_token_plan_from_percent(&mut snapshot, limit);
+            }
+            if let Some(object) = snapshot.raw_json.as_object_mut() {
+                object.insert(
+                    "token_plan_error".to_string(),
+                    Value::String(error.to_string()),
+                );
+            }
+        }
+    }
+
+    Ok(snapshot)
 }
 
 async fn run_cli(options: &CliOptions) -> Result<Value, ProviderError> {
+    run_json(options, &options.args, options.timeout).await
+}
+
+async fn run_json(
+    options: &CliOptions,
+    args: &[String],
+    timeout: Duration,
+) -> Result<Value, ProviderError> {
     let mut command = tokio::process::Command::new(&options.command);
     command
-        .args(&options.args)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -176,7 +222,7 @@ async fn run_cli(options: &CliOptions) -> Result<Value, ProviderError> {
     // `kill_on_drop` guarantees the child is terminated when the timeout drops
     // the future, so a hung `bl` process cannot leak. A missing executable is
     // reported clearly instead of a bare "No such file or directory".
-    let output = match tokio::time::timeout(options.timeout, command.output()).await {
+    let output = match tokio::time::timeout(timeout, command.output()).await {
         Ok(Ok(result)) => result,
         Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(ProviderError::Cli(format!(
@@ -189,7 +235,7 @@ async fn run_cli(options: &CliOptions) -> Result<Value, ProviderError> {
             return Err(ProviderError::Cli(format!(
                 "{} timed out after {}s",
                 options.command,
-                options.timeout.as_secs()
+                timeout.as_secs()
             )))
         }
     };
@@ -304,6 +350,161 @@ fn ms_to_rfc3339(milliseconds: i64) -> Option<String> {
         .map(|timestamp| timestamp.to_rfc3339_opts(SecondsFormat::Secs, true))
 }
 
+#[derive(Debug, Clone, Copy)]
+struct TokenCredits {
+    used: f64,
+    total: f64,
+}
+
+/// Reads the plan's credit totals from the same console action `bl` uses.
+///
+/// The public `usage token-plan` command projects only percentages, so this
+/// deliberately undocumented call is the only way to get exact totals. The
+/// arguments are fixed here (never user-provided); the console *site* is reused
+/// from the validated primary invocation.
+async fn fetch_token_credits(options: &CliOptions) -> Result<TokenCredits, ProviderError> {
+    let mut args = vec![
+        "console".to_string(),
+        "call".to_string(),
+        "--api".to_string(),
+        TOKENPLAN_USAGE_API.to_string(),
+        "--data".to_string(),
+        "{}".to_string(),
+        "--output".to_string(),
+        "json".to_string(),
+    ];
+    if let Some(site) = console_site(&options.args) {
+        args.push("--console-site".to_string());
+        args.push(site.to_string());
+    }
+
+    let value = run_json(options, &args, options.timeout.min(TOKEN_USAGE_TIMEOUT)).await?;
+    parse_token_credits(&value)
+}
+
+fn console_site(args: &[String]) -> Option<&str> {
+    args.windows(2).find_map(|pair| match pair {
+        [flag, value] if flag.as_str() == "--console-site" => Some(value.as_str()),
+        _ => None,
+    })
+}
+
+fn parse_token_credits(value: &Value) -> Result<TokenCredits, ProviderError> {
+    let invalid = |message: &str| ProviderError::InvalidResponse(message.to_string());
+
+    if value.get("successResponse").and_then(Value::as_bool) == Some(false) {
+        return Err(invalid("qwen console call reported a failed response"));
+    }
+    if value.pointer("/data/success").and_then(Value::as_bool) == Some(false) {
+        return Err(invalid(
+            "qwen console call reported a failed gateway response",
+        ));
+    }
+
+    let body = value
+        .pointer("/data/DataV2/data")
+        .ok_or_else(|| invalid("qwen console call had no DataV2 body"))?;
+    if body.get("success").and_then(Value::as_bool) != Some(true) {
+        return Err(invalid("qwen token plan usage call was not successful"));
+    }
+
+    let data = body
+        .get("data")
+        .ok_or_else(|| invalid("qwen token plan usage had no data"))?;
+    let number = |key: &str| -> Result<f64, ProviderError> {
+        data.get(key)
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| invalid(&format!("qwen token plan {key} was missing")))
+    };
+
+    let total = number("per1MonthTotalCredits")?;
+    if total <= 0.0 {
+        return Err(invalid("qwen token plan total credits was not positive"));
+    }
+
+    Ok(TokenCredits {
+        used: number("per1MonthUsedCredits")?.max(0.0),
+        total,
+    })
+}
+
+/// Validates the optional `token_limit` fallback (e.g. 200000 tokens/month).
+fn parse_token_limit(config: &Value) -> Result<Option<f64>, ProviderError> {
+    match config.get("token_limit") {
+        None | Some(Value::Null) => Ok(None),
+        Some(raw) => {
+            let value = raw.as_f64().ok_or_else(|| {
+                ProviderError::Config("config.token_limit must be a number".to_string())
+            })?;
+            if !value.is_finite() || value <= 0.0 || value > 1_000_000_000_000.0 {
+                return Err(ProviderError::Config(
+                    "config.token_limit must be greater than 0".to_string(),
+                ));
+            }
+            Ok(Some(value))
+        }
+    }
+}
+
+/// Stores the token/credit totals inside `raw_json`, where [`quota_windows`]
+/// can turn them into a dashboard window without another provider call.
+fn attach_token_plan(snapshot: &mut NormalizedSnapshot, total: f64, used: f64, source: &str) {
+    let total = total.round();
+    if !total.is_finite() || total <= 0.0 {
+        return;
+    }
+    if !used.is_finite() {
+        return;
+    }
+    let used = used.clamp(0.0, total).round();
+
+    if let Some(object) = snapshot.raw_json.as_object_mut() {
+        object.insert(
+            "llm_stats_token_plan".to_string(),
+            serde_json::json!({
+                "total": total,
+                "used": used,
+                "source": source,
+            }),
+        );
+    }
+}
+
+fn attach_token_plan_from_percent(snapshot: &mut NormalizedSnapshot, limit: f64) {
+    let Some(used_percent) = snapshot.used else {
+        return;
+    };
+    let Some(scaled) = safe_mul(limit, used_percent).filter(|value| value.is_finite()) else {
+        return;
+    };
+    attach_token_plan(snapshot, limit, scaled / 100.0, "config");
+}
+
+fn token_plan_window(raw: &Value) -> Option<QuotaWindow> {
+    let plan = raw.get("llm_stats_token_plan")?;
+    let total = plan
+        .get("total")?
+        .as_f64()
+        .filter(|value| value.is_finite() && *value > 0.0)?;
+    let used = plan
+        .get("used")?
+        .as_f64()
+        .filter(|value| value.is_finite())?
+        .clamp(0.0, total);
+
+    Some(QuotaWindow {
+        label: "Monthly tokens".to_string(),
+        unit: Unit::Tokens,
+        remaining: safe_sub(total, used).map(|value| value.max(0.0)),
+        limit_total: Some(total),
+        used: Some(used),
+        // The monthly reset is already shown by the primary percentage metric,
+        // so repeating it here would duplicate the same "resets in ..." text.
+        reset_at: None,
+    })
+}
+
 /// Extracts every quota window QwenCloud exposes (month, week, 7-day, 5-hour).
 pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
     let usage = match TokenPlanUsage::deserialize(raw) {
@@ -332,6 +533,9 @@ pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
             windows.push(window);
         }
     }
+    if let Some(window) = token_plan_window(raw) {
+        windows.push(window);
+    }
     windows
 }
 
@@ -353,9 +557,115 @@ mod tests {
     use super::*;
 
     const TOKEN_PLAN_FIXTURE: &str = include_str!("../../tests/fixtures/qwen_token_plan.json");
+    const CONSOLE_FIXTURE: &str = include_str!("../../tests/fixtures/qwen_console_token_plan.json");
 
     fn fixture() -> Value {
         serde_json::from_str(TOKEN_PLAN_FIXTURE).expect("fixture is valid JSON")
+    }
+
+    fn console_fixture() -> Value {
+        serde_json::from_str(CONSOLE_FIXTURE).expect("fixture is valid JSON")
+    }
+
+    #[test]
+    fn parses_console_credit_totals() {
+        let credits = parse_token_credits(&console_fixture()).expect("credits");
+        assert!((credits.total - 200_000.0).abs() < 1e-9);
+        assert!((credits.used - 81_290.705_899_166_6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn rejects_failed_console_responses() {
+        assert!(parse_token_credits(&serde_json::json!({
+            "successResponse": false
+        }))
+        .is_err());
+        assert!(parse_token_credits(&serde_json::json!({
+            "successResponse": true,
+            "data": {
+                "success": true,
+                "DataV2": { "data": { "success": false } }
+            }
+        }))
+        .is_err());
+        assert!(parse_token_credits(&serde_json::json!({
+            "successResponse": true,
+            "data": {
+                "success": true,
+                "DataV2": { "data": { "success": true, "data": {} } }
+            }
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn attaches_rounded_totals_and_exposes_token_window() {
+        let mut snapshot = normalize(&fixture()).expect("normalize");
+        attach_token_plan(&mut snapshot, 200_000.0, 81_290.705_899_166_6, "api");
+
+        let plan = snapshot
+            .raw_json
+            .get("llm_stats_token_plan")
+            .expect("token plan block");
+        assert_eq!(plan.get("total").and_then(Value::as_f64), Some(200_000.0));
+        assert_eq!(plan.get("used").and_then(Value::as_f64), Some(81_291.0));
+        assert_eq!(plan.get("source").and_then(Value::as_str), Some("api"));
+
+        let window = quota_windows(&snapshot.raw_json)
+            .into_iter()
+            .find(|window| window.unit == Unit::Tokens)
+            .expect("token window");
+        assert_eq!(window.label, "Monthly tokens");
+        assert_eq!(window.limit_total, Some(200_000.0));
+        assert_eq!(window.used, Some(81_291.0));
+        assert_eq!(window.remaining, Some(118_709.0));
+        assert_eq!(window.reset_at, None);
+    }
+
+    #[test]
+    fn config_limit_fallback_derives_used_from_percentage() {
+        let mut snapshot = normalize(&fixture()).expect("normalize");
+        let percent = snapshot.used.expect("used percent");
+        attach_token_plan_from_percent(&mut snapshot, 200_000.0);
+
+        let plan = snapshot
+            .raw_json
+            .get("llm_stats_token_plan")
+            .expect("token plan block");
+        let expected = (200_000.0 * percent / 100.0).round();
+        assert_eq!(plan.get("used").and_then(Value::as_f64), Some(expected));
+        assert_eq!(plan.get("source").and_then(Value::as_str), Some("config"));
+    }
+
+    #[test]
+    fn token_limit_is_optional_and_validated() {
+        assert_eq!(parse_token_limit(&Value::Null).expect("none"), None);
+        assert_eq!(
+            parse_token_limit(&serde_json::json!({})).expect("none"),
+            None
+        );
+        assert_eq!(
+            parse_token_limit(&serde_json::json!({ "token_limit": 200000 })).expect("limit"),
+            Some(200_000.0)
+        );
+        assert!(parse_token_limit(&serde_json::json!({ "token_limit": 0 })).is_err());
+        assert!(parse_token_limit(&serde_json::json!({ "token_limit": -1 })).is_err());
+        assert!(parse_token_limit(&serde_json::json!({ "token_limit": "200000" })).is_err());
+    }
+
+    #[test]
+    fn console_site_reuses_the_validated_primary_flag() {
+        let args = [
+            "usage",
+            "token-plan",
+            "--output",
+            "json",
+            "--console-site",
+            "china",
+        ]
+        .map(str::to_string);
+        assert_eq!(console_site(&args), Some("china"));
+        assert_eq!(console_site(&["usage".to_string()]), None);
     }
 
     #[test]

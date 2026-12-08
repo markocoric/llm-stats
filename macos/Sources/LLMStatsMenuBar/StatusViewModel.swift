@@ -191,6 +191,9 @@ final class StatusViewModel {
             if latest.isOK {
                 var line = "• \(provider) / \(account.label): "
                 line += Format.value(latest.remaining, unit: latest.unit)
+                if account.provider == "ollama", latest.unit == "PERCENT", !latest.windows.isEmpty {
+                    line += " (5h session)"
+                }
                 if let limit = latest.limitTotal {
                     line += " of \(Format.value(limit, unit: latest.unit))"
                 }
@@ -433,7 +436,7 @@ final class StatusViewModel {
     func setLaunchAtLogin(_ enabled: Bool) -> String? {
         guard isBundledApp else {
             launchAtLogin = false
-            let message = "Launch at Login requires the bundled llm-stats.app."
+            let message = "Launch at Login requires the bundled LLM Stats.app."
             lastError = message
             return message
         }

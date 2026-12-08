@@ -77,6 +77,7 @@ impl Poller {
         let mut poll_interval = tokio::time::interval(self.config.poll_interval);
         poll_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
+        // INVARIANT: compile-time constant (one day in seconds); cannot overflow.
         let mut retention_interval = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
         retention_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -340,6 +341,8 @@ impl Poller {
         let poller = Arc::clone(self);
         self.tracker.spawn(async move {
             let _permit = permit;
+            // Intentional discard: refresh_account logs its own outcome, and
+            // the periodic poll cycle retries anything that failed here.
             let _ = poller.refresh_account(&id).await;
         });
     }

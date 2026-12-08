@@ -52,7 +52,7 @@ impl LoginThrottle {
         let mut attempts = self.attempts.lock();
         while attempts
             .front()
-            .is_some_and(|oldest| now.duration_since(*oldest) >= window)
+            .is_some_and(|oldest| now.saturating_duration_since(*oldest) >= window)
         {
             attempts.pop_front();
         }

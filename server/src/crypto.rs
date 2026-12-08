@@ -76,7 +76,9 @@ impl SecretCipher {
             return Err(CryptoError::Malformed);
         }
 
-        let (nonce_bytes, ciphertext) = payload.split_at(NONCE_LEN);
+        let Some((nonce_bytes, ciphertext)) = payload.split_at_checked(NONCE_LEN) else {
+            return Err(CryptoError::Malformed);
+        };
         let nonce_array: [u8; NONCE_LEN] =
             nonce_bytes.try_into().map_err(|_| CryptoError::Malformed)?;
         let nonce = Nonce::from(nonce_array);
