@@ -1,0 +1,108 @@
+package com.llmstats.android.domain
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Mirrors the server contract of `GET /api/v1/summary`.
+ *
+ * Every optional field is defaulted rather than nullable-with-assertion, because
+ * an older or newer server must degrade to a missing value instead of a crash.
+ * `windows` in particular is absent from server versions before multi-window
+ * support, so it defaults to an empty list.
+ */
+@Serializable
+data class Summary(
+    @SerialName("generated_at") val generatedAt: String = "",
+    @SerialName("totals_by_currency") val totalsByCurrency: Map<String, Double> = emptyMap(),
+    @SerialName("has_warnings") val hasWarnings: Boolean = false,
+    val accounts: List<AccountSummary> = emptyList(),
+)
+
+@Serializable
+data class AccountSummary(
+    val id: String = "",
+    val label: String = "",
+    val provider: String = "",
+    val enabled: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("warn_threshold") val warnThreshold: Double? = null,
+    @SerialName("is_warning") val isWarning: Boolean = false,
+    val latest: Snapshot? = null,
+)
+
+@Serializable
+data class Snapshot(
+    @SerialName("fetched_at") val fetchedAt: String = "",
+    val status: String = "",
+    @SerialName("error_message") val errorMessage: String? = null,
+    val unit: String = "",
+    val remaining: Double? = null,
+    @SerialName("limit_total") val limitTotal: Double? = null,
+    val used: Double? = null,
+    @SerialName("secondary_balance") val secondaryBalance: Double? = null,
+    @SerialName("secondary_label") val secondaryLabel: String? = null,
+    @SerialName("reset_at") val resetAt: String? = null,
+    @SerialName("usage_24h_usd") val usage24hUsd: Double? = null,
+    @SerialName("usage_24h_tokens") val usage24hTokens: Long? = null,
+    val windows: List<QuotaWindow> = emptyList(),
+) {
+    val isOK: Boolean get() = status == "ok"
+}
+
+@Serializable
+data class QuotaWindow(
+    val label: String = "",
+    val unit: String = "",
+    val remaining: Double? = null,
+    @SerialName("limit_total") val limitTotal: Double? = null,
+    val used: Double? = null,
+    @SerialName("reset_at") val resetAt: String? = null,
+)
+
+/** Stable identity for notifications and Compose lists. */
+val QuotaWindow.key: String get() = "$label|${resetAt.orEmpty()}"
+
+/**
+ * Distinguishes plan shapes the way the macOS popover does, so a prepaid balance
+ * and a percentage window are never described with the same words.
+ */
+val AccountSummary.planLabel: String?
+    get() {
+        val snapshot = latest ?: return null
+        if (!snapshot.isOK) return null
+        return when (snapshot.unit.uppercase()) {
+            "PERCENT" -> "Time limit"
+            "USD", "CNY" ->
+                if (snapshot.limitTotal == null) "Prepaid" else "Credit plan"
+            else -> null
+        }
+    }
+
+/**
+ * Names the window that actually caused the warning, mirroring
+ * `AccountSummary.warningSubject` in the macOS app: the primary metric can look
+ * healthy while a weekly window is the binding limit.
+ */
+val AccountSummary.warningSubject: String?
+    get() {
+        val snapshot = latest ?: return null
+        if (!isWarning || warnThreshold == null || !snapshot.isOK) return null
+
+        val unit = snapshot.unit
+        var lowestLabel: String? = null
+        var lowestRemaining = snapshot.remaining
+
+        for (window in snapshot.windows) {
+            if (window.unit != unit) continue
+            val remaining = window.remaining ?: continue
+            val current = lowestRemaining
+            if (current == null || remaining < current) {
+                lowestRemaining = remaining
+                lowestLabel = window.label
+            }
+        }
+
+        return lowestLabel?.let { "$it is below the warning threshold" }
+            ?: "Below the warning threshold"
+    }

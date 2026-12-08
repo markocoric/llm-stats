@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Shipped configuration: HTTPS only, no user CAs, no cleartext anywhere.
+
+  This matters because CLIENT_API_TOKEN grants the full write API (create, patch
+  and delete accounts). A plaintext request would therefore leak the ability to
+  modify every provider key the server holds, not just to read numbers.
+
+  Note that this blocks loopback too: Android only added an implicit localhost
+  allowance in API 37, and on API <= 36 a `false` base-config forbids HTTP to
+  127.0.0.1 as well. Development against a local server therefore uses the
+  debug source-set override in src/debug/res/xml, which is not part of a release
+  build.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

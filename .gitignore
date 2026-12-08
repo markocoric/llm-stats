@@ -9,3 +9,13 @@
 .env
 .secrets/
 .DS_Store
+
+# Android / Gradle
+/android/.gradle/
+/android/**/build/
+/android/local.properties
+/android/app/debug.keystore
+/android/**/*.keystore
+/android/app/release/
+*.jks
+*.aar.tmp

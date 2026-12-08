@@ -108,6 +108,15 @@ help:
 		"  restart          restart services" \
 		"  deploy           docker-build + up" \
 		"" \
+		"Android client:" \
+		"  android-build    debug APK" \
+		"  android-release  release APK (requires a signing config)" \
+		"  android-test     JVM unit tests incl. shared badge vectors" \
+		"  android-lint     Android Lint (errors fail the build)" \
+		"  android-check    lint + Kotlin tests + Swift tests (parity gate)" \
+		"  android-install  adb install -r the debug APK" \
+		"  android-clean    stop Gradle and delete build outputs" \
+		"" \
 		"macOS menu bar app:" \
 		"  macos-build      swift build" \
 		"  macos-app        build \"LLM Stats.app\"" \
@@ -345,6 +354,43 @@ macos-app:
 
 macos-run: macos-app
 	open "macos/build/LLM Stats.app"
+
+# ---------------------------------------------------------------------------
+# Android client
+# ---------------------------------------------------------------------------
+ANDROID_DIR      ?= android
+ANDROID_SDK_ROOT ?= $(HOME)/Library/Android/sdk
+GRADLEW          := cd $(ANDROID_DIR) && ./gradlew
+
+android-build:
+	ANDROID_HOME=$(ANDROID_SDK_ROOT) $(GRADLEW) :app:assembleDebug
+
+android-release:
+	ANDROID_HOME=$(ANDROID_SDK_ROOT) $(GRADLEW) :app:assembleRelease
+
+android-test:
+	ANDROID_HOME=$(ANDROID_SDK_ROOT) $(GRADLEW) :app:testDebugUnitTest
+
+android-lint:
+	ANDROID_HOME=$(ANDROID_SDK_ROOT) $(GRADLEW) :app:lintDebug
+
+# Both client suites: the badge vectors in tests/badge-cases.json are shared, so
+# running only one of them proves nothing about parity.
+android-check: android-lint android-test
+	cd macos && swift test
+
+android-install: android-build
+	$(ANDROID_SDK_ROOT)/platform-tools/adb install -r \
+		$(ANDROID_DIR)/app/build/outputs/apk/debug/app-debug.apk
+
+# Published alongside the APK; the checksum is what a user verifies after download.
+android-apk-sha: android-release
+	@shasum -a 256 $(ANDROID_DIR)/app/build/outputs/apk/release/*.apk 2>/dev/null \
+		|| echo "no release APK (signing required)"
+
+android-clean:
+	$(GRADLEW) --stop >/dev/null 2>&1 || true
+	rm -rf $(ANDROID_DIR)/app/build $(ANDROID_DIR)/build $(ANDROID_DIR)/.gradle
 
 # ---------------------------------------------------------------------------
 # Local server daemon (per-user)

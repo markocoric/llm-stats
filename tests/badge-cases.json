@@ -1,0 +1,792 @@
+{
+  "comment": "Cross-platform badge vectors. Consumed by macos/Tests (BadgeVectorsTests) and android/app/src/test (BadgeTest). The expected strings MUST be identical on both platforms: this file is the only defence against the menu bar and the phone showing different numbers. Regenerate summary payloads from a real /api/v1/summary capture, then hand-check every expected value.",
+  "captured": "2026-12-09",
+  "cases": [
+    {
+      "name": "account_mode_shows_session_and_weekly_windows",
+      "mode": "account",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-ollama-personal",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": true,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Personal",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": 20.0,
+            "is_warning": true,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 82.68,
+              "limit_total": 100.0,
+              "used": 17.32,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": "2026-12-08T15:00:00Z",
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 74.89,
+                  "limit_total": 100.0,
+                  "used": 25.11,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "O 83% · 75%"
+    },
+    {
+      "name": "account_mode_deduplicates_window_equal_to_primary",
+      "mode": "account",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-ollama-personal",
+      "comment": "The API already drops the primary window; a client-side guard must still stop a '98% · 98% · 75%' render if a server version ever sends the duplicate.",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Personal",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 98.22,
+              "limit_total": 100.0,
+              "used": 1.78,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": "2026-12-08T15:00:00Z",
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Session",
+                  "unit": "PERCENT",
+                  "remaining": 98.22,
+                  "limit_total": 100.0,
+                  "used": 1.78,
+                  "reset_at": "2026-12-08T15:00:00Z"
+                },
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 74.89,
+                  "limit_total": 100.0,
+                  "used": 25.11,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "O 98% · 75%"
+    },
+    {
+      "name": "account_mode_keeps_both_windows_when_session_is_tighter",
+      "mode": "account",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-ollama-personal",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": true,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Personal",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": 80.0,
+            "is_warning": true,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 40.0,
+              "limit_total": 100.0,
+              "used": 60.0,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": "2026-12-08T15:00:00Z",
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 88.0,
+                  "limit_total": 100.0,
+                  "used": 12.0,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "O 40% · 88%"
+    },
+    {
+      "name": "account_mode_single_value_without_windows",
+      "mode": "account",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-ollama-personal",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "QwenCloud Private",
+            "provider": "qwen_token_plan",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 56.32,
+              "limit_total": 100.0,
+              "used": 43.68,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": "2027-01-01T00:00:00Z",
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Monthly tokens",
+                  "unit": "TOKENS",
+                  "remaining": 115118.0,
+                  "limit_total": 200000.0,
+                  "used": 84882.0,
+                  "reset_at": "2027-01-01T00:00:00Z"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "Q 56%"
+    },
+    {
+      "name": "account_mode_ignores_windows_with_other_units",
+      "mode": "account",
+      "preferredProvider": "qwen_token_plan",
+      "preferredAccountId": "acc-qwen",
+      "comment": "A TOKENS window must never be rendered inside a PERCENT badge.",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-qwen",
+            "label": "QwenCloud Private",
+            "provider": "qwen_token_plan",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 56.32,
+              "limit_total": 100.0,
+              "used": 43.68,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Monthly tokens",
+                  "unit": "TOKENS",
+                  "remaining": 115118.0,
+                  "limit_total": 200000.0,
+                  "used": 84882.0,
+                  "reset_at": null
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "Q 56%"
+    },
+    {
+      "name": "account_mode_keeps_prepaid_currency_value",
+      "mode": "account",
+      "preferredProvider": "deepseek",
+      "preferredAccountId": "acc-deepseek",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {
+          "USD": 7.56
+        },
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-deepseek",
+            "label": "DeepSeek PAYG",
+            "provider": "deepseek",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "USD",
+              "remaining": 7.56,
+              "limit_total": null,
+              "used": null,
+              "secondary_balance": 0.0,
+              "secondary_label": "granted_balance",
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": "DS 7.56 USD"
+    },
+    {
+      "name": "account_mode_kimi_vouchers_and_mimo_gift_do_not_leak_into_badge",
+      "mode": "account",
+      "preferredProvider": "kimi",
+      "preferredAccountId": "acc-kimi",
+      "comment": "Secondary balances belong to the expanded list, not the compact badge.",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {
+          "USD": 49.58894
+        },
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-kimi",
+            "label": "Kimi PAYG",
+            "provider": "kimi",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "USD",
+              "remaining": 49.58894,
+              "limit_total": null,
+              "used": null,
+              "secondary_balance": 46.58893,
+              "secondary_label": "voucher_balance",
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          },
+          {
+            "id": "acc-mimo",
+            "label": "MiMo PAYG",
+            "provider": "mimo",
+            "enabled": true,
+            "sort_order": 1,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "CNY",
+              "remaining": 15.0,
+              "limit_total": null,
+              "used": null,
+              "secondary_balance": 2.5,
+              "secondary_label": "gift_balance",
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": "K 49.6 USD"
+    },
+    {
+      "name": "account_mode_minimax_session_and_weekly_pair",
+      "mode": "account",
+      "preferredProvider": "minimax",
+      "preferredAccountId": "acc-minimax",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": true,
+        "accounts": [
+          {
+            "id": "acc-minimax",
+            "label": "MiniMax Plan",
+            "provider": "minimax",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": 50.0,
+            "is_warning": true,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 6.5,
+              "limit_total": 100.0,
+              "used": 93.5,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": "2026-12-08T21:00:00Z",
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 77.5,
+                  "limit_total": 100.0,
+                  "used": 22.5,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "MM 7% · 78%"
+    },
+    {
+      "name": "account_mode_prefers_usd_over_cny_in_total_fallback",
+      "mode": "total",
+      "preferredProvider": "",
+      "preferredAccountId": "",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {
+          "USD": 7.56,
+          "CNY": 15.0
+        },
+        "has_warnings": false,
+        "accounts": []
+      },
+      "expected": "7.56 USD"
+    },
+    {
+      "name": "account_mode_with_zero_total_falls_back_to_lowest_percent",
+      "mode": "total",
+      "preferredProvider": "",
+      "preferredAccountId": "",
+      "comment": "A zero USD total is not a balance worth showing; the urgent percentage is.",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {
+          "USD": 0.0
+        },
+        "has_warnings": true,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Personal",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": 80.0,
+            "is_warning": true,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 75.0,
+              "limit_total": 100.0,
+              "used": 25.0,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": "75%"
+    },
+    {
+      "name": "lowest_percent_mode_includes_weekly_window",
+      "mode": "lowestPercent",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-ollama-personal",
+      "comment": "The weekly window is the binding limit, so a healthy session value must not hide it.",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": true,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Personal",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": 80.0,
+            "is_warning": true,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 98.22,
+              "limit_total": 100.0,
+              "used": 1.78,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 74.89,
+                  "limit_total": 100.0,
+                  "used": 25.11,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          },
+          {
+            "id": "acc-qwen",
+            "label": "QwenCloud Private",
+            "provider": "qwen_token_plan",
+            "enabled": true,
+            "sort_order": 1,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 80.0,
+              "limit_total": 100.0,
+              "used": 20.0,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": "75%"
+    },
+    {
+      "name": "lowest_percent_mode_skips_disabled_accounts",
+      "mode": "lowestPercent",
+      "preferredProvider": "",
+      "preferredAccountId": "",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Paused",
+            "provider": "ollama",
+            "enabled": false,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 3.0,
+              "limit_total": 100.0,
+              "used": 97.0,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          },
+          {
+            "id": "acc-qwen",
+            "label": "QwenCloud Private",
+            "provider": "qwen_token_plan",
+            "enabled": true,
+            "sort_order": 1,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 56.4,
+              "limit_total": 100.0,
+              "used": 43.6,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": "56%"
+    },
+    {
+      "name": "preferred_provider_mode_uses_lowest_window_across_accounts",
+      "mode": "preferredProvider",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-ollama-personal",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": true,
+        "accounts": [
+          {
+            "id": "acc-ollama-personal",
+            "label": "Ollama Personal",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": 80.0,
+            "is_warning": true,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 98.22,
+              "limit_total": 100.0,
+              "used": 1.78,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 74.89,
+                  "limit_total": 100.0,
+                  "used": 25.11,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          },
+          {
+            "id": "acc-ollama-backup",
+            "label": "Ollama Backup",
+            "provider": "ollama",
+            "enabled": true,
+            "sort_order": 1,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "PERCENT",
+              "remaining": 40.0,
+              "limit_total": 100.0,
+              "used": 60.0,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": [
+                {
+                  "label": "Weekly",
+                  "unit": "PERCENT",
+                  "remaining": 60.0,
+                  "limit_total": 100.0,
+                  "used": 40.0,
+                  "reset_at": "2026-12-14T00:00:00Z"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "O 40%"
+    },
+    {
+      "name": "preferred_provider_mode_falls_back_to_currency",
+      "mode": "preferredProvider",
+      "preferredProvider": "deepseek",
+      "preferredAccountId": "",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {
+          "USD": 7.56
+        },
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-deepseek",
+            "label": "DeepSeek PAYG",
+            "provider": "deepseek",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "USD",
+              "remaining": 5.5,
+              "limit_total": null,
+              "used": null,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          },
+          {
+            "id": "acc-deepseek-2",
+            "label": "DeepSeek Work",
+            "provider": "deepseek",
+            "enabled": true,
+            "sort_order": 1,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "ok",
+              "error_message": null,
+              "unit": "USD",
+              "remaining": 2.06,
+              "limit_total": null,
+              "used": null,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": "DS 7.56 USD"
+    },
+    {
+      "name": "missing_preferred_account_falls_back_to_total",
+      "mode": "account",
+      "preferredProvider": "ollama",
+      "preferredAccountId": "acc-does-not-exist",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {
+          "USD": 42.0
+        },
+        "has_warnings": false,
+        "accounts": []
+      },
+      "expected": "42.0 USD"
+    },
+    {
+      "name": "error_snapshot_has_no_badge_value_and_falls_back",
+      "mode": "account",
+      "preferredProvider": "kimi",
+      "preferredAccountId": "acc-kimi",
+      "comment": "A failed fetch must never render a stale number as if it were current.",
+      "summary": {
+        "generated_at": "2026-12-08T09:00:00Z",
+        "totals_by_currency": {},
+        "has_warnings": false,
+        "accounts": [
+          {
+            "id": "acc-kimi",
+            "label": "Kimi PAYG",
+            "provider": "kimi",
+            "enabled": true,
+            "sort_order": 0,
+            "warn_threshold": null,
+            "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-08T09:00:00Z",
+              "status": "error",
+              "error_message": "provider rejected credentials (check the API key)",
+              "unit": "USD",
+              "remaining": null,
+              "limit_total": null,
+              "used": null,
+              "secondary_balance": null,
+              "secondary_label": null,
+              "reset_at": null,
+              "usage_24h_usd": null,
+              "usage_24h_tokens": null,
+              "windows": []
+            }
+          }
+        ]
+      },
+      "expected": null
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+# Pinned versions, verified against each artifact's AAR metadata on 2026-12-09.
+# Everything here is AndroidX / JetBrains / Square: no Google Play services and no
+# analytics, so the APK stays sideload- and F-Droid-friendly.
+#
+# Why this is deliberately one generation behind the newest release:
+#  - Compose 1.12 (BOM 2026.08.00+) declares minCompileSdk=37 and
+#    minAndroidGradlePluginVersion=9.1.0.
+#  - API 37 also removed `Tile.setContentText`, `Tile.STATE_ALERTABLE` and
+#    `Tile.update()` from the Quick Settings surface this app depends on.
+#  BOM 2026.06.00 ships compose ui 1.11.3 (minCompileSdk 35), which keeps the tile
+#  API stable on compileSdk 36.
+#
+# Upgrade path: AGP 9.1+, Gradle 9.6+, `android sdk install platforms;android-37`,
+# raise compileSdk, DELETE `org.jetbrains.kotlin.android` (AGP 9 has built-in
+# Kotlin; applying it fails with a BaseExtension ClassCastException), bump the BOM,
+# and rewrite QuotaTileService against the new Tile API behind a version check.
+[versions]
+agp = "8.13.2"
+kotlin = "2.5.0"
+coroutines = "1.11.0"
+serializationJson = "1.13.0"
+okhttp = "5.3.2"
+composeBom = "2026.06.00"
+activityCompose = "1.12.0"
+lifecycle = "2.10.0"
+work = "2.11.0"
+datastore = "1.3.0"
+glance = "1.2.0"
+securityCrypto = "1.1.0"
+coreKtx = "1.17.0"
+junit = "4.13.2"
+robolectric = "4.18.1"
+androidxTestCore = "1.7.0"
+mockwebserver = "5.3.2"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
+androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
+
+compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+compose-ui = { group = "androidx.compose.ui", name = "ui" }
+compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+# Icons.Filled.Settings lives here; the full `icons-extended` set is 1.5 MB and
+# this app needs exactly one glyph.
+compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
+compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
+
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3", version.ref = "mockwebserver" }
+
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">llm-stats</string>
+
+    <!-- Notification channels -->
+    <string name="channel_badge_name">Quota badge</string>
+    <string name="channel_badge_description">
+        Always-visible remaining quota for the pinned account or provider.
+    </string>
+    <string name="channel_alerts_name">Quota warnings</string>
+    <string name="channel_alerts_description">
+        Notifies once when an account drops below its warning threshold.
+    </string>
+    <string name="channel_debug_name">Sync problems</string>
+    <string name="channel_debug_description">
+        Rare sync failures, off unless enabled in settings.
+    </string>
+
+    <string name="tile_label">llm-stats</string>
+    <string name="widget_description">Remaining LLM quota from your llm-stats server.</string>
+
+    <!-- Actions -->
+    <string name="action_refresh">Refresh</string>
+    <string name="action_hide">Hide until next sync</string>
+    <string name="action_open">Open</string>
+
+    <!-- Notification states -->
+    <string name="state_reauth">Token rejected — open app</string>
+    <string name="state_unreachable">Server unreachable</string>
+    <string name="state_no_accounts">No accounts yet</string>
+    <string name="state_synced_never">never synced</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Compose owns the real theme; this only shapes the window before the first
+      frame. `Theme.Material.DayNight.*` is not a public framework style, so the
+      day/night split is done with a values-night override instead — which avoids
+      pulling in AppCompat for one attribute.
+    -->
+    <style name="Theme.LlmStats" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

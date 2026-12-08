@@ -1,0 +1,130 @@
+# llm-stats — Android client
+
+Kotlin / Jetpack Compose client for a self-hosted [llm-stats](../README.md) server.
+Its job is one number, always visible:
+
+- a **persistent notification** whose collapsed row shows the pinned metric
+  (`O 83% · 75%`, `K 49.6 USD`), and whose expanded body lists **every** account;
+- a **home-screen widget** and a **Quick Settings tile** rendering the same value,
+  because Android cannot draw text in the status bar;
+- a full status screen with per-account quota windows and reset countdowns.
+
+Provider API keys never reach this app. It authenticates with the server's
+`CLIENT_API_TOKEN` and only reads `/api/v1/summary`.
+
+## Build
+
+Requirements: JDK 17, Android SDK with `platforms;android-36`, network access on the
+first build (Gradle 8.14.8 is fetched by the wrapper and verified against a pinned
+SHA-256).
+
+```bash
+make android-build       # debug APK
+make android-test        # JVM unit tests (incl. the shared badge vectors)
+make android-lint        # Android Lint, errors abort
+make android-check       # lint + Kotlin tests + Swift tests  ← parity gate
+make android-install     # adb install -r the debug APK
+make android-clean
+```
+
+`ANDROID_SDK_ROOT` defaults to `~/Library/Android/sdk`; override with
+`make android-build ANDROID_SDK_ROOT=/path/to/sdk`.
+
+## Connecting it to a server
+
+Settings asks for a host and a token. The host may be entered without a scheme —
+`stats.example.com` becomes `https://stats.example.com/api/v1/…`. Cleartext is
+blocked by the shipped network security config, so HTTPS is required.
+
+To develop against a local server:
+
+```bash
+make run                                   # server on 127.0.0.1:8080
+adb reverse tcp:8080 tcp:8080              # device loopback → host
+# server URL in the app: http://127.0.0.1:8080
+```
+
+`src/debug/res/xml/network_security_config.xml` allows cleartext to loopback and the
+emulator host only; the release config has no exceptions.
+
+## Layout
+
+```
+app/src/main/kotlin/com/llmstats/android/
+  domain/   Badge.kt, BadgeMode.kt, Format.kt, ProviderCatalog.kt, Models.kt
+  data/     ApiClient.kt, SummaryRepository.kt, SettingsStore.kt, TokenStore.kt
+  sync/     SyncWorker.kt, SyncScheduler.kt
+  notify/   QuotaNotifier.kt, AlertNotifier.kt, Channels.kt, BadgeActionReceiver.kt
+  widget/   QuotaWidget.kt
+  tile/     QuotaTileService.kt
+  ui/       MainActivity.kt, AppRoot.kt, status/, settings/, setup/
+```
+
+`domain/` has no Android imports. It is the badge contract, and it is what the tests
+drive.
+
+## The badge parity contract
+
+`tests/badge-cases.json` at the repository root holds the expected badge strings.
+Both suites read it:
+
+- Swift: `macos/Tests/LLMStatsMenuBarTests/BadgeVectorsTests.swift`
+- Kotlin: `android/app/src/test/.../domain/BadgeVectorsTest.kt`
+
+Both **fail** when the file is missing, so a moved file cannot quietly disable the
+check. Adding a badge rule means adding a vector and implementing it on both
+platforms.
+
+Currency and percentages in the badge are deliberately **locale-independent**:
+`Format.compactCurrency` (Kotlin) and `Format.compactCurrency` (Swift) render
+`7.56 USD` with a mandatory `.` separator on every device. A localized formatter
+would produce `7,56 US$` on a `sr-RS` phone and `$7.56` on an `en-US` Mac, which
+makes the number unverifiable and its width unpredictable. The in-app list still
+uses localized formatting.
+
+## Sync model
+
+WorkManager, no foreground service:
+
+- periodic: user-selected 15 / 30 / 60 min (default 15, WorkManager's floor), with a
+  flex window at the end of each interval;
+- one-time expedited: app open, pull-to-refresh, notification `Refresh` action,
+  settings change;
+- `FOREGROUND_SERVICE` is stripped from the merged manifest (`tools:node="remove"`),
+  so the Play Console asks for no foreground-service justification.
+
+Failures never blank the badge. A 401 switches it to `Token rejected`, a network
+error to `Offline`, and in both cases the last known values stay on screen with a
+`synced … ago` footer.
+
+## Deliberate dependency pins
+
+`gradle/libs.versions.toml` is pinned against each artifact's AAR metadata, not
+"latest":
+
+- Compose 1.12 / core 1.19 declare `minCompileSdk=37` and
+  `minAndroidGradlePluginVersion=9.1.0`.
+- API 37 also **removed `Tile.setContentText`, `Tile.STATE_ALERTABLE` and
+  `Tile.update()`** — the QS tile surface this app uses. (`Tile` is final now and
+  only exposes `label` / `subtitle` / `stateDescription`.)
+- AGP 9 ships built-in Kotlin and crashes with a `BaseExtension`
+  ClassCastException if `org.jetbrains.kotlin.android` is applied.
+
+So the project builds against compileSdk 36 with BOM 2026.06.00 (compose ui 1.11.3).
+The upgrade path is written at the top of that file.
+
+`minSdk` is 26. `Tile.setSubtitle` (29) and `setStateDescription` (30) are guarded:
+on Android 8–10 the tile shows only its label, while the notification still carries
+the number.
+
+## Not implemented yet
+
+- History chart on the account detail screen (the endpoint exists:
+  `/api/v1/accounts/{id}/history`).
+- Opt-in "live mode" (`specialUse` foreground service, 5 min cadence).
+- Per-device tokens server-side; today the shared `CLIENT_API_TOKEN` grants the full
+  write API, which is why the app deliberately implements no write endpoints.
+- On-device verification against a real deployment: no device or HTTPS endpoint was
+  available during development. The badge text, notification body, request
+  classification and cache policy are covered by JVM unit tests, but nothing has
+  been rendered on hardware or observed through a live Caddy TLS endpoint.

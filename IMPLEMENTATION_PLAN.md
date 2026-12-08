@@ -385,9 +385,15 @@ Pure **Swift 5.9+ / SwiftUI** targeting **macOS 14+**:
   - Optional "Launch at Login" (`SMAppService.mainApp`).
 - **Offline / Error handling:** Shows cached last-known values dimmed with an error banner if the VPS is unreachable.
 
-### 8.1 Android Client (`android/`) — planned
+### 8.1 Android Client (`android/`) — first implementation
 
-Full build plan: [`docs/android-app-plan.md`](docs/android-app-plan.md).
+Full build plan: [`docs/android-app-plan.md`](docs/android-app-plan.md); build and
+usage in [`android/README.md`](android/README.md). Section §16 of the plan records
+what the first build contradicted and is worth reading before touching the toolchain.
+
+Status: compiles, lints clean, 28 JVM tests green, debug APK builds. Badge parity is
+enforced by `tests/badge-cases.json`, read by both the Kotlin and Swift suites.
+Not yet verified: any run on a device or against a live HTTPS endpoint.
 
 - Kotlin / Jetpack Compose, `minSdk 26`, `targetSdk 36`, same
   `/api/v1` contract and the same `CLIENT_API_TOKEN` bearer as macOS.

@@ -54,10 +54,10 @@ enum MenuBarBadge {
 
     private static func totalBadge(_ summary: Summary) -> String? {
         if let usd = summary.totalsByCurrency["USD"], usd > 0 {
-            return Format.menuBarCurrency(usd, code: "USD")
+            return Format.compactCurrency(usd, code: "USD")
         }
         if let cny = summary.totalsByCurrency["CNY"], cny > 0 {
-            return Format.menuBarCurrency(cny, code: "CNY")
+            return Format.compactCurrency(cny, code: "CNY")
         }
         return lowestPercentBadge(summary)
     }
@@ -98,7 +98,7 @@ enum MenuBarBadge {
                 total += remaining
             }
             if total.isFinite, total > 0 {
-                return Format.menuBarCurrency(total, code: code)
+                return Format.compactCurrency(total, code: code)
             }
         }
 
@@ -119,11 +119,18 @@ enum MenuBarBadge {
             return percentages.map(percentText).joined(separator: " · ")
         }
         if let single = percentages.first {
-            return Format.value(single, unit: "PERCENT")
+            // Whole numbers only: the menu bar has no room for a decimal, and a
+            // localized formatter would print "56,3%" on some devices.
+            return percentText(single)
         }
 
-        guard let remaining = latest.remaining else { return nil }
-        return Format.value(remaining, unit: latest.unit)
+        guard let remaining = latest.remaining, remaining.isFinite else { return nil }
+        switch latest.unit.uppercased() {
+        case "USD", "CNY":
+            return Format.compactCurrency(remaining, code: latest.unit.uppercased())
+        default:
+            return Format.value(remaining, unit: latest.unit)
+        }
     }
 
     /// Remaining percentages in display order: the primary metric (the short

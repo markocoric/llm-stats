@@ -1,0 +1,156 @@
+package com.llmstats.android.notify
+
+import android.Manifest
+import android.app.Notification
+import android.content.pm.PackageManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.llmstats.android.R
+import com.llmstats.android.container
+import com.llmstats.android.data.RenderState
+import com.llmstats.android.data.summaryOrNull
+import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.ProviderCatalog
+import com.llmstats.android.domain.warningSubject
+import com.llmstats.android.domain.Summary
+import com.llmstats.android.ui.MainActivity
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Warning notifications.
+ *
+ * Alerting is driven by the server's `is_warning` (which already scans every quota
+ * window) and fires only on a `false → true` transition, with one notification per
+ * account per day. Without the transition gate, a 15-minute poll would re-alert
+ * 96 times a day on an account hovering at its threshold, which is how users end
+ * up turning notifications off entirely.
+ *
+ * Recovery cancels the notification silently: a "you're fine now" buzz is noise.
+ */
+object AlertNotifier {
+
+    /** Stable id per account, so an alert replaces itself instead of stacking. */
+    private fun notificationId(account: AccountSummary): Int =
+        2000 + (account.id.hashCode() and 0x3FFF)
+
+    fun evaluate(context: Context, state: RenderState, summary: Summary?) {
+        if (summary == null) return
+        if (!context.container.settings.current.alertsEnabled) return
+        if (!Channels.canPost(context)) return
+
+        val manager = NotificationManagerCompat.from(context)
+        val store = context.container.alertLog
+        val today = LocalDate.now(ZoneId.systemDefault()).toString()
+
+        for (account in summary.accounts) {
+            if (!account.enabled) {
+                manager.cancel(notificationId(account))
+                continue
+            }
+
+            if (!account.isWarning) {
+                manager.cancel(notificationId(account))
+                store.clear(account.id)
+                continue
+            }
+
+            if (store.alertedOn(account.id, today)) continue
+            if (state is RenderState.Stale || state is RenderState.Unreachable) continue
+
+            post(context, manager, account)
+            store.markAlerted(account.id, today)
+        }
+    }
+
+    private fun post(
+        context: Context,
+        manager: NotificationManagerCompat,
+        account: AccountSummary,
+    ) {
+        // Checked here rather than only in evaluate(): the MissingPermission
+        // analysis (correctly) requires the guard to be visible next to the call
+        // it protects, and the permission can be revoked between the two.
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val subject = account.warningSubject ?: "below the warning threshold"
+        val body = "${ProviderCatalog.title(account.provider)} — $subject"
+
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            notificationId(account),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_ACCOUNT_ID, account.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = NotificationCompat.Builder(context, Channels.ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_quota)
+            .setContentTitle(account.label.ifBlank { ProviderCatalog.title(account.provider) })
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setColor(ProviderCatalog.accent(account.provider))
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+
+        // Same race as the badge: revoked between check and post must not crash.
+        runCatching { manager.notify(notificationId(account), notification) }
+    }
+}
+
+/**
+ * Which accounts have already been alerted for which day.
+ *
+ * Stored on disk so a process death or reboot cannot restart an alert storm.
+ */
+class AlertLog(private val file: java.io.File) {
+
+    private val lock = Any()
+
+    private fun load(): MutableMap<String, String> = runCatching {
+        if (!file.isFile) return mutableMapOf()
+        file.readLines()
+            .mapNotNull { line ->
+                val parts = line.split('=', limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else null
+            }
+            .toMap()
+            .toMutableMap()
+    }.getOrDefault(mutableMapOf())
+
+    fun alertedOn(accountId: String, day: String): Boolean = synchronized(lock) {
+        load()[accountId] == day
+    }
+
+    fun markAlerted(accountId: String, day: String) = synchronized(lock) {
+        val map = load()
+        map[accountId] = day
+        write(map)
+    }
+
+    fun clear(accountId: String) = synchronized(lock) {
+        val map = load()
+        if (map.remove(accountId) != null) write(map)
+    }
+
+    private fun write(map: Map<String, String>) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(map.entries.joinToString("\n") { "${it.key}=${it.value}" })
+        }
+    }
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG BUILDS ONLY — this file is not compiled into a release APK.
+
+  It permits cleartext to local development servers so `make run` can be tested
+  from an emulator (10.0.2.2) or a phone on the same LAN. The addresses are
+  listed explicitly instead of setting cleartextTrafficPermitted on the
+  base-config, so a debug build still cannot be talked into HTTP by a malicious
+  URL pointing at the real server.
+
+  Do not widen this list to a public host name.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <!-- Emulator alias for the developer machine. -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- A physical phone on the LAN: add its host's single IP here, e.g.
+             <domain includeSubdomains="false">192.168.1.20</domain>
+             Listed one-by-one on purpose — `includeSubdomains` does not do
+             subnet matching, and a wildcard here would be a real hole. -->
+    </domain-config>
+</network-security-config>

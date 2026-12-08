@@ -1,0 +1,291 @@
+package com.llmstats.android.data
+
+import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.Snapshot
+import com.llmstats.android.domain.Summary
+import java.io.File
+import okhttp3.OkHttpClient
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Request classification and cache policy.
+ *
+ * The interesting part is not that a 200 parses; it is that a 401 or a timeout
+ * leaves the last known numbers in place. A badge that blanks on a transient
+ * network failure reads as "quota exhausted" and is worse than no badge.
+ */
+class ApiClientTest {
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+    }
+
+    private val summaryJson = """
+        {
+          "generated_at": "2026-12-09T09:00:00Z",
+          "totals_by_currency": {"USD": 7.56},
+          "has_warnings": false,
+          "accounts": [{
+            "id": "a1", "label": "Ollama Personal", "provider": "ollama",
+            "enabled": true, "sort_order": 0, "warn_threshold": null, "is_warning": false,
+            "latest": {
+              "fetched_at": "2026-12-09T09:00:00Z", "status": "ok",
+              "error_message": null, "unit": "PERCENT", "remaining": 82.68,
+              "limit_total": 100.0, "used": 17.32, "secondary_balance": null,
+              "secondary_label": null, "reset_at": "2026-12-09T15:00:00Z",
+              "usage_24h_usd": null, "usage_24h_tokens": null,
+              "windows": [{"label": "Weekly", "unit": "PERCENT", "remaining": 74.89,
+                           "limit_total": 100.0, "used": 25.11,
+                           "reset_at": "2026-12-14T00:00:00Z"}]
+            }
+          }]
+        }
+    """.trimIndent()
+
+    private fun client(token: String = "test-token") =
+        ApiClient(server.url("/").toString().trimEnd('/'), token)
+
+    @Test
+    fun successParsesWindowsAndTotals() {
+        server.enqueue(MockResponse.Builder().code(200).body(summaryJson).build())
+
+        val outcome = client().summary()
+
+        assertTrue("expected Success, got $outcome", outcome is ApiClient.Outcome.Success)
+        val summary = (outcome as ApiClient.Outcome.Success).summary
+        assertEquals(1, summary.accounts.size)
+        assertEquals(82.68, summary.accounts.first().latest?.remaining!!, 0.0001)
+        assertEquals("Weekly", summary.accounts.first().latest?.windows?.first()?.label)
+        assertEquals(7.56, summary.totalsByCurrency["USD"]!!, 0.0001)
+
+        val request = server.takeRequest()
+        assertEquals("Bearer test-token", request.headers["authorization"])
+        assertEquals("/api/v1/summary", request.target)
+    }
+
+    @Test
+    fun unauthorizedIsClassifiedSeparatelyFromNetworkFailure() {
+        for (code in listOf(401, 403)) {
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(code)
+                    .body("{\"error\":\"x\"}")
+                    .build(),
+            )
+            assertEquals(ApiClient.Outcome.Unauthorized, client().summary())
+        }
+    }
+
+    @Test
+    fun throttlingIsReportedWithoutRetrying() {
+        server.enqueue(MockResponse.Builder().code(429).build())
+        assertEquals(ApiClient.Outcome.Throttled, client().summary())
+    }
+
+    @Test
+    fun server500BecomesInvalidNotCrash() {
+        server.enqueue(MockResponse.Builder().code(500).body("boom").build())
+        val outcome = client().summary()
+        assertTrue(outcome is ApiClient.Outcome.Invalid)
+        assertTrue((outcome as ApiClient.Outcome.Invalid).detail.contains("500"))
+    }
+
+    @Test
+    fun malformedPayloadBecomesInvalidAndNeverThrows() {
+        server.enqueue(MockResponse.Builder().code(200).body("<html>login</html>").build())
+        assertTrue(client().summary() is ApiClient.Outcome.Invalid)
+    }
+
+    @Test
+    fun unknownFieldsAreTolerated() {
+        // A newer server adding fields must not break an installed client.
+        val extended = summaryJson.replace(
+            "\"has_warnings\": false,",
+            "\"has_warnings\": false, \"future_field\": {\"a\": 1},",
+        )
+        server.enqueue(MockResponse.Builder().code(200).body(extended).build())
+        assertTrue(client().summary() is ApiClient.Outcome.Success)
+    }
+
+    @Test
+    fun missingWindowsFieldDecodesToEmptyList() {
+        val stripped = Regex(",\\s*\"windows\":\\s*\\[[^]]*]").replace(summaryJson, "")
+        server.enqueue(MockResponse.Builder().code(200).body(stripped).build())
+
+        val outcome = client().summary()
+        assertTrue(outcome is ApiClient.Outcome.Success)
+        assertEquals(
+            emptyList<Any>(),
+            (outcome as ApiClient.Outcome.Success).summary.accounts.first().latest?.windows,
+        )
+    }
+
+    @Test
+    fun blankTokenNeverTouchesTheNetwork() {
+        val outcome = client(token = "  ").summary()
+        assertTrue(outcome is ApiClient.Outcome.Invalid)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun bareHostIsNormalizedToHttpsApiPath() {
+        val api = ApiClient("stats.example.com", "t")
+        assertEquals("https://stats.example.com/api/v1/summary", api.apiUrl("/summary"))
+        assertEquals("https://x.test/api/v1/refresh", ApiClient("https://x.test", "t").apiUrl("/refresh"))
+        // An already-suffixed base must not double the prefix.
+        assertEquals(
+            "https://x.test/api/v1/summary",
+            ApiClient("https://x.test/api/v1", "t").apiUrl("/summary"),
+        )
+    }
+
+    @Test
+    fun unreachableHostIsClassifiedAsUnreachable() {
+        // Port 1 is never listening; the call must return, not throw.
+        val outcome = ApiClient("http://127.0.0.1:1", "t", OkHttpClient.Builder().build())
+            .summary()
+        assertTrue(
+            "expected Unreachable, got $outcome",
+            outcome is ApiClient.Outcome.Unreachable,
+        )
+    }
+}
+
+/**
+ * Repository cache behaviour: the point is what a failure does *not* do.
+ */
+class SummaryRepositoryCacheTest {
+
+    private fun tempDir(): File = File.createTempFile("llmstats", "").apply { delete(); mkdirs() }
+
+    private fun repository(
+        dir: File,
+        token: String?,
+        outcome: ApiClient.Outcome,
+    ): Pair<SummaryRepository, SettingsStore> {
+        val settings = SettingsStore(File(dir, "settings.json"))
+        val repository = SummaryRepository(
+            cacheFile = File(dir, "cache.json"),
+            settings = settings,
+            tokens = { token },
+            clientFactory = { _, _ -> FakeClient(outcome) },
+        )
+        return repository to settings
+    }
+
+    private class FakeClient(private val outcome: ApiClient.Outcome) :
+        ApiClient("https://ignored", "ignored") {
+        override fun summary(): Outcome = outcome
+    }
+
+    @Test
+    fun emptyTokenMeansNotConfiguredAndNeverCallsTheNetwork() =
+        kotlinx.coroutines.runBlocking {
+            val dir = tempDir()
+            val (repository, settings) = repository(dir, token = null, outcome = fakeSuccess())
+            settings.update { it.copy(serverUrl = "https://x.test") }
+
+            assertEquals(RenderState.NotConfigured, repository.sync("boot"))
+        }
+
+    @Test
+    fun successBecomesFreshAndWritesCache() = kotlinx.coroutines.runBlocking {
+        val dir = tempDir()
+        val (repository, settings) = repository(dir, "t", fakeSuccess())
+        settings.update { it.copy(serverUrl = "https://x.test") }
+
+        val state = repository.sync("manual")
+        assertTrue(state is RenderState.Fresh)
+        assertTrue("cache file must be written", File(dir, "cache.json").isFile)
+    }
+
+    @Test
+    fun unauthorizedKeepsLastKnownNumbers() = kotlinx.coroutines.runBlocking {
+        val dir = tempDir()
+        val (repository, settings) = repository(dir, "t", fakeSuccess())
+        settings.update { it.copy(serverUrl = "https://x.test") }
+        repository.sync("first")
+
+        val failing = SummaryRepository(
+            cacheFile = File(dir, "cache.json"),
+            settings = settings,
+            tokens = { "t" },
+            clientFactory = { _, _ -> FakeClient(ApiClient.Outcome.Unauthorized) },
+        )
+        val state = failing.sync("second")
+
+        assertTrue("expected Reauth, got $state", state is RenderState.Reauth)
+        val kept = (state as RenderState.Reauth).summary
+        assertEquals("a1", kept?.accounts?.firstOrNull()?.id)
+        assertTrue("cache file must survive a bad token", File(dir, "cache.json").isFile)
+    }
+
+    @Test
+    fun unreachableKeepsCacheToo() = kotlinx.coroutines.runBlocking {
+        val dir = tempDir()
+        val (repository, settings) = repository(dir, "t", fakeSuccess())
+        settings.update { it.copy(serverUrl = "https://x.test") }
+        repository.sync("first")
+
+        val failing = SummaryRepository(
+            cacheFile = File(dir, "cache.json"),
+            settings = settings,
+            tokens = { "t" },
+            clientFactory = { _, _ ->
+                FakeClient(ApiClient.Outcome.Unreachable("connection refused"))
+            },
+        )
+        val state = failing.sync("second")
+
+        assertTrue(state is RenderState.Unreachable)
+        assertEquals("a1", (state as RenderState.Unreachable).summary?.accounts?.first()?.id)
+    }
+
+    @Test
+    fun signOutClearsCacheAndState() = kotlinx.coroutines.runBlocking {
+        val dir = tempDir()
+        val (repository, settings) = repository(dir, "t", fakeSuccess())
+        settings.update { it.copy(serverUrl = "https://x.test") }
+        repository.sync("first")
+
+        repository.signOut()
+
+        assertTrue("cache file must be deleted", !File(dir, "cache.json").exists())
+        assertEquals(RenderState.NotConfigured, repository.current)
+    }
+
+    private fun fakeSuccess(): ApiClient.Outcome.Success =
+        ApiClient.Outcome.Success(
+            Summary(
+                generatedAt = "2026-12-09T09:00:00Z",
+                accounts = listOf(
+                    AccountSummary(
+                        id = "a1",
+                        label = "Ollama Personal",
+                        provider = "ollama",
+                        latest = Snapshot(
+                            fetchedAt = "2026-12-09T09:00:00Z",
+                            status = "ok",
+                            unit = "PERCENT",
+                            remaining = 82.68,
+                        ),
+                    ),
+                ),
+            ),
+        )
+}

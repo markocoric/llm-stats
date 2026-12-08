@@ -1,0 +1,63 @@
+package com.llmstats.android.domain
+
+/**
+ * Provider metadata shared by the badge, the status screen and the notification.
+ *
+ * The order, titles, short codes and accents are kept identical to
+ * `ProviderCatalog` (macos) and `PROVIDERS` (server/web/assets/app.js) so a
+ * provider never changes name or colour between the three clients.
+ */
+object ProviderCatalog {
+
+    /** Grouping order in the status screen; unknown providers sort last. */
+    val order: List<String> = listOf(
+        "ollama",
+        "deepseek",
+        "qwen_token_plan",
+        "kimi",
+        "mimo",
+        "minimax",
+    )
+
+    fun title(provider: String): String = when (provider) {
+        "ollama" -> "Ollama"
+        "deepseek" -> "DeepSeek"
+        "qwen_token_plan" -> "QwenCloud"
+        "kimi" -> "Kimi"
+        "mimo" -> "Xiaomi MiMo"
+        "minimax" -> "MiniMax"
+        else -> provider
+    }
+
+    /**
+     * Compact provider code for the badge. Kept short because the collapsed
+     * notification row and the widget are width-limited.
+     */
+    fun shortCode(provider: String): String = when (provider) {
+        "ollama" -> "O"
+        "deepseek" -> "DS"
+        "qwen_token_plan" -> "Q"
+        "kimi" -> "K"
+        "mimo" -> "M"
+        "minimax" -> "MM"
+        else -> "•"
+    }
+
+    /** ARGB accents, matching the dashboard CSS and the SwiftUI palette. */
+    fun accent(provider: String): Int = when (provider) {
+        "ollama" -> 0xFFF97316.toInt()
+        "deepseek" -> 0xFF3B82F6.toInt()
+        "qwen_token_plan" -> 0xFFA855F7.toInt()
+        "kimi" -> 0xFF6366F1.toInt()
+        "mimo" -> 0xFF0D9488.toInt()
+        "minimax" -> 0xFFDB2777.toInt()
+        else -> 0xFF64748B.toInt()
+    }
+
+    /** Group label ordering: known providers first, then alphabetical extras. */
+    fun sortedProviders(present: Collection<String>): List<String> {
+        val known = order.filter { present.contains(it) }
+        val rest = present.filterNot { order.contains(it) }.sorted()
+        return known + rest
+    }
+}

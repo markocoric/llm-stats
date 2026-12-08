@@ -630,6 +630,8 @@ foreground-service justification at all.
 
 ## 15. Sources (checked 2026-12-08)
 
+The constraints in §2 were verified against these, and §16 records what the first build contradicted.
+
 - Android 15 behaviour changes (foreground services, `dataSync` timeout,
   `BOOT_COMPLETED` restriction): <https://developer.android.com/about/versions/15/behavior-changes-15>
 - Foreground service timeouts (6 h / 24 h, `onTimeout`):
@@ -646,3 +648,82 @@ foreground-service justification at all.
   <https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running>
 - Data transfer option matrix (WorkManager vs FGS vs user-initiated job):
   <https://developer.android.com/develop/background-work/background-tasks/data-transfer-options>
+
+---
+
+## 16. Corrections from the first build (2026-12-09)
+
+The plan above was written before any code compiled. These findings came from the
+build itself and override the sections they touch.
+
+**Android cannot show text in the status bar** (§1) — confirmed, and v0.1 ships
+notification + widget + tile as decided.
+
+**WorkManager smuggles a foreground service into the manifest.** The plan said
+"v0.1 declares no foreground-service permission". As built, that was false:
+`androidx.work` merges `SystemForegroundService` and its own
+`<uses-permission android:name="FOREGROUND_SERVICE">`. Removing the `<service>`
+node was not enough, because the merger unions permission lists independently of
+components. Both `tools:node="remove"` directives are now in the manifest and the
+shipped APK was checked with `aapt2 dump xmltree` — `FOREGROUND_SERVICE` is absent.
+
+**API 37 removed the Tile API this app needs.** `Tile` became final and lost
+`setContentText`, `STATE_ALERTABLE` and `update()`; the surviving fields are
+`label`, `subtitle` and `stateDescription`. `TileService.requestListeningBroker`
+does not exist either — the real name is `requestListeningState`. Verified with
+`javap` against both `android-36` and `android-37.0` stubs. This is the concrete
+reason for staying on compileSdk 36 rather than adopting the newest BOM.
+
+**`minSdk 26` needs guards inside the tile.** `setSubtitle` is API 29 and
+`setStateDescription` is API 30; Lint flagged both as `NewApi`. They are now behind
+version checks, which means the tile shows only its label on Android 8–10. That is
+a real (acceptable) functional difference that the plan did not anticipate.
+
+**The currency badge was locale-dependent — a live bug in the macOS app.** Writing
+the shared vectors exposed that `Format.menuBarCurrency` used `.currency(code:)`,
+which on this machine (`en_RS`) renders `7,56 US$` and `49,59 US$`. The existing
+Swift tests never caught it because they compared `Format.value(...)` against
+`Format.value(...)` — self-referential, so any locale passes. Replaced with an
+explicit `Format.compactCurrency` on both platforms. **This changes the installed
+menu bar's appearance** for currency badges (`$49.59` → `49.6 USD`); the app has not
+been rebuilt/reinstalled yet.
+
+**`setOngoing` dismissal (Android 14+) needs no code beyond the delete intent**, but
+the plan's "re-post through a worker when pinned" was simplified: the receiver
+re-renders from the cached state directly, and records the dismissal timestamp in
+settings so the behaviour survives a reboot.
+
+**Two vector expectations I wrote by hand were wrong, and the test was right.**
+`1234.4999` renders `1234 USD` (not `1235`), and `warningSubject` returns `"Below
+the warning threshold"` with a capital B, matching the macOS string. Both were
+corrected in favour of the implementation.
+
+**Lint `MissingPermission` does not follow data across functions.** A
+`Channels.canPost()` guard was not credited; the `checkSelfPermission` call has to sit
+in the same method as `notify()`. Kept as written (it also closes a genuine revoke-
+between-check-and-post race, wrapped in `runCatching`).
+
+**One lint suggestion broke the build.** `ObsoleteSdkInt` said to merge
+`mipmap-anydpi-v26` into `mipmap-anydpi`; AAPT then could not find
+`@mipmap/ic_launcher`. The folder was restored.
+
+**Gradle/Kotlin facts worth keeping:**
+- the version catalog is *not* in scope inside `settings.gradle.kts`' `plugins {}`;
+  declare plugin aliases in the root `build.gradle.kts`;
+- `PeriodicWorkRequestBuilder` flex interval is a constructor argument
+  `(interval, unit, flexInterval, flexUnit)`, not a setter;
+- OkHttp 5's `mockwebserver3` lives in package `mockwebserver3` and uses
+  `MockResponse.Builder()`; there is no `setResponseCode`/`shutdown()`;
+- `Glance`'s `ColorProvider` wraps a Compose `Color` or a resource id, not a
+  `ColorStateList`;
+- `TileService` has `onClick()` with no parameters;
+- the vectors path from the Gradle module is
+  `rootProject.projectDir.parentFile` (module lives in `<repo>/android`).
+
+**Toolchain as shipped:** AGP 8.13.2, Gradle 8.14.8 (wrapper pinned by SHA-256),
+Kotlin 2.5.0, Compose BOM 2026.06.00, compileSdk 36, targetSdk 36, minSdk 26,
+JDK 17. Result: `assembleDebug`, `lintDebug` and 28 unit tests all green; the badge
+vectors pass identically in Swift (14 tests) and Kotlin.
+
+**Still unverified:** nothing has run on a device or against an HTTPS deployment,
+and the account-detail history chart is not implemented.

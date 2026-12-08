@@ -1,0 +1,157 @@
+package com.llmstats.android.data
+
+import com.llmstats.android.domain.Summary
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+/**
+ * Single source of truth for what every surface renders.
+ *
+ * The notification, the widget and the tile all read [state], so they cannot
+ * disagree. The repository is the only writer, and only the sync worker calls
+ * [sync] — the UI reads and triggers, never mutates.
+ *
+ * Cache policy: the last successful summary is kept on disk and is *never*
+ * discarded by a failure. A quota number that is 40 minutes old is useful; a
+ * blank badge is not, and silently blanking it is how users end up assuming the
+ * plan is empty.
+ */
+class SummaryRepository(
+    private val cacheFile: File,
+    val settings: SettingsStore,
+    private val tokens: TokenProvider,
+    private val clientFactory: (url: String, token: String) -> ApiClient = ::ApiClient,
+    private val json: Json = Json { ignoreUnknownKeys = true; prettyPrint = false },
+) {
+
+    private val mutable = MutableStateFlow<RenderState>(bootState())
+    val state: StateFlow<RenderState> = mutable.asStateFlow()
+
+    val current: RenderState get() = mutable.value
+
+    private fun bootState(): RenderState {
+        val cached = readCache()
+        return when {
+            cached != null -> RenderState.Stale(cached, "cold start")
+            settings.current.serverUrl.isEmpty() -> RenderState.NotConfigured
+            else -> RenderState.Empty
+        }
+    }
+
+    /** Performs one network cycle and publishes the result. */
+    suspend fun sync(reason: String): RenderState = withContext(Dispatchers.IO) {
+        val url = settings.current.serverUrl
+        val token = tokens.load().orEmpty()
+
+        if (url.isBlank() || token.isBlank()) {
+            val next = RenderState.NotConfigured
+            publish(next)
+            return@withContext next
+        }
+
+        val outcome = clientFactory(url, token).summary()
+        val next = when (outcome) {
+            is ApiClient.Outcome.Success -> {
+                writeCache(outcome.summary)
+                RenderState.Fresh(outcome.summary)
+            }
+
+            ApiClient.Outcome.Unauthorized ->
+                // Keep the last numbers visible, but say plainly that they are
+                // no longer being updated.
+                RenderState.Reauth(cachedOrLastKnown())
+
+            ApiClient.Outcome.Throttled ->
+                RenderState.Stale(cachedOrLastKnown(), "refresh throttled")
+
+            is ApiClient.Outcome.Unreachable ->
+                RenderState.Unreachable(cachedOrLastKnown(), outcome.reason)
+
+            is ApiClient.Outcome.Invalid ->
+                RenderState.Invalid(cachedOrLastKnown(), outcome.detail)
+        }
+
+        publish(next)
+        return@withContext next
+    }
+
+    private fun publish(next: RenderState) {
+        mutable.value = next
+    }
+
+    /** Pushes a state into the flow without a network call (settings changes). */
+    fun republish() {
+        mutable.value = when (val existing = mutable.value) {
+            is RenderState.Fresh -> existing
+            is RenderState.Stale -> existing
+            else -> bootState()
+        }
+    }
+
+    private fun cachedOrLastKnown(): Summary? = when (val existing = mutable.value) {
+        is RenderState.Fresh -> existing.summary
+        is RenderState.Stale -> existing.summary
+        is RenderState.Reauth -> existing.summary
+        is RenderState.Unreachable -> existing.summary
+        is RenderState.Invalid -> existing.summary
+        else -> readCache()
+    }
+
+    private fun readCache(): Summary? = runCatching {
+        if (cacheFile.isFile) {
+            json.decodeFromString(Summary.serializer(), cacheFile.readText())
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    private fun writeCache(summary: Summary) {
+        runCatching {
+            cacheFile.parentFile?.mkdirs()
+            cacheFile.writeText(json.encodeToString(Summary.serializer(), summary))
+        }
+    }
+
+    /** Clears stored numbers and credentials, used by the settings action. */
+    fun signOut() {
+        (tokens as? TokenStore)?.clear()
+        runCatching { cacheFile.delete() }
+        publish(RenderState.NotConfigured)
+    }
+}
+
+/**
+ * What a surface should show.
+ *
+ * Every failure state carries the last known [Summary] so the badge keeps a
+ * number instead of going blank; `null` means there has never been a successful
+ * sync on this device.
+ */
+sealed interface RenderState {
+    data class Fresh(val summary: Summary) : RenderState
+    data class Stale(val summary: Summary?, val detail: String) : RenderState
+    data class Unreachable(val summary: Summary?, val reason: String) : RenderState
+    data class Reauth(val summary: Summary?) : RenderState
+    data class Invalid(val summary: Summary?, val detail: String) : RenderState
+    data object Empty : RenderState
+    data object NotConfigured : RenderState
+}
+
+/** The summary to render, if any. */
+val RenderState.summaryOrNull: Summary?
+    get() = when (this) {
+        is RenderState.Fresh -> summary
+        is RenderState.Stale -> summary
+        is RenderState.Unreachable -> summary
+        is RenderState.Reauth -> summary
+        is RenderState.Invalid -> summary
+        else -> null
+    }
+
+/** True when the numbers came from this sync rather than from a cache. */
+val RenderState.isFresh: Boolean get() = this is RenderState.Fresh

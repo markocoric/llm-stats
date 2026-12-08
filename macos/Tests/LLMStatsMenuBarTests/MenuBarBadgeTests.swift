@@ -92,7 +92,7 @@ final class MenuBarBadgeTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(badge(.account, summary: summary), "O " + Format.value(88.0, unit: "PERCENT"))
+        XCTAssertEqual(badge(.account, summary: summary), "O 88%")
     }
 
     func testAccountBadgeIgnoresWindowsWithOtherUnits() {
@@ -112,7 +112,7 @@ final class MenuBarBadgeTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(badge(.account, summary: summary), "O " + Format.value(88.0, unit: "PERCENT"))
+        XCTAssertEqual(badge(.account, summary: summary), "O 88%")
     }
 
     func testAccountBadgeKeepsCurrencyValue() {
@@ -143,7 +143,7 @@ final class MenuBarBadgeTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(badge(.account, summary: summary), "DS " + Format.value(7.56, unit: "USD"))
+        XCTAssertEqual(badge(.account, summary: summary), "DS 7.56 USD")
     }
 
     func testAccountBadgeUsesKimiCodeAndCurrency() {
@@ -174,10 +174,15 @@ final class MenuBarBadgeTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(badge(.account, summary: summary), "K " + Format.value(49.58894, unit: "USD"))
+        XCTAssertEqual(badge(.account, summary: summary), "K 49.6 USD")
+        // The badge is locale-independent; the expanded list stays localized.
         XCTAssertEqual(
-            Format.secondary(46.58893, label: "voucher_balance", unit: "USD"),
-            Format.value(46.58893, unit: "USD") + " vouchers"
+            Format.compactCurrency(49.58894, code: "USD"),
+            "49.6 USD"
+        )
+        XCTAssertTrue(
+            Format.secondary(46.58893, label: "voucher_balance", unit: "USD")
+                .hasSuffix(" vouchers")
         )
         XCTAssertEqual(ProviderCatalog.title(for: "kimi"), "Kimi")
     }
@@ -210,10 +215,9 @@ final class MenuBarBadgeTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(badge(.account, summary: summary), "M " + Format.value(15.0, unit: "CNY"))
-        XCTAssertEqual(
-            Format.secondary(2.5, label: "gift_balance", unit: "CNY"),
-            Format.value(2.5, unit: "CNY") + " gift"
+        XCTAssertEqual(badge(.account, summary: summary), "M 15.0 CNY")
+        XCTAssertTrue(
+            Format.secondary(2.5, label: "gift_balance", unit: "CNY").hasSuffix(" gift")
         )
         XCTAssertEqual(ProviderCatalog.title(for: "mimo"), "Xiaomi MiMo")
     }
@@ -271,7 +275,7 @@ final class MenuBarBadgeTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(badge(.preferredProvider, summary: summary), "O " + Format.value(40.0, unit: "PERCENT"))
+        XCTAssertEqual(badge(.preferredProvider, summary: summary), "O 40%")
     }
 
     // MARK: - Lowest percent mode
