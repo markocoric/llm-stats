@@ -527,6 +527,63 @@ HOME=/var/lib/llm-stats         # Qwen `bl` OAuth sessions live below this
 
 ### TLS without Docker
 
+Certificates are obtained by Caddy itself: a bare hostname as the site address
+turns on Automatic HTTPS, Caddy solves ACME challenges against Let's Encrypt
+(falling back to ZeroSSL) and renews at two thirds of the certificate lifetime.
+Nothing cron-like is involved, and the private key never leaves the host.
+
+The Ubuntu archive ships **Caddy 2.6.2** on both 24.04 and 26.04 (verified), which
+is a 2023 build for a public TLS terminator. `install-bare.sh` therefore prefers
+the official repository (2.11.x, `any-version`, distribution-independent) and only
+falls back to the distro package. To do it by hand:
+
+```bash
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https
+curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+  | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+  | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
+              /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update && sudo apt install -y caddy
+```
+
+Issued material lives under Caddy's data directory — for the packaged service that
+is `/var/lib/caddy/.local/share/caddy` (the `caddy` system user's home), with ACME
+certificates below `certificates/acme-v02.api.letsencrypt.org-directory/<domain>/`.
+
+To see what is happening or what went wrong, watch the service rather than the
+files:
+
+```bash
+journalctl -u caddy -f          # issuance attempts, challenge errors, renewals
+sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
+```
+
+Two operational constraints worth knowing before you rely on this:
+
+- **Only HTTP-01 and TLS-ALPN-01 are available** with the official packages, so
+  ports 80 and 443 must be reachable from the public internet. **DNS-01 (and
+  therefore wildcard certificates) needs a DNS provider plugin**, which means
+  building with `xcaddy`; neither the distro nor the official package includes one.
+- **Let's Encrypt rate limits apply.** A validation failure is free to retry, but
+  duplicate-issuance and registration limits can block a host for up to a week.
+  While testing, point Caddy at the staging CA instead of requesting real certs
+  repeatedly:
+
+  ```caddyfile
+  {
+      email you@example.com          # expiry notices (global block, top of file)
+      cert_issuer acme {
+          ca https://acme-staging-v02.api.letsencrypt.org/directory
+      }
+  }
+  ```
+
+  `install-bare.sh` adds the `email` line for you when `ACME_EMAIL` is set, and
+  only when the file has no global options block yet (a second one is a parse
+  error).
+
 The repository `Caddyfile` reads its upstream from `{$LLM_STATS_UPSTREAM:127.0.0.1:8080}`:
 Docker Compose sets `LLM_STATS_UPSTREAM=llm-stats:8080` (service name), while a
 bare-metal install gets the `127.0.0.1:8080` default. Both forms were validated

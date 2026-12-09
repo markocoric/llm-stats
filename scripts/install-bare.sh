@@ -315,20 +315,80 @@ firewall() {
     do_root ufw allow 443/udp >/dev/null || true
 }
 
+# Caddy from its official Cloudsmith repository (`any-version`, so it is
+# distribution-independent). Falls back to the distro package, which on Ubuntu
+# 24.04/26.04 is the 2023-era 2.6.2.
+install_caddy() {
+    log "installing Caddy from the official repository"
+    if [ -z "$SUDO" ]; then
+        printf '    [dry-run] add caddy-stable apt repo, then: apt-get install -y caddy\n'
+        return 0
+    fi
+    do_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        debian-keyring debian-archive-keyring apt-transport-https gnupg
+    if do_root sh -c '
+        set -e
+        curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+            | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+        curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+            > /etc/apt/sources.list.d/caddy-stable.list
+        chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+        chmod o+r /etc/apt/sources.list.d/caddy-stable.list
+        apt-get update -qq
+        apt-get install -y --no-install-recommends caddy
+    '; then
+        return 0
+    fi
+    log "official repository unavailable; falling back to the distro package"
+    do_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends caddy \
+        || fail "could not install Caddy; use --no-caddy and terminate TLS another way"
+}
+
+# ACME expiry notices need `email` in the GLOBAL options block, which must be the
+# first thing in the Caddyfile; it cannot be added inside an appended site block.
+ensure_global_email() {
+    [ -n "${ACME_EMAIL:-}" ] || return 0
+    if grep -qE '^[[:space:]]*email[[:space:]]+' "$CADDYFILE"; then
+        log "an ACME email is already configured"
+        return 0
+    fi
+    if [ -z "$SUDO" ]; then
+        printf '    [dry-run] prepend a global block with email %s\n' "$ACME_EMAIL"
+        return 0
+    fi
+    log "adding ACME contact email"
+    # Only prepend when the file has no global block yet; a second one is a parse
+    # error, so an existing one is left for the operator to edit.
+    if head -n 40 "$CADDYFILE" | grep -vE '^[[:space:]]*#|^[[:space:]]*$' | head -n1 | grep -qE '^\{'; then
+        log "a global block exists; add the email line to it manually"
+        return 0
+    fi
+    do_root sh -c "printf '{\n\temail ${ACME_EMAIL}\n}\n\n' | cat - '$CADDYFILE' > /tmp/caddyfile.new && mv /tmp/caddyfile.new '$CADDYFILE'"
+}
+
 caddy_site() {
     [ "$WITH_CADDY" = "1" ] || { log "skipping Caddy (--no-caddy)"; return; }
     [ -n "$DOMAIN" ] || fail "--domain is required unless --no-caddy is given"
 
     if ! command -v caddy >/dev/null 2>&1; then
-        log "installing Caddy from the distribution"
-        do_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends caddy
+        install_caddy
     fi
+    # Ubuntu's archive still ships Caddy 2.6.2 (verified on 24.04 and 26.04); the
+    # official repository carries 2.11.x. This is the TLS terminator for a public
+    # host, so the archive build is only a fallback, never the first choice.
+    local version
+    version=$(caddy version 2>/dev/null | tr -d '[:space:]')
+    case "$version" in
+        v2.6.*|2.6.*)
+            log "WARNING: Caddy $version is from 2023; consider the official repo (see README)" ;;
+    esac
 
     if [ -f "$CADDYFILE" ] && grep -qF "$DOMAIN" "$CADDYFILE"; then
         log "Caddy already serves $DOMAIN; leaving the file untouched"
         return
     fi
 
+    ensure_global_email
     log "appending a site block for $DOMAIN"
     if [ -z "$SUDO" ]; then
         printf '    [dry-run] append %s to %s\n' "$DOMAIN" "$CADDYFILE"
