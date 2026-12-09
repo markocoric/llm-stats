@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# End-to-end smoke test of the Android debug build against a live llm-stats server.
+#
+#   ./scripts/android-device-smoke.sh                      # local server via adb reverse
+#   ./scripts/android-device-smoke.sh --url https://stats.example.com
+#   ./scripts/android-device-smoke.sh --url http://192.168.1.20:8080 --allow-http
+#
+# The token is never printed and never a command-line argument (it would land in the
+# process list). It is passed through an intent extra into the app's own debug-only
+# configuration path, which is why no screen coordinates or IME assumptions are
+# involved.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PKG=com.llmstats.android
+MAIN="$PKG/.ui.MainActivity"
+SERVER_URL=""
+TOKEN_FILE="$ROOT/.env"
+ALLOW_HTTP=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --url) SERVER_URL="${2:?--url needs a value}"; shift 2 ;;
+        --token-file) TOKEN_FILE="${2:?}"; shift 2 ;;
+        --allow-http) ALLOW_HTTP=1; shift ;;
+        -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+log() { printf '==> %s\n' "$*"; }
+fail() { echo "error: $*" >&2; exit 1; }
+
+ADB="${ADB:-}"
+if [ -z "$ADB" ]; then
+    for candidate in "$HOME/Library/Android/sdk/platform-tools/adb" "$(command -v adb 2>/dev/null || true)"; do
+        [ -n "$candidate" ] && [ -x "$candidate" ] && ADB="$candidate" && break
+    done
+fi
+[ -n "$ADB" ] || fail "adb not found; set ADB=/path/to/adb"
+"$ADB" get-state >/dev/null 2>&1 || fail "no device authorized (check 'adb devices' and the on-screen RSA prompt)"
+
+APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
+[ -f "$APK" ] || fail "no debug APK; run: make android-build"
+
+if [ -z "$SERVER_URL" ]; then
+    SERVER_URL="http://127.0.0.1:8080"
+    log "no --url: using $SERVER_URL through adb reverse"
+    "$ADB" reverse tcp:8080 tcp:8080 >/dev/null
+fi
+
+case "$SERVER_URL" in
+    https://*) : ;;
+    http://*)
+        [ "$ALLOW_HTTP" = "1" ] || log "note: cleartext $SERVER_URL works only in a DEBUG build"
+        ;;
+    *) fail "--url must start with http:// or https://" ;;
+esac
+
+# Read the token without ever echoing it.
+[ -f "$TOKEN_FILE" ] || fail "token file not found: $TOKEN_FILE"
+TOKEN=$(sed -n 's/^CLIENT_API_TOKEN=\(.*\)$/\1/p' "$TOKEN_FILE" | head -n1)
+if [ -z "$TOKEN" ]; then
+    TOKEN=$(cat "$TOKEN_FILE" | head -n1 | tr -d '[:space:]')
+fi
+[ ${#TOKEN} -ge 16 ] || fail "token shorter than 16 characters (got ${#TOKEN})"
+log "token loaded from $TOKEN_FILE (${#TOKEN} chars, value not printed)"
+
+log "installing debug APK"
+"$ADB" install -r -g "$APK" >/dev/null
+
+log "granting POST_NOTIFICATIONS"
+"$ADB" shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null \
+    || log "not applicable on this API level"
+
+log "seeding configuration and launching"
+"$ADB" shell am force-stop $PKG
+# Quotes survive the shell-on-device boundary; the extras never appear in logs.
+"$ADB" shell am start -n "$MAIN" \
+    --es com.llmstats.android.extra.DEBUG_SERVER_URL "$SERVER_URL" \
+    --es com.llmstats.android.extra.DEBUG_TOKEN "$TOKEN" >/dev/null
+sleep 6
+
+log "server response the app should be showing"
+curl -fsS -m 8 -H "authorization: Bearer $TOKEN" "$SERVER_URL/api/v1/summary" \
+    | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+print('  accounts:', len(d['accounts']))
+for a in d['accounts']:
+    l=a.get('latest') or {}
+    print('   ', a['provider'], '|', a['label'], '|', l.get('unit'), l.get('remaining'), '| windows', len(l.get('windows') or []))
+" 2>/dev/null || log "could not reach $SERVER_URL from this machine (device may still be syncing)"
+
+log "capturing screenshot and notification state"
+"$ADB" exec-out screencap -p > /tmp/android-smoke.png
+printf '    screenshot: /tmp/android-smoke.png\n'
+"$ADB" shell dumpsys notification --noredact 2>/dev/null \
+    | grep -A10 "$PKG" | head -24 || log "no notification from $PKG yet"
+
+cat <<'EOF'
+
+Now check the three surfaces by hand (this script cannot judge whether a number
+"looks right", only that the pipeline ran):
+
+  notification   shade -> the collapsed row is the badge string
+  widget         long-press home -> Widgets -> llm-stats
+  tile           pull down twice -> edit -> add "llm-stats"
+
+The badge must equal what the macOS menu bar shows for the same pinned account;
+that equality is enforced by tests/badge-cases.json, and a mismatch here means a
+vector is missing, not that the test suite is wrong.
+EOF

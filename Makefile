@@ -116,6 +116,7 @@ help:
 		"  android-test     JVM unit tests incl. shared badge vectors" \
 		"  android-lint     Android Lint (errors fail the build)" \
 		"  android-check    lint + Kotlin tests + Swift tests (parity gate)" \
+		"  android-smoke    debug APK -> device, seed config, capture state" \
 		"  android-install  adb install -r the debug APK" \
 		"  android-clean    stop Gradle and delete build outputs" \
 		"" \
@@ -402,6 +403,9 @@ android-lint:
 # running only one of them proves nothing about parity.
 android-check: android-lint android-test
 	cd macos && swift test
+
+android-smoke: android-build
+	./scripts/android-device-smoke.sh
 
 android-install: android-build
 	$(ANDROID_SDK_ROOT)/platform-tools/adb install -r \

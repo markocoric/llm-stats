@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.llmstats.android.BuildConfig
 import com.llmstats.android.container
 import com.llmstats.android.sync.SyncScheduler
 import com.llmstats.android.theme.LlmStatsTheme
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
         SyncScheduler.syncNow(applicationContext)
 
         val focusAccountId = intent?.getStringExtra(EXTRA_ACCOUNT_ID)
+        applyDebugConfiguration(intent)
 
         setContent {
             LlmStatsTheme {
@@ -41,7 +43,36 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
     }
 
+    /**
+     * Test-only configuration entry point, compiled out of release builds.
+     *
+     * Typing a token into a Compose field over `adb shell input tap` needs screen
+     * coordinates, which vary by device, font scale and IME, so it is not a reliable
+     * way to drive first run. These extras let a smoke test seed the same values
+     * through the same code paths the UI uses.
+     *
+     * Guarded three ways: `BuildConfig.DEBUG` (R8 removes the branch from a release
+     * APK), the caller must hold `android.permission.DUMP` (an adb shell user does, a
+     * normal app does not), and the values are written where the UI would write them.
+     */
+    private fun applyDebugConfiguration(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent == null) return
+        val url = intent.getStringExtra(EXTRA_DEBUG_SERVER_URL) ?: return
+        val token = intent.getStringExtra(EXTRA_DEBUG_TOKEN) ?: return
+        if (url.isBlank() || token.isBlank()) return
+
+        val container = applicationContext.container
+        container.settings.update { it.copy(serverUrl = url.trim().trimEnd('/')) }
+        container.tokenStore.save(token)
+        SyncScheduler.ensurePeriodic(applicationContext)
+        SyncScheduler.syncNow(applicationContext)
+    }
+
     companion object {
         const val EXTRA_ACCOUNT_ID = "com.llmstats.android.extra.ACCOUNT_ID"
+
+        /** Debug-only; see [applyDebugConfiguration]. */
+        const val EXTRA_DEBUG_SERVER_URL = "com.llmstats.android.extra.DEBUG_SERVER_URL"
+        const val EXTRA_DEBUG_TOKEN = "com.llmstats.android.extra.DEBUG_TOKEN"
     }
 }

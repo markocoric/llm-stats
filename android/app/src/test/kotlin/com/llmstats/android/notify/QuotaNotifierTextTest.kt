@@ -181,13 +181,15 @@ class QuotaNotifierTextTest {
             accounts = listOf(
                 account(
                     "o", "Ollama Personal", remaining = 81.0,
-                    resetAt = "2026-12-09T15:00:00Z",
+                    // Far future so the countdown text is deterministic; a near
+                    // timestamp makes this test fail once the clock passes it.
+                    resetAt = "2030-01-01T00:00:00Z",
                     windows = listOf(
                         com.llmstats.android.domain.QuotaWindow(
                             label = "Weekly",
                             unit = "PERCENT",
                             remaining = 74.89,
-                            resetAt = "2026-12-14T00:00:00Z",
+                            resetAt = "2030-01-08T00:00:00Z",
                         ),
                     ),
                 ),
@@ -201,6 +203,13 @@ class QuotaNotifierTextTest {
         )
         // The soonest reset wins the row note: here the session window.
         assertTrue("expected a reset countdown: $text", text.contains("resets in"))
+        // A past reset must say so rather than showing a negative countdown.
+        val past = Summary(
+            generatedAt = "2026-12-09T09:00:00Z",
+            accounts = listOf(account("p", "Past", remaining = 50.0, resetAt = "2020-01-01T00:00:00Z")),
+        )
+        val pastText = QuotaNotifier.expandedSummary(settings(tempDir()), RenderState.Fresh(past), past)
+        assertTrue("expected 'reset due': $pastText", pastText.contains("reset due"))
     }
 
     @Test
