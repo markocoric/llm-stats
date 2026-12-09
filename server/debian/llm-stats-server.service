@@ -24,7 +24,15 @@ ProtectHome=true
 ReadWritePaths=/var/lib/llm-stats
 CapabilityBoundingSet=
 AmbientCapabilities=
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_NETLINK is required, not optional: glibc's getifaddrs() (and therefore
+# Node's os.networkInterfaces(), which bailian-cli calls at startup) enumerates
+# interfaces over a netlink socket. Without it that call fails with EAFNOSUPPORT,
+# errno 97, and the Qwen adapter dies before it can do anything.
+#
+# The risk of allowing it here is narrow: the netlink routes/interfaces families
+# are read-mostly, and the write paths (link/route/address changes) need
+# CAP_NET_ADMIN, which the empty CapabilityBoundingSet above already removes.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 LockPersonality=true
 
 [Install]
