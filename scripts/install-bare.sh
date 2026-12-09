@@ -65,7 +65,10 @@ preflight() {
         [ -d /run/systemd/system ] || fail "no systemd on this host"
     fi
     [ -f "$ROOT/server/Cargo.toml" ] || fail "run from the llm-stats repository (missing $ROOT/server/Cargo.toml)"
-    command -v curl >/dev/null 2>&1 || fail "curl is required"
+    # `curl` and `git` are installed by apt_deps below, so they are deliberately
+    # not required here: on a minimal image preflight would fail before it had a
+    # chance to fix the very thing it complained about.
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required; run: apt-get install -y sudo"
 }
 
 apt_deps() {
@@ -82,6 +85,8 @@ apt_deps() {
 }
 
 rust_deps() {
+    command -v curl >/dev/null 2>&1 \
+        || fail "curl is missing; apt_deps should have installed it (run: sudo apt-get install -y curl)"
     if ! command -v cargo >/dev/null 2>&1; then
         if [ -f "$HOME/.cargo/env" ]; then
             # shellcheck disable=SC1091
