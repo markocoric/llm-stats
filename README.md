@@ -673,6 +673,7 @@ TARGET_PLATFORM=... Compose server platform
 | Qwen `re-auth required` | Session expired; rerun `bl auth login` with the account's `home` |
 | Qwen `bl` cannot write its session | Named volume should be UID/GID 10001; for bind mounts `chown -R 10001:10001` |
 | Qwen `bl` not found in `.deb` | Install Node.js + `bailian-cli` on the host, or use Docker Compose |
+| Qwen `uv_interface_addresses returned Unknown system error 97` | `EAFNOSUPPORT`: the unit denied `AF_NETLINK`, which `getifaddrs()` needs. Fixed in the packaged unit; on an older install add `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK` via `systemctl edit llm-stats-server`, then `daemon-reload` and restart |
 | `.deb` requires newer glibc | Build with `DOCKER=1 make deb` (Ubuntu 22.04), not on 24.04/macOS directly |
 | Compose pulls arm64 on amd64 | Set `TARGET_PLATFORM=linux/amd64` |
 | macOS app cannot connect over HTTP | Use HTTPS in production; only `localhost` HTTP is exempt in the app |
