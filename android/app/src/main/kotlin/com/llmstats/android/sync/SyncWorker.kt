@@ -33,6 +33,15 @@ class SyncWorker(
             RenderState.NotConfigured
         }
 
+        // A fresh reading means the badge has a right to be seen again, so clear the
+        // dismissal burst that suppressed it. Without this, one annoyed swipe in the
+        // morning would keep the badge pinned-off for the rest of the day.
+        if (state is RenderState.Fresh) {
+            container.settings.update {
+                if (it.dismissalCount == 0) it else it.copy(dismissalCount = 0)
+            }
+        }
+
         publish(state)
 
         return if (state is RenderState.Unreachable) Result.retry() else Result.success()

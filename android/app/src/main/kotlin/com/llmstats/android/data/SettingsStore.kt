@@ -30,7 +30,20 @@ class SettingsStore(
         val preferredAccountId: String = "",
         val intervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
         val alertsEnabled: Boolean = true,
-        val repinAfterDismissal: Boolean = false,
+        /**
+         * Re-post the badge when the user swipes it away.
+         *
+         * On by default: since Android 14 an ongoing notification is swipeable on an
+         * unlocked device and the only supported way to keep the number permanently
+         * visible is a delete intent that reposts it. [com.llmstats.android.domain.PinPolicy]
+         * caps how many rapid dismissals are fought before the app gives up until the
+         * next sync, so this cannot become an endless loop.
+         */
+        val repinAfterDismissal: Boolean = true,
+        /** Dismissals counted inside the current burst window. */
+        val dismissalCount: Int = 0,
+        /** Epoch second of the previous dismissal, used to detect a burst. */
+        val lastDismissalAtEpochSecond: Long = 0,
         /**
          * Interval the periodic worker was last scheduled with. Compared against
          * [intervalMinutes] so a schedule is only replaced when it actually
@@ -38,12 +51,6 @@ class SettingsStore(
          * forward on every app launch.
          */
         val appliedIntervalMinutes: Int = 0,
-        /**
-         * When the user last swiped the badge away. Not used to decide whether to
-         * repost (that is [repinAfterDismissal]); it exists so Settings can offer
-         * "show the badge again" and so the timestamp survives a reboot.
-         */
-        val lastDismissedAtEpochSecond: Long = 0,
     )
 
     val mode: BadgeMode get() = BadgeMode.fromStorageKey(current.badgeMode)

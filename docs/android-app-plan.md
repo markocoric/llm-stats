@@ -258,16 +258,31 @@ Rules:
 
 ### 4.4 Persistence policy (handling constraint 1 in §2)
 
-`setDeleteIntent()` fires when the user swipes the badge:
+`setDeleteIntent()` fires when the user swipes the badge. **Decided 2026-12-09: the
+badge is persistent by default**, because "always there" is the product requirement,
+so the delete intent reposts from the cached state immediately.
 
-- Mark `badgeDismissedAt` in `DataStore`.
-- **Do not** re-post immediately — that turns a user gesture into a nag loop and
-  is what Play reviewers and users hate.
-- The badge returns on the next sync (≤ 15 min), on opening the app, or when the
-  user taps the persistent re-enable action in Settings.
-- Settings toggle **`Pin badge (re-post after dismissal)`** for users who want
-  macOS-like permanence; when on, the delete intent re-posts through a
-  one-time expedited worker, and the app explains the battery/annoyance cost.
+That alone would be a nag machine, so `domain/PinPolicy.kt` bounds it:
+
+- the first `GRACE_DISMISSALS` (3) swipes inside a 120 s burst are answered;
+- the fourth rapid swipe is read as a deliberate "leave me alone" and the app stays
+  quiet until the next sync, which clears the counter (`SyncWorker` on
+  `RenderState.Fresh`);
+- the notification's explicit `Hide until next sync` action jumps straight past the
+  grace, and is not fought, because `cancel()` does not fire the delete intent.
+
+Verified against current platform behaviour rather than assumed: there is **no**
+"ongoing notifications auto-dismiss after 24 h" rule (searched, not found) — the real
+constraint is the Android 14 change, and Microsoft's API notes state it precisely:
+*"On Android 14 and later, ongoing notifications cannot be dismissed by the user on
+locked devices, or by notification listeners, and some notifications (call, device
+management, media) cannot be dismissed on unlocked devices."* The exempt categories
+are not available to us honestly — claiming `CallStyle` or media to escape dismissal
+would be abusing a protected category.
+
+Android 15's notification cooldown was considered and does not apply: it demotes the
+*alerting* of repeated notifications, while this badge is silent, `IMPORTANCE_LOW` and
+`setOnlyAlertOnce`, so re-rendering it never raises a heads-up.
 
 ### 4.5 Alerts
 

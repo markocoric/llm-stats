@@ -147,10 +147,10 @@ fun SettingsScreen(
         ) { enabled -> settings.update { it.copy(alertsEnabled = enabled) } }
 
         ToggleRow(
-            title = "Pin badge",
-            subtitle = "Re-post immediately if the notification is swiped away. " +
-                "Android lets users dismiss it either way; off means it returns on " +
-                "the next sync.",
+            title = "Keep the badge (pin)",
+            subtitle = "Android lets you swipe away even a permanent notification, so " +
+                "this puts it straight back. After three quick swipes it stops until " +
+                "the next sync, so insisting still works.",
             checked = current.repinAfterDismissal,
         ) { enabled -> settings.update { it.copy(repinAfterDismissal = enabled) } }
 

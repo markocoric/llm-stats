@@ -93,6 +93,12 @@ WorkManager, no foreground service:
 - `FOREGROUND_SERVICE` is stripped from the merged manifest (`tools:node="remove"`),
   so the Play Console asks for no foreground-service justification.
 
+Persistence: Android 14 lets a user swipe even an `setOngoing(true)` notification on an
+unlocked device, so the badge re-posts itself from the delete intent. `PinPolicy`
+answers the first three swipes in a burst and then stays quiet until the next sync —
+insisting is treated as a real request for silence, and the explicit
+"Hide until next sync" action is honored immediately.
+
 Failures never blank the badge. A 401 switches it to `Token rejected`, a network
 error to `Offline`, and in both cases the last known values stay on screen with a
 `synced … ago` footer.
