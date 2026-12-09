@@ -100,7 +100,10 @@ The macOS app is documented in [`macos/README.md`](macos/README.md).
 
 ### 1. VPS and DNS
 
-- Ubuntu 22.04 or 24.04 LTS, arm64 recommended (also works on amd64).
+- Ubuntu 22.04, 24.04 or 26.04 LTS, arm64 recommended (also works on amd64).
+  On 26.04 prefer the distribution's `docker.io` + `docker-compose-v2` packages,
+  or skip Docker entirely with `./scripts/install-bare.sh` (see
+  "Optional: native `.deb` deployment").
 - 2 GB RAM to run the stack; 4 GB recommended if you build the image on the
   VPS. Building on the Mac and pushing the image is also fine.
 - A DNS `A` record (and `AAAA` if IPv6) for `DOMAIN` pointing at the VPS.
@@ -418,6 +421,33 @@ Details:
 The Docker Compose path above is the recommended runtime. If you prefer a
 systemd service on the host, the same server can be installed from a `.deb`.
 
+### One command, no Docker
+
+On the target host (Ubuntu 22.04 / 24.04 / 26.04 LTS, Debian 12+), as a normal
+user with sudo:
+
+```bash
+git clone <this repo> && cd llm-stats
+./scripts/install-bare.sh --domain stats.example.com
+```
+
+It installs build dependencies, Rust and `cargo-deb`, builds the package on that
+host, `apt install`s it, generates `MASTER_KEY` / `CLIENT_API_TOKEN`, prompts for
+the dashboard password, writes the local-database settings, enables the unit,
+waits for `/api/v1/health`, opens `ufw`, and appends a Caddy site block that
+reverse-proxies `127.0.0.1:8080`. It is idempotent: an existing secret, an
+existing `ADMIN_PASSWORD_HASH`, or a Caddy block already serving your domain are
+left untouched.
+
+```bash
+./scripts/install-bare.sh --dry-run --domain stats.example.com   # show, change nothing
+./scripts/install-bare.sh --skip-build --no-caddy                # reuse an existing .deb
+```
+
+Requirements it does not satisfy for you: a DNS record for `DOMAIN` and open
+80/443 — ACME cannot complete otherwise. If Cloudflare proxying is on, set the
+record to DNS-only until the certificate is issued.
+
 ### Build
 
 On macOS:
@@ -454,7 +484,21 @@ lexicographic.
 make deb-publish DEB_PUBLISH_HOST=user@host DEB_PUBLISH_PATH=/srv/debs
 ```
 
-### Install
+### Native builds on a newer release: use `deb-host`
+
+Plain `make deb` verifies the package against `DEB_GLIBC_MAX=2.35`. That floor is
+the point when the package is *built on jammy and installed elsewhere*; building
+natively on Ubuntu 26.04 legitimately links against a newer glibc, and the check
+then fails even though the package is destined for that very machine. Use:
+
+```bash
+make deb-host      # floor comes from `ldd --version` on this host
+```
+
+If you want a package that still installs on older hosts, build it in the pinned
+builder instead (`DOCKER=1 make deb` or `make deb-amd64`).
+
+### Install (manual)
 
 ```bash
 sudo dpkg -i llm-stats-server_0.1.0-1_arm64.deb
@@ -472,11 +516,42 @@ The package:
 - does **not** start the service automatically, because the env file must be
   configured first.
 
-The `.deb` does not bundle Node.js or `bl`. Install `nodejs` and
-`bailian-cli` on the host if you use QwenCloud accounts. Docker Compose is
-simpler for that reason.
+Set in that file for a bare-metal host:
 
-### Why `DOCKER=1` for `.deb`?
+```bash
+TURSO_DATABASE_URL=file:/var/lib/llm-stats/llm-stats.db
+BIND_ADDR=127.0.0.1:8080        # Caddy terminates TLS on the same host
+COOKIE_SECURE=true
+HOME=/var/lib/llm-stats         # Qwen `bl` OAuth sessions live below this
+```
+
+### TLS without Docker
+
+The repository `Caddyfile` reads its upstream from `{$LLM_STATS_UPSTREAM:127.0.0.1:8080}`:
+Docker Compose sets `LLM_STATS_UPSTREAM=llm-stats:8080` (service name), while a
+bare-metal install gets the `127.0.0.1:8080` default. Both forms were validated
+with `caddy validate`. `install-bare.sh` writes its own site block, so you do not
+have to edit the repository Caddyfile by hand.
+
+### Runtime dependencies on the host
+
+The `.deb` does not bundle Node.js or `bl`, and it needs `ca-certificates`
+(pulled automatically):
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+sudo npm install -g bailian-cli@2.18.2       # same pin as server/Dockerfile
+sudo mkdir -p /var/lib/llm-stats/qwen/account-a
+sudo chown -R llmstats:llmstats /var/lib/llm-stats/qwen
+sudo -u llmstats HOME=/var/lib/llm-stats/qwen/account-a \
+    bl auth login --oauth --console-site international --no-browser
+```
+
+Only QwenCloud accounts need this; Ollama, DeepSeek, Kimi, MiMo and MiniMax are
+plain HTTPS calls from the binary.
+
+### Why `DOCKER=1` for `.deb` on macOS?
 
 Ubuntu 22.04 (`jammy`) guarantees a glibc floor of 2.35, so the package works
 on 22.04 and 24.04 hosts. Building on macOS or on a newer distro can silently

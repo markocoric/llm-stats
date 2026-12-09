@@ -11,7 +11,11 @@
 		max_size 2MB
 	}
 
-	reverse_proxy llm-stats:8080 {
+	# Upstream comes from the environment so one file serves both runtimes:
+	#   Docker Compose sets LLM_STATS_UPSTREAM=llm-stats:8080 (service name).
+	#   A bare-metal install leaves it unset and gets 127.0.0.1:8080, where the
+	#   .deb's systemd unit binds (BIND_ADDR=127.0.0.1:8080).
+	reverse_proxy {$LLM_STATS_UPSTREAM:127.0.0.1:8080} {
 		health_uri /api/v1/health
 		health_interval 30s
 		health_timeout 5s

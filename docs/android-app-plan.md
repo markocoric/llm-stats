@@ -101,6 +101,12 @@ restriction.
 
 ### 2.1 Deployment prerequisite (blocks M0)
 
+**Decided 2026-12-09: bare-metal install, no Docker.** The server runs from the
+`.deb` with systemd on the VPS, TLS is terminated by the distribution's Caddy
+package, and `scripts/install-bare.sh` automates the whole chain (it also installs
+Rust and `cargo-deb`, because building the package without Docker means building it
+on the host).
+
 "Phone talks to the VPS" is a data decision, not only a URL decision:
 
 - Your accounts and snapshots currently live in the **Mac** instance
@@ -727,3 +733,36 @@ vectors pass identically in Swift (14 tests) and Kotlin.
 
 **Still unverified:** nothing has run on a device or against an HTTPS deployment,
 and the account-detail history chart is not implemented.
+
+---
+
+## 17. Bare-metal deployment notes (2026-12-09)
+
+Decided: no Docker. The VPS runs the `.deb` under systemd with the distribution's
+Caddy package, via `scripts/install-bare.sh` (`make bare-install DOMAIN=...`).
+
+Three defects surfaced while building that path, all silent failure modes:
+
+- **The packaged env file pre-fills a bogus value.**
+  `/etc/llm-stats/llm-stats-server.env` ships `TURSO_DATABASE_URL=libsql://CHANGE-ME.turso.io`.
+  A "fill only what is empty" configuration pass therefore leaves it in place and
+  the service dies at startup connecting to a host that does not exist. The
+  installer now treats `CHANGE-ME` as unset and clears `TURSO_AUTH_TOKEN` when it
+  switches to a local file database.
+- **`make deb` rejects a valid same-host build.** It enforces `DEB_GLIBC_MAX=2.35`,
+  which is the guarantee that lets a jammy-built package install on 22.04/24.04.
+  Building natively on Ubuntu 26.04 legitimately links against a newer glibc, so the
+  check fails a package destined for the very machine it was built on. Added
+  `make deb-host`, which takes the floor from `ldd --version`, keeping the check
+  useful (a binary needing more glibc than the host has still fails).
+- **The repository Caddyfile was Docker-only:** `reverse_proxy llm-stats:8080` is a
+  compose service name and does not resolve on a host install. It now reads
+  `{$LLM_STATS_UPSTREAM:127.0.0.1:8080}` with compose setting the variable, and both
+  modes were checked with `caddy validate` / `caddy adapt` — the colon inside the
+  default value parses correctly, which was worth verifying rather than assuming.
+
+Also worth remembering: under `set -euo pipefail`, a statement shaped
+`[ -f x ] && . x` does not abort by itself, but as the **last statement of a
+function** it makes the function return 1 and the script exits without a message.
+Verified in bash, rewritten as explicit `if` blocks, and all 14 installer functions
+were checked for the shape.

@@ -61,7 +61,7 @@ DEB_DEBUG_DIR      := $(SERVER_DIR)/target/$(DEB_ARCH)/debian-debug
 
 .PHONY: help doctor all build release test lint check fmt clean run docs
 .PHONY: check-version $(PACKAGE)
-.PHONY: deb deb-debug deb-native deb-docker deb-image
+.PHONY: deb deb-debug deb-host deb-native deb-docker deb-image bare-install
 .PHONY: deb-amd64 deb-arm64 deb-all-arch deb-publish
 .PHONY: check-env docker-build up down logs ps restart deploy
 .PHONY: macos-build macos-app macos-run
@@ -97,6 +97,8 @@ help:
 		"  deb-amd64        release .deb for amd64 via Docker" \
 		"  deb-arm64        release .deb for arm64 via Docker" \
 		"  deb-all-arch     build both architectures" \
+		"  deb-host         build the .deb on the target host, glibc floor from the host" \
+		"  bare-install     build + install the .deb and a systemd unit, no Docker" \
 		"  deb-publish      upload only the current release .deb (scp)" \
 		"  DBGSYM=1 make deb          separate -dbgsym.ddeb package" \
 		"" \
@@ -221,6 +223,28 @@ else ifneq ($(UNAME_S),Linux)
 else
 	@$(MAKE) deb-native DEB_TARGET=deb-debug
 endif
+
+# Build the .deb on the target host itself (no Docker anywhere).
+#
+# `make deb` on Linux pins the glibc floor at DEB_GLIBC_MAX=2.35, which is the
+# guarantee that makes a jammy-built package install on 22.04+. Building natively
+# on a newer release (e.g. Ubuntu 26.04) legitimately produces a higher floor, and
+# the verification step would then fail the build even though the package is being
+# installed on that very machine. This target derives the floor from the host's own
+# glibc, so the check still catches a real regression (a binary needing MORE than
+# the host provides) without rejecting a valid same-host build.
+# One-command bare-metal install on the target host (no Docker). The script itself
+# holds the logic; this exists so `make help` advertises a real entry point.
+bare-install:
+	@test -n "$(DOMAIN)" || { echo "error: make bare-install DOMAIN=stats.example.com (or pass --no-caddy)" >&2; exit 1; }
+	./scripts/install-bare.sh --domain "$(DOMAIN)"
+
+deb-host: check-version
+	@set -e; \
+		floor=$$(ldd --version 2>/dev/null | head -n1 | grep -oE '[0-9]+\.[0-9]+$$' || echo ""); \
+		test -n "$$floor" || { echo "error: could not read host glibc version" >&2; exit 1; }; \
+		echo "building .deb natively (host glibc $$floor)"; \
+		$(MAKE) deb DEB_GLIBC_MAX="$$floor"
 
 deb-native: check-version
 ifeq ($(DEB_TARGET),deb)

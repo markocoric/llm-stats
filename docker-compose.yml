@@ -53,6 +53,9 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
       ACME_EMAIL: ${ACME_EMAIL:-}
+      # Inside the compose network the server is reachable by service name; the
+      # Caddyfile defaults to 127.0.0.1:8080 for bare-metal installs.
+      LLM_STATS_UPSTREAM: llm-stats:8080
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
