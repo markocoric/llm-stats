@@ -608,6 +608,24 @@ sudo -u llmstats HOME=/var/lib/llm-stats/qwen/account-a \
 Only QwenCloud accounts need this; Ollama, DeepSeek, Kimi, MiMo and MiniMax are
 plain HTTPS calls from the binary.
 
+`bailian-cli` is pinned to **2.18.2** (the same pin as `server/Dockerfile`) because
+the adapter parses its stdout. `bl update` moves you to whatever is current —
+2.21.0 at the time of writing — and a changed payload shape surfaces as a broken
+account, not a warning. To evaluate a newer release safely, run exactly what the
+server runs and compare the keys:
+
+```bash
+sudo -u llmstats HOME=/var/lib/llm-stats/qwen/account-a \
+  bl usage token-plan --output json
+```
+
+The adapter needs at least one of `per1MonthPercentage` / `per1WeekPercentage` /
+`per5HourPercentage` — a **used** ratio, so `0.48` means 48% consumed and the card
+shows 52% remaining — plus `hasQuotaData: true`, and it reads
+`per1MonthResetTime` as epoch **milliseconds**. Non-JSON noise around the payload
+(an `UPDATE_AVAILABLE` banner, which 2.18.2 prints on every run) is tolerated; a
+renamed field is not.
+
 ### Why `DOCKER=1` for `.deb` on macOS?
 
 Ubuntu 22.04 (`jammy`) guarantees a glibc floor of 2.35, so the package works

@@ -278,12 +278,48 @@ async fn run_json(
         ));
     }
 
-    serde_json::from_str(trimmed).map_err(|error| {
+    parse_cli_stdout(trimmed)
+}
+
+/// Reads the payload from whatever the CLI printed.
+///
+/// A strict `from_str` on the whole stream is the fast path, but the CLI can put
+/// noise on the same descriptor: `bl` 2.18.2 emits an `UPDATE_AVAILABLE` notice next
+/// to the payload, and a leading progress line is just as plausible. Without this,
+/// a cosmetic banner would surface as a broken account.
+///
+/// Deliberately permissive about *framing*, never about content: the first JSON
+/// object found is handed to `normalize`, which still rejects a payload that has no
+/// quota fields, so a banner alone cannot produce a bogus reading.
+fn parse_cli_stdout(trimmed: &str) -> Result<Value, ProviderError> {
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        return Ok(value);
+    }
+
+    let invalid = |error: serde_json::Error| {
         ProviderError::InvalidResponse(format!(
             "{error} while parsing {}",
             super::sanitize_error_text(trimmed, 200)
         ))
-    })
+    };
+
+    let Some(start) = trimmed.find('{') else {
+        return Err(ProviderError::InvalidResponse(format!(
+            "no JSON object found while parsing {}",
+            super::sanitize_error_text(trimmed, 200)
+        )));
+    };
+
+    let mut deserializer =
+        serde_json::Deserializer::from_str(&trimmed[start..]).into_iter::<Value>();
+    match deserializer.next() {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(error)) => Err(invalid(error)),
+        None => Err(ProviderError::InvalidResponse(format!(
+            "no JSON object found while parsing {}",
+            super::sanitize_error_text(trimmed, 200)
+        ))),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -706,6 +742,33 @@ mod tests {
         let snapshot = normalize(&raw).expect("should normalize");
         assert_eq!(snapshot.used, Some(100.0));
         assert_eq!(snapshot.remaining, Some(0.0));
+    }
+
+    #[test]
+    fn stdout_with_a_trailing_update_banner_still_parses() {
+        // Observed live from bailian-cli 2.18.2: a payload plus an
+        // UPDATE_AVAILABLE notice. If that notice ever lands on stdout, the
+        // account must keep working.
+        let noisy = r#"{"per1MonthPercentage": 0.48, "hasQuotaData": true}
+{"warning":{"message":"Update available: 2.18.2 -> 2.21.0","code":"UPDATE_AVAILABLE"}}"#;
+        let value = parse_cli_stdout(noisy).expect("first JSON object wins");
+        assert_eq!(value["per1MonthPercentage"].as_f64(), Some(0.48));
+        assert!(value.get("warning").is_none());
+    }
+
+    #[test]
+    fn stdout_with_a_leading_log_line_still_parses() {
+        let noisy = "fetching usage…\n{\"per1MonthPercentage\": 0.25, \"hasQuotaData\": true}";
+        let value = parse_cli_stdout(noisy).expect("leading log line is skipped");
+        assert_eq!(value["per1MonthPercentage"].as_f64(), Some(0.25));
+    }
+
+    #[test]
+    fn stdout_without_any_json_object_is_an_error() {
+        assert!(matches!(
+            parse_cli_stdout("Update available: 2.18.2 -> 2.21.0"),
+            Err(ProviderError::InvalidResponse(_))
+        ));
     }
 
     #[test]
