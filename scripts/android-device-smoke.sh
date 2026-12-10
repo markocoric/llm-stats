@@ -93,11 +93,31 @@ if [ "$FRESH" = "1" ]; then
 fi
 
 log "installing debug APK"
-# No `-g` (grant all requested permissions at install): Xiaomi/HyperOS rejects it
-# with a SecurityException unless the shell holds INSTALL_GRANT_RUNTIME_PERMISSIONS,
-# which stock Android grants but OEM builds do not. Permissions are granted
-# explicitly below instead, which works on both.
-"$ADB" install -r "$APK" >/dev/null
+# Two OEM constraints here:
+#  - No `-g`: Xiaomi/HyperOS rejects grant-all-at-install with a SecurityException
+#    unless the shell holds INSTALL_GRANT_RUNTIME_PERMISSIONS.
+#  - `adb install -r` leaves installerPackageName=null, and HyperOS then treats
+#    the app's widget as "not downloaded" -- a green Android robot with a download
+#    button instead of the real RemoteViews. Use `pm install -i` with a real
+#    installer package so the launcher will render the widget.
+installer="${APK_INSTALLER:-}"
+if [ -z "$installer" ]; then
+    for candidate in com.miui.global.packageinstaller com.android.vending \
+                     com.google.android.packageinstaller com.android.shell; do
+        if "$ADB" shell pm path "$candidate" >/dev/null 2>&1; then
+            installer=$candidate
+            break
+        fi
+    done
+fi
+if [ -n "$installer" ]; then
+    "$ADB" push "$APK" /data/local/tmp/llm-stats-debug.apk >/dev/null
+    "$ADB" shell pm install -r -i "$installer" \
+        /data/local/tmp/llm-stats-debug.apk >/dev/null
+    log "installer set to $installer (required by HyperOS for widgets)"
+else
+    "$ADB" install -r "$APK" >/dev/null
+fi
 
 log "granting POST_NOTIFICATIONS"
 grant_out=$("$ADB" shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>&1 | tr -d '\r' || true)

@@ -88,7 +88,24 @@ Two changes, both verified at the resource level
   vector `previewImage` was removed; HyperOS's picker was using its generic
   fallback for that too.
 
-Visual confirmation still needs an unlocked home screen.
+**Root cause (found after the layout fix):** the placeholder is HyperOS's "widget
+not downloaded" state, triggered by `installerPackageName=null`. `adb install -r`
+leaves it null:
+
+```
+package:com.llmstats.android  installer=null          # via adb
+org.telegram.messenger        installer=com.android.vending
+com.miui.home                 installer=com.xiaomi.mipicks
+```
+
+Reinstalling with `pm install -r -i com.miui.global.packageinstaller` sets
+`installer=com.miui.global.packageinstaller`. The smoke script now does this
+automatically (it picks a real installer package present on the device, falling
+back to `adb install -r` only when none exists), because every plain
+`adb install -r` would otherwise re-break the widget. `am force-stop com.miui.home`
+was used to drop the launcher's cached decision for the already-placed instance.
+
+Visual confirmation of the re-added widget still needs an unlocked home screen.
 
 ## Still not verified
 
