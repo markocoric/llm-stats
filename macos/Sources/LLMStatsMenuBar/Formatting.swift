@@ -56,7 +56,7 @@ enum Format {
         let integerPart = scaled / scaleInt
         let fractionPart = scaled % scaleInt
 
-        var output = (negative ? "-" : "") + String(integerPart)
+        let output = (negative ? "-" : "") + String(integerPart)
         guard digits > 0 else { return output }
         var fraction = String(fractionPart)
         while fraction.count < digits { fraction = "0" + fraction }

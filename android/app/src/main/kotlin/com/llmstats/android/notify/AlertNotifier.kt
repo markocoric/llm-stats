@@ -50,16 +50,31 @@ object AlertNotifier {
         for (account in summary.accounts) {
             if (!account.enabled) {
                 manager.cancel(notificationId(account))
+                store.recordState(account.id, false)
+                continue
+            }
+
+            val previous = store.previousWarning(account.id)
+            // First observation of this account is a baseline, not a transition. An
+            // account already below its threshold when the app is installed must not
+            // produce a heads-up — that is old news, not a new event.
+            if (previous == null) {
+                store.recordState(account.id, account.isWarning)
+                // A notification left over from before a pm clear / reinstall must
+                // not survive a baseline reading.
+                manager.cancel(notificationId(account))
                 continue
             }
 
             if (!account.isWarning) {
                 manager.cancel(notificationId(account))
                 store.clear(account.id)
+                store.recordState(account.id, false)
                 continue
             }
 
-            if (store.alertedOn(account.id, today)) continue
+            store.recordState(account.id, true)
+            if (previous || store.alertedOn(account.id, today)) continue
             if (state is RenderState.Stale || state is RenderState.Unreachable) continue
 
             post(context, manager, account)
@@ -117,13 +132,22 @@ object AlertNotifier {
  *
  * Stored on disk so a process death or reboot cannot restart an alert storm.
  */
+/**
+ * Which accounts have already been alerted for which day, and the last known
+ * warning state per account.
+ *
+ * Stored on disk so a process death or reboot cannot restart an alert storm, and so
+ * the first reading after an install is a baseline rather than a `false → true`
+ * transition. Two separate files keep the formats simple and independent.
+ */
 class AlertLog(private val file: java.io.File) {
 
     private val lock = Any()
+    private val stateFile = java.io.File(file.parentFile, file.name + ".state")
 
-    private fun load(): MutableMap<String, String> = runCatching {
-        if (!file.isFile) return mutableMapOf()
-        file.readLines()
+    private fun load(target: java.io.File = file): MutableMap<String, String> = runCatching {
+        if (!target.isFile) return mutableMapOf()
+        target.readLines()
             .mapNotNull { line ->
                 val parts = line.split('=', limit = 2)
                 if (parts.size == 2) parts[0] to parts[1] else null
@@ -147,10 +171,23 @@ class AlertLog(private val file: java.io.File) {
         if (map.remove(accountId) != null) write(map)
     }
 
-    private fun write(map: Map<String, String>) {
+    /** Last known `is_warning` value; null when this account has never been seen. */
+    fun previousWarning(accountId: String): Boolean? = synchronized(lock) {
+        load(stateFile)[accountId]?.toBooleanStrictOrNull()
+    }
+
+    fun recordState(accountId: String, warning: Boolean) = synchronized(lock) {
+        val map = load(stateFile)
+        if (map[accountId] != warning.toString()) {
+            map[accountId] = warning.toString()
+            write(map, stateFile)
+        }
+    }
+
+    private fun write(map: Map<String, String>, target: java.io.File = file) {
         runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(map.entries.joinToString("\n") { "${it.key}=${it.value}" })
+            target.parentFile?.mkdirs()
+            target.writeText(map.entries.joinToString("\n") { "${it.key}=${it.value}" })
         }
     }
 }

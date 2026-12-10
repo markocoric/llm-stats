@@ -17,12 +17,20 @@ MAIN="$PKG/.ui.MainActivity"
 SERVER_URL=""
 TOKEN_FILE="$ROOT/.env"
 ALLOW_HTTP=0
+FRESH=0
+BADGE_MODE=""
+PREFERRED_ACCOUNT=""
+SERIAL="${ANDROID_SERIAL:-}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --url) SERVER_URL="${2:?--url needs a value}"; shift 2 ;;
         --token-file) TOKEN_FILE="${2:?}"; shift 2 ;;
         --allow-http) ALLOW_HTTP=1; shift ;;
+        --serial) SERIAL="${2:?}"; shift 2 ;;
+        --mode) BADGE_MODE="${2:?}"; shift 2 ;;
+        --account) PREFERRED_ACCOUNT="${2:?}"; shift 2 ;;
+        --fresh) FRESH=1; shift ;;
         -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -38,6 +46,19 @@ if [ -z "$ADB" ]; then
     done
 fi
 [ -n "$ADB" ] || fail "adb not found; set ADB=/path/to/adb"
+
+# Target one device explicitly when more than one is attached (a running emulator
+# plus a phone otherwise makes every adb call fail with "more than one device").
+count=$("$ADB" devices | tail -n +2 | grep -c "[[:space:]]device$" || true)
+if [ -z "$SERIAL" ] && [ "$count" -gt 1 ]; then
+    "$ADB" devices -l | sed -n '2,$p' >&2
+    fail "$count devices attached; pass --serial <id> or set ANDROID_SERIAL"
+fi
+if [ -n "$SERIAL" ]; then
+    ADB="$ADB -s $SERIAL"
+    log "targeting $SERIAL"
+fi
+
 "$ADB" get-state >/dev/null 2>&1 || fail "no device authorized (check 'adb devices' and the on-screen RSA prompt)"
 
 APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
@@ -66,19 +87,38 @@ fi
 [ ${#TOKEN} -ge 16 ] || fail "token shorter than 16 characters (got ${#TOKEN})"
 log "token loaded from $TOKEN_FILE (${#TOKEN} chars, value not printed)"
 
+if [ "$FRESH" = "1" ]; then
+    log "fresh install: clearing app data (baseline-alert and pin state)"
+    "$ADB" shell pm clear $PKG >/dev/null 2>&1 || true
+fi
+
 log "installing debug APK"
-"$ADB" install -r -g "$APK" >/dev/null
+# No `-g` (grant all requested permissions at install): Xiaomi/HyperOS rejects it
+# with a SecurityException unless the shell holds INSTALL_GRANT_RUNTIME_PERMISSIONS,
+# which stock Android grants but OEM builds do not. Permissions are granted
+# explicitly below instead, which works on both.
+"$ADB" install -r "$APK" >/dev/null
 
 log "granting POST_NOTIFICATIONS"
-"$ADB" shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null \
-    || log "not applicable on this API level"
+grant_out=$("$ADB" shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>&1 | tr -d '\r' || true)
+if [ -n "$grant_out" ]; then
+    # An OEM refusing the grant must not be silent: without it the badge never
+    # appears, which would look like an app bug rather than a device policy.
+    printf '    %s\n' "$grant_out"
+    log "grant failed — enable notifications for llm-stats manually: Settings > Apps > llm-stats > Notifications"
+fi
 
 log "seeding configuration and launching"
 "$ADB" shell am force-stop $PKG
 # Quotes survive the shell-on-device boundary; the extras never appear in logs.
-"$ADB" shell am start -n "$MAIN" \
-    --es com.llmstats.android.extra.DEBUG_SERVER_URL "$SERVER_URL" \
-    --es com.llmstats.android.extra.DEBUG_TOKEN "$TOKEN" >/dev/null
+start_cmd="am start -n $MAIN --es com.llmstats.android.extra.DEBUG_SERVER_URL $SERVER_URL --es com.llmstats.android.extra.DEBUG_TOKEN $TOKEN"
+if [ -n "$BADGE_MODE" ]; then
+    start_cmd="$start_cmd --es com.llmstats.android.extra.DEBUG_BADGE_MODE $BADGE_MODE"
+fi
+if [ -n "$PREFERRED_ACCOUNT" ]; then
+    start_cmd="$start_cmd --es com.llmstats.android.extra.DEBUG_PREFERRED_ACCOUNT $PREFERRED_ACCOUNT"
+fi
+"$ADB" shell "$start_cmd" >/dev/null
 sleep 6
 
 log "server response the app should be showing"

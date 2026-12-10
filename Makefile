@@ -59,7 +59,7 @@ FEATURE_FLAGS      := $(if $(CARGO_FEATURES),--features $(CARGO_FEATURES))
 DEB_RELEASE_DIR    := $(SERVER_DIR)/target/$(DEB_ARCH)/debian
 DEB_DEBUG_DIR      := $(SERVER_DIR)/target/$(DEB_ARCH)/debian-debug
 
-.PHONY: help doctor all build release test lint check fmt clean run docs
+.PHONY: help doctor all build release test test-containers lint check fmt clean run docs
 .PHONY: check-version $(PACKAGE)
 .PHONY: deb deb-debug deb-host deb-native deb-docker deb-image bare-install
 .PHONY: deb-amd64 deb-arm64 deb-all-arch deb-publish
@@ -80,7 +80,8 @@ help:
 		"  all              lint + check + test (pre-commit gate)" \
 		"  build            debug build" \
 		"  release          release build" \
-		"  test             cargo test --all-targets" \
+		"  test             cargo test --all-targets (offline; container tests skip)" \
+		"  test-containers  same, but with OrbStack DOCKER_HOST set (runs container tests)" \
 		"  lint             cargo clippy --all-targets -- -D warnings" \
 		"  check            cargo check --all-targets" \
 		"  fmt              cargo fmt --all" \
@@ -177,6 +178,12 @@ check:
 
 test:
 	cd $(SERVER_DIR) && $(CARGO) test --all-targets
+
+# OrbStack exposes a Docker-compatible socket at ~/.orbstack/run/docker.sock.
+# Never hardcode that path in Rust; pass it through the standard DOCKER_HOST
+# variable so testcontainers resolves it normally.
+test-containers:
+	cd $(SERVER_DIR) && DOCKER_HOST="$${DOCKER_HOST:-unix://$$HOME/.orbstack/run/docker.sock}" $(CARGO) test --tests -- --nocapture
 
 lint:
 	cd $(SERVER_DIR) && $(CARGO) clippy --all-targets -- -D warnings

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.llmstats.android.BuildConfig
+import com.llmstats.android.domain.BadgeMode
 import com.llmstats.android.container
 import com.llmstats.android.sync.SyncScheduler
 import com.llmstats.android.theme.LlmStatsTheme
@@ -62,7 +63,18 @@ class MainActivity : ComponentActivity() {
         if (url.isBlank() || token.isBlank()) return
 
         val container = applicationContext.container
-        container.settings.update { it.copy(serverUrl = url.trim().trimEnd('/')) }
+        container.settings.update { settings ->
+            val mode = intent.getStringExtra(EXTRA_DEBUG_BADGE_MODE)
+            val accountId = intent.getStringExtra(EXTRA_DEBUG_PREFERRED_ACCOUNT)
+            val modeKey = BadgeMode.entries.firstOrNull { it.storageKey == mode }?.storageKey
+            settings.copy(
+                serverUrl = url.trim().trimEnd('/'),
+                badgeMode = modeKey ?: settings.badgeMode,
+                preferredAccountId = accountId ?: settings.preferredAccountId,
+                // Start each smoke run from a clean pin state.
+                dismissalCount = 0,
+            )
+        }
         container.tokenStore.save(token)
         SyncScheduler.ensurePeriodic(applicationContext)
         SyncScheduler.syncNow(applicationContext)
@@ -74,5 +86,12 @@ class MainActivity : ComponentActivity() {
         /** Debug-only; see [applyDebugConfiguration]. */
         const val EXTRA_DEBUG_SERVER_URL = "com.llmstats.android.extra.DEBUG_SERVER_URL"
         const val EXTRA_DEBUG_TOKEN = "com.llmstats.android.extra.DEBUG_TOKEN"
+
+        /** Debug-only: "total" | "preferredProvider" | "lowestPercent" | "account". */
+        const val EXTRA_DEBUG_BADGE_MODE = "com.llmstats.android.extra.DEBUG_BADGE_MODE"
+
+        /** Debug-only: account id to pin when badge mode is "account". */
+        const val EXTRA_DEBUG_PREFERRED_ACCOUNT =
+            "com.llmstats.android.extra.DEBUG_PREFERRED_ACCOUNT"
     }
 }

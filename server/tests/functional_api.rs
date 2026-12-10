@@ -1,155 +1,47 @@
-//! HTTP-level integration tests for the API router (no network providers).
+//! HTTP-level functional tests for the `/api/v1` contract.
+//!
+//! This file holds the fast in-process matrix: requests are dispatched straight
+//! into the axum `Router` via `tower::ServiceExt::oneshot`, so no socket is
+//! opened and every case is deterministic. It covers bearer and cookie auth,
+//! login throttling, account CRUD and validation, encryption-at-rest of the
+//! provider secret, per-provider quota-window projection, history bucketing and
+//! the full-refresh throttle.
+//!
+//! The suite is split into four targets, all sharing `tests/common/`:
+//!
+//! - `functional_api.rs` (this file) — in-process router, fastest;
+//! - `functional_wire.rs` — the same API over a real TCP listener;
+//! - `integration_db.rs` — repository layer against a local libSQL file;
+//! - `integration_containers.rs` — the full chain with a containerised
+//!   upstream (opt-in, needs Docker).
+//!
+//! Run it with `cargo test --test functional_api`; plain `cargo test` includes
+//! it too. No Docker and no network beyond loopback is required.
 
-use std::sync::Arc;
-use std::time::Duration;
+mod common;
 
-use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
-use argon2::Argon2;
 use axum::body::Body;
-use axum::http::{HeaderMap, Method, Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use chrono::{Duration as ChronoDuration, SecondsFormat, Utc};
-use http_body_util::BodyExt;
-use llm_stats_server::auth::SessionSigner;
-use llm_stats_server::config::Config;
-use llm_stats_server::crypto::SecretCipher;
 use llm_stats_server::db;
 use llm_stats_server::db::accounts::{self, NewAccount};
 use llm_stats_server::db::snapshots::{self, NewSnapshot, STATUS_OK};
-use llm_stats_server::db::Database;
-use llm_stats_server::poller::Poller;
-use llm_stats_server::routes;
-use llm_stats_server::state::{self, AppState};
+use llm_stats_server::state;
 use serde_json::{json, Value};
-use tower::ServiceExt;
-use zeroize::Zeroizing;
 
-const TEST_TOKEN: &str = "test-client-token-0123456789";
-const TEST_PASSWORD: &str = "correct horse battery staple";
+use common::app::{login, request, send, send_raw, test_app, TEST_PASSWORD, TEST_TOKEN};
+
+// Captured provider payloads (see `tests/fixtures/`). They are embedded at
+// compile time so projection tests assert against byte-exact upstream shapes
+// instead of hand-written JSON that could drift from what adapters produce.
 const LEGACY_BALANCE: &str = include_str!("fixtures/ollama_balance_legacy.json");
 const STANDARD_BALANCE: &str = include_str!("fixtures/ollama_balance_standard.json");
 const KIMI_BALANCE: &str = include_str!("fixtures/kimi_balance.json");
 const MIMO_BALANCE: &str = include_str!("fixtures/mimo_balance.json");
 const MINIMAX_TOKEN_PLAN: &str = include_str!("fixtures/minimax_token_plan.json");
 
-struct TestApp {
-    _dir: tempfile::TempDir,
-    app: Router,
-    db: Database,
-    cipher: Arc<SecretCipher>,
-}
-
-async fn test_app() -> TestApp {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let db = Database::open_local(dir.path().join("api-test.db"))
-        .await
-        .expect("open database");
-
-    let salt = SaltString::generate(&mut OsRng);
-    let password_hash = Argon2::default()
-        .hash_password(TEST_PASSWORD.as_bytes(), &salt)
-        .expect("hash test password")
-        .to_string();
-
-    let config = Arc::new(Config {
-        bind_addr: "127.0.0.1:0".parse().expect("socket address"),
-        turso_database_url: "file:unused".to_string(),
-        turso_auth_token: None,
-        master_key: Zeroizing::new([1u8; 32]),
-        session_secret: Zeroizing::new([2u8; 32]),
-        client_api_token: Zeroizing::new(TEST_TOKEN.to_string()),
-        admin_password_hash: Zeroizing::new(password_hash),
-        cookie_secure: false,
-        session_ttl: Duration::from_secs(3600),
-        poll_interval: Duration::from_secs(3600),
-        refresh_throttle: Duration::from_secs(15),
-        http_connect_timeout: Duration::from_secs(1),
-        http_request_timeout: Duration::from_secs(2),
-        max_history_points: 1000,
-        snapshot_retention_days: 90,
-    });
-
-    let cipher = Arc::new(SecretCipher::new(&[1u8; 32]).expect("cipher"));
-    let sessions = Arc::new(SessionSigner::new(&[2u8; 32]));
-    let http = state::build_http_client(&config).expect("http client");
-    let poller = Arc::new(Poller::new(
-        db.clone(),
-        cipher.clone(),
-        config.clone(),
-        http.clone(),
-    ));
-
-    let app = routes::build_router(AppState {
-        config,
-        db: db.clone(),
-        cipher: cipher.clone(),
-        sessions,
-        http,
-        poller,
-        login_throttle: Arc::new(state::LoginThrottle::new()),
-    });
-
-    TestApp {
-        _dir: dir,
-        app,
-        db,
-        cipher,
-    }
-}
-
-fn request(method: Method, uri: &str) -> axum::http::request::Builder {
-    Request::builder().method(method).uri(uri)
-}
-
-async fn send(app: &Router, request: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
-    let response = app.clone().oneshot(request).await.expect("router call");
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = response
-        .into_body()
-        .collect()
-        .await
-        .expect("body")
-        .to_bytes();
-    let json = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).expect("JSON body")
-    };
-    (status, headers, json)
-}
-
-async fn send_raw(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, String) {
-    let response = app.clone().oneshot(request).await.expect("router call");
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = response
-        .into_body()
-        .collect()
-        .await
-        .expect("body")
-        .to_bytes();
-    (
-        status,
-        headers,
-        String::from_utf8_lossy(&bytes).into_owned(),
-    )
-}
-
-async fn login(app: &Router, password: &str) -> (StatusCode, axum::http::HeaderMap) {
-    let response = app
-        .clone()
-        .oneshot(
-            request(Method::POST, "/api/v1/login")
-                .header("content-type", "application/json")
-                .body(Body::from(json!({ "password": password }).to_string()))
-                .expect("login request"),
-        )
-        .await
-        .expect("login call");
-    (response.status(), response.headers().clone())
-}
-
+/// Checks `/api/v1/health` needs no credentials and reports status plus the
+/// build version.
 #[tokio::test]
 async fn health_is_public() {
     let test = test_app().await;
@@ -166,6 +58,8 @@ async fn health_is_public() {
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
 }
 
+/// Verifies the embedded dashboard shell and assets are served with the
+/// expected content types, cache policy and security headers.
 #[tokio::test]
 async fn dashboard_assets_are_served_with_security_headers() {
     let test = test_app().await;
@@ -238,6 +132,8 @@ async fn dashboard_assets_are_served_with_security_headers() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Asserts every protected endpoint answers `401 unauthorized` with a
+/// structured error code when no credentials are presented.
 #[tokio::test]
 async fn protected_routes_reject_missing_credentials() {
     let test = test_app().await;
@@ -264,6 +160,8 @@ async fn protected_routes_reject_missing_credentials() {
     }
 }
 
+/// Confirms the static client bearer token authorizes reads and a wrong
+/// token is rejected.
 #[tokio::test]
 async fn bearer_token_authorizes_api_calls() {
     let test = test_app().await;
@@ -291,6 +189,8 @@ async fn bearer_token_authorizes_api_calls() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+/// Checks login rejects a wrong password, issues an HttpOnly / SameSite=Strict
+/// cookie, and that cookie then authorizes requests.
 #[tokio::test]
 async fn login_sets_hardened_cookie_that_authorizes_requests() {
     let test = test_app().await;
@@ -326,6 +226,8 @@ async fn login_sets_hardened_cookie_that_authorizes_requests() {
     assert_eq!(body["accounts"].as_array().map(Vec::len), Some(0));
 }
 
+/// Locks the login attempt budget: after the maximum failed attempts even the
+/// correct password is throttled with `Retry-After`.
 #[tokio::test]
 async fn login_is_rate_limited() {
     let test = test_app().await;
@@ -341,6 +243,8 @@ async fn login_is_rate_limited() {
     assert!(headers.get("retry-after").is_some());
 }
 
+/// Asserts logout invalidates the session server-side, so the still-unexpired
+/// cookie stops working.
 #[tokio::test]
 async fn logout_revokes_session_server_side() {
     let test = test_app().await;
@@ -389,6 +293,7 @@ async fn logout_revokes_session_server_side() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+/// Verifies the account cap surfaces at the HTTP layer as `409 conflict`.
 #[tokio::test]
 async fn account_creation_over_limit_returns_conflict() {
     let test = test_app().await;
@@ -435,6 +340,8 @@ async fn account_creation_over_limit_returns_conflict() {
     assert_eq!(body["error"]["code"], "conflict");
 }
 
+/// Proves the provider secret is stored encrypted, never serialized back to
+/// the client, and round-trips through the cipher.
 #[tokio::test]
 async fn account_creation_encrypts_secret_and_never_returns_it() {
     let test = test_app().await;
@@ -490,6 +397,8 @@ async fn account_creation_encrypts_secret_and_never_returns_it() {
     assert_eq!(body["accounts"][0]["label"], "Qwen SG");
 }
 
+/// Table-drives the account-creation validation rules; each malformed body
+/// must answer `400`.
 #[tokio::test]
 async fn create_account_validates_input() {
     let test = test_app().await;
@@ -516,6 +425,8 @@ async fn create_account_validates_input() {
     }
 }
 
+/// Projects the legacy Ollama payload into filtered quota windows and checks
+/// a sub-threshold window raises the warning flags.
 #[tokio::test]
 async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
     let test = test_app().await;
@@ -646,6 +557,8 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
     assert_eq!(body["has_warnings"].as_bool(), Some(true));
 }
 
+/// Checks a prepaid Kimi balance exposes no quota windows yet still trips the
+/// low-balance warning.
 #[tokio::test]
 async fn kimi_prepaid_snapshot_has_no_windows_and_warns_on_low_balance() {
     let test = test_app().await;
@@ -719,6 +632,8 @@ async fn kimi_prepaid_snapshot_has_no_windows_and_warns_on_low_balance() {
     assert_eq!(body["has_warnings"].as_bool(), Some(true));
 }
 
+/// Verifies both prepaid adapters report balances without synthesized windows
+/// and that the `moonshot` alias normalizes to the canonical `kimi` id.
 #[tokio::test]
 async fn prepaid_providers_report_balances_without_windows() {
     let test = test_app().await;
@@ -825,6 +740,8 @@ async fn prepaid_providers_report_balances_without_windows() {
     }
 }
 
+/// Asserts MiniMax token-plan windows are exposed with the session window
+/// (which duplicates the primary metric) deduplicated.
 #[tokio::test]
 async fn minimax_token_plan_windows_are_exposed_and_deduplicated() {
     let test = test_app().await;
@@ -905,6 +822,8 @@ async fn minimax_token_plan_windows_are_exposed_and_deduplicated() {
     assert_eq!(view["is_warning"].as_bool(), Some(true));
 }
 
+/// Locks history downsampling: hourly buckets for `7d`, six-hour buckets for
+/// `30d`, and the latest row wins inside each bucket.
 #[tokio::test]
 async fn history_ranges_use_hour_and_six_hour_buckets() {
     let test = test_app().await;
@@ -1002,6 +921,8 @@ async fn history_ranges_use_hour_and_six_hour_buckets() {
     assert_eq!(remaining, vec![89.0, 79.0], "latest row per bucket wins");
 }
 
+/// Verifies a full refresh returns the summary once and an immediate second
+/// call is throttled with `429` plus `Retry-After`.
 #[tokio::test]
 async fn refresh_all_returns_summary_and_is_throttled() {
     let test = test_app().await;
@@ -1031,6 +952,8 @@ async fn refresh_all_returns_summary_and_is_throttled() {
     assert!(headers.get("retry-after").is_some());
 }
 
+/// Asserts unknown account ids answer `404` and unsupported history ranges
+/// answer `400` across the account endpoints.
 #[tokio::test]
 async fn unknown_accounts_and_bad_ranges_are_rejected() {
     let test = test_app().await;

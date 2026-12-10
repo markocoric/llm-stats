@@ -84,7 +84,8 @@ Useful commands:
 ```bash
 make build          # debug build
 make release        # release build
-make test           # all Rust tests
+make test           # all Rust tests (container tests skip offline)
+make test-containers # OrbStack: `cargo test --tests` with DOCKER_HOST set
 make lint           # clippy -D warnings
 make check          # cargo check --all-targets
 make fmt            # rustfmt
@@ -93,6 +94,45 @@ make doctor         # toolchain / Docker / bl / Swift diagnostics
 make macos-app      # build macos/build/LLM Stats.app
 make macos-run      # build and open the menu bar app
 ```
+
+### Rust test layout
+
+`server/tests/` is split by what each target exercises:
+
+```text
+server/tests/
+├── common/                    # shared harness (never a standalone test target)
+│   ├── app.rs                 # Config/router builder, in-process TestApp,
+│   │                          # TestServer on 127.0.0.1:0 + real reqwest client
+│   ├── db.rs                  # isolated migrated libSQL file + fixtures
+│   └── containers.rs          # OrbStack/testcontainers mock upstream
+├── integration_db.rs          # repository layer, concurrency/atomicity (JoinSet)
+├── functional_api.rs         # /api/v1 contract matrix (fast, in-process)
+├── functional_wire.rs         # end-to-end over real TCP, concurrent client races
+└── integration_containers.rs  # container-backed end-to-end on OrbStack
+```
+
+The crate already exposes `src/lib.rs`, so tests import `llm_stats_server`
+directly and `src/main.rs` stays a thin entrypoint. The database is an
+embedded libSQL/SQLite file, so repository tests need no container; every test
+gets its own temp directory/keyspace and runs safely in parallel.
+
+Container tests start an ephemeral `python:3.12-alpine` mock provider on a
+**dynamic** host port, wait for an explicit readiness message, and drive the
+real QwenCloud CLI adapter through a host-side `bl` shim. They are opt-in so
+day-to-day development stays offline:
+
+```bash
+make test                    # container tests skip themselves
+make test-containers         # sets DOCKER_HOST to the OrbStack socket and runs them
+# equivalent, from server/:
+DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.orbstack/run/docker.sock}" cargo test --tests
+```
+
+Never hardcode `/var/run/docker.sock` in Rust code: `testcontainers` resolves
+the daemon through `DOCKER_HOST` (or its standard fallbacks). Set
+`LLM_STATS_CONTAINER_TESTS=1` to force the container tests on when
+`DOCKER_HOST` is unset. Unit tests live in `src/` and run with `cargo test --lib`.
 
 The macOS app is documented in [`macos/README.md`](macos/README.md).
 

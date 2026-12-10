@@ -1,39 +1,30 @@
-//! Repository integration tests against a real local libSQL database file.
+//! Integration tests for the repository layer against a real local libSQL file.
+//!
+//! The production database is an embedded SQLite/libSQL file, so this is the
+//! real dependency boundary (no mocked rows, no container). Covered here:
+//! account CRUD and the atomic account cap, snapshot insert/latest/history
+//! queries with bucket downsampling, cascade deletes, retention pruning, and
+//! migration idempotency across database reopens.
+//!
+//! Concurrent cases use `tokio::task::JoinSet` and assert the **final** state
+//! only, never the order in which tasks happened to run — task scheduling over
+//! a shared connection pool is not deterministic.
+//!
+//! Run it with `cargo test --test integration_db` (also part of plain
+//! `cargo test`): every test creates its own temp directory, so no Docker,
+//! no external services and no test-threads serialisation are needed.
 
-use llm_stats_server::db::accounts::{self, AccountChanges, NewAccount};
-use llm_stats_server::db::snapshots::{self, Bucket, NewSnapshot, STATUS_ERROR, STATUS_OK};
-use llm_stats_server::db::Database;
+mod common;
 
-struct TestDb {
-    _dir: tempfile::TempDir,
-    db: Database,
-}
+use llm_stats_server::db::accounts::{self, AccountChanges, NewAccount, MAX_ACCOUNTS};
+use llm_stats_server::db::snapshots::{self, Bucket, STATUS_ERROR, STATUS_OK};
+use llm_stats_server::db::{Database, DbError};
+use tokio::task::JoinSet;
 
-async fn test_db() -> TestDb {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let path = dir.path().join("llm-stats-test.db");
-    let db = Database::open_local(&path)
-        .await
-        .expect("open local database");
-    TestDb { _dir: dir, db }
-}
+use common::db::{create_account, snapshot, test_db};
 
-async fn create_account(db: &Database, label: &str) -> accounts::Account {
-    accounts::create(
-        db,
-        NewAccount {
-            label: label.to_string(),
-            provider: "ollama".to_string(),
-            encrypted_secret: "encrypted-placeholder".to_string(),
-            config_json: "{}".to_string(),
-            warn_threshold: Some(10.0),
-            sort_order: 3,
-        },
-    )
-    .await
-    .expect("create account")
-}
-
+/// Verifies sequential creation stops at the account cap and that freeing a
+/// slot makes room again.
 #[tokio::test]
 async fn account_creation_is_capped_atomically() {
     let test = test_db().await;
@@ -67,34 +58,8 @@ async fn account_creation_is_capped_atomically() {
     create_account(&test.db, "fits-again").await;
 }
 
-fn snapshot(
-    account_id: &str,
-    fetched_at: &str,
-    status: &str,
-    remaining: Option<f64>,
-) -> NewSnapshot {
-    NewSnapshot {
-        account_id: account_id.to_string(),
-        fetched_at: fetched_at.to_string(),
-        status: status.to_string(),
-        error_message: if status == STATUS_ERROR {
-            Some("provider blew up".to_string())
-        } else {
-            None
-        },
-        unit: "USD".to_string(),
-        remaining,
-        limit_total: Some(100.0),
-        used: remaining.map(|value| 100.0 - value),
-        secondary_balance: Some(25.0),
-        secondary_label: Some("purchased_usd".to_string()),
-        reset_at: Some("2026-12-15T09:30:00Z".to_string()),
-        usage_24h_usd: Some(1.42),
-        usage_24h_tokens: Some(165_600),
-        raw_json: r#"{"fixture":true}"#.to_string(),
-    }
-}
-
+/// Round-trips an account through create, fetch, update (including clearing
+/// `warn_threshold`), the enabled/all list filters and delete.
 #[tokio::test]
 async fn accounts_crud_round_trip() {
     let env = test_db().await;
@@ -143,6 +108,8 @@ async fn accounts_crud_round_trip() {
         .expect("delete again"));
 }
 
+/// Checks latest/history queries return the expected rows and that deleting
+/// the account cascades to its snapshots.
 #[tokio::test]
 async fn snapshots_latest_history_and_cascade() {
     let env = test_db().await;
@@ -215,6 +182,8 @@ async fn snapshots_latest_history_and_cascade() {
     );
 }
 
+/// Locks bucket downsampling: each bucket keeps its latest row and the bucket
+/// boundary is exact (05:59 falls in the previous bucket, 06:00 in the next).
 #[tokio::test]
 async fn history_downsampling_keeps_latest_row_per_bucket() {
     let env = test_db().await;
@@ -276,6 +245,8 @@ async fn history_downsampling_keeps_latest_row_per_bucket() {
     );
 }
 
+/// Asserts retention pruning removes only rows older than the cutoff and
+/// reports the removed count.
 #[tokio::test]
 async fn prune_removes_only_old_snapshots() {
     let env = test_db().await;
@@ -308,6 +279,8 @@ async fn prune_removes_only_old_snapshots() {
     );
 }
 
+/// Reopens the same database file twice and asserts migrations apply without
+/// error and the data survives the reopen.
 #[tokio::test]
 async fn migrations_are_idempotent() {
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -323,4 +296,159 @@ async fn migrations_are_idempotent() {
         .await
         .expect("get")
         .is_some());
+}
+
+// ---------------------------------------------------------------------------
+// Concurrency / atomicity (final state only, never task ordering)
+// ---------------------------------------------------------------------------
+
+/// `N` creates race on the account cap. `accounts::create` performs the count
+/// check and the insert in one statement, so the cap must be atomic: exactly
+/// `MAX_ACCOUNTS` rows survive and the rest are rejected (the "no double
+/// spend" analogue for this service).
+#[tokio::test]
+async fn concurrent_account_creation_never_exceeds_cap() {
+    let test = test_db().await;
+    let attempts = MAX_ACCOUNTS as usize + 32;
+    let mut tasks = JoinSet::new();
+
+    for index in 0..attempts {
+        let db = test.db.clone();
+        tasks.spawn(async move {
+            accounts::create(
+                &db,
+                NewAccount {
+                    label: format!("race-{index}"),
+                    provider: "ollama".to_string(),
+                    encrypted_secret: "encrypted-placeholder".to_string(),
+                    config_json: "{}".to_string(),
+                    warn_threshold: None,
+                    sort_order: index as i64,
+                },
+            )
+            .await
+        });
+    }
+
+    let mut created = 0usize;
+    let mut rejected = 0usize;
+    while let Some(result) = tasks.join_next().await {
+        match result.expect("create task panicked") {
+            Ok(_) => created += 1,
+            Err(DbError::LimitReached) => rejected += 1,
+            Err(other) => panic!("unexpected concurrent create error: {other}"),
+        }
+    }
+
+    assert_eq!(
+        created, MAX_ACCOUNTS as usize,
+        "cap must be honoured exactly"
+    );
+    assert_eq!(rejected, attempts - MAX_ACCOUNTS as usize);
+    assert_eq!(
+        accounts::list(&test.db, false)
+            .await
+            .expect("list after race")
+            .len(),
+        MAX_ACCOUNTS as usize,
+        "final database state must never exceed the cap"
+    );
+}
+
+/// Many writers on the same account: no snapshot may be lost and the shared
+/// connection must remain usable afterwards (pool not desynchronised).
+#[tokio::test]
+async fn concurrent_snapshot_writes_are_all_persisted() {
+    let test = test_db().await;
+    let account = create_account(&test.db, "Concurrent Writer").await;
+    let writes = 48usize;
+    let mut tasks = JoinSet::new();
+
+    for index in 0..writes {
+        let db = test.db.clone();
+        let id = account.id.clone();
+        tasks.spawn(async move {
+            let fetched_at = format!("2026-03-01T00:{index:02}:00Z");
+            snapshots::insert(
+                &db,
+                &snapshot(&id, &fetched_at, STATUS_OK, Some(100.0 - index as f64)),
+            )
+            .await
+        });
+    }
+
+    while let Some(result) = tasks.join_next().await {
+        result
+            .expect("snapshot task panicked")
+            .expect("concurrent snapshot insert");
+    }
+
+    let history = snapshots::history(
+        &test.db,
+        &account.id,
+        "2000-01-01T00:00:00Z",
+        Bucket::Raw,
+        1000,
+    )
+    .await
+    .expect("history after concurrent writes");
+    assert_eq!(history.len(), writes, "no snapshot write may be lost");
+
+    snapshots::insert(
+        &test.db,
+        &snapshot(&account.id, "2026-03-01T01:00:00Z", STATUS_OK, Some(1.0)),
+    )
+    .await
+    .expect("connection still usable after concurrent writes");
+}
+
+/// Parallel deletes of one account: no errors, no orphan snapshots, and every
+/// reader agrees on the final state. We deliberately do **not** assert how
+/// many callers observed success, only the resulting state.
+#[tokio::test]
+async fn concurrent_delete_of_same_account_is_idempotent() {
+    let test = test_db().await;
+    let account = create_account(&test.db, "Delete Race").await;
+    snapshots::insert(
+        &test.db,
+        &snapshot(&account.id, "2026-01-01T00:00:00Z", STATUS_OK, Some(90.0)),
+    )
+    .await
+    .expect("seed snapshot");
+
+    let mut tasks = JoinSet::new();
+    for _ in 0..16 {
+        let db = test.db.clone();
+        let id = account.id.clone();
+        tasks.spawn(async move { accounts::delete(&db, &id).await });
+    }
+
+    let mut successful = 0usize;
+    while let Some(result) = tasks.join_next().await {
+        if result
+            .expect("delete task panicked")
+            .expect("concurrent delete")
+        {
+            successful += 1;
+        }
+    }
+
+    assert!(successful >= 1, "at least one delete must report success");
+    assert!(accounts::get(&test.db, &account.id)
+        .await
+        .expect("get after delete race")
+        .is_none());
+    assert!(
+        snapshots::history(
+            &test.db,
+            &account.id,
+            "2000-01-01T00:00:00Z",
+            Bucket::Raw,
+            100
+        )
+        .await
+        .expect("history after delete race")
+        .is_empty(),
+        "cascade must not leave orphan snapshots"
+    );
 }

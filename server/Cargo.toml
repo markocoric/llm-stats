@@ -55,6 +55,12 @@ zeroize = "1"
 [dev-dependencies]
 http-body-util = "0.1"
 tempfile = "3"
+# Exact pin: 0.23.1 is the only 0.23 patch whose rust-version (1.75) fits this
+# crate's declared MSRV (1.80); 0.23.2+ needs 1.81 and 0.28+ needs 1.88.
+# Used only by `tests/integration_containers.rs`; container tests skip
+# themselves unless DOCKER_HOST / LLM_STATS_CONTAINER_TESTS is set, so plain
+# `cargo test` never needs a Docker daemon.
+testcontainers = "=0.23.1"
 tower = { version = "0.5", features = ["util"] }
 
 [profile.release]

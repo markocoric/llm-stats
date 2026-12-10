@@ -62,11 +62,14 @@ object QuotaNotifier {
         val badge = summary?.let { badgeFor(settings, it) }
         val collapsed = badge ?: statusWord(state)
         val expanded = expandedSummary(settings, state, summary)
+        // Collapsed second line is a real summary, not the first account's full row:
+        // showing a single account there makes the shade look like it lost data.
+        val collapsedDetail = summary?.let { summaryLine(it) } ?: expanded
 
         val notification = NotificationCompat.Builder(context, Channels.BADGE)
             .setSmallIcon(R.drawable.ic_stat_quota)
             .setContentTitle(collapsed)
-            .setContentText(expanded.lineSequence().firstOrNull().orEmpty())
+            .setContentText(collapsedDetail)
             .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -112,6 +115,18 @@ object QuotaNotifier {
             preferredProvider = settings.current.preferredProvider,
             preferredAccountId = settings.current.preferredAccountId,
         )
+
+    /** Compact second line for the collapsed row. */
+    private fun summaryLine(summary: Summary): String {
+        val parts = mutableListOf<String>()
+        val count = summary.accounts.size
+        parts += if (count == 1) "1 account" else "$count accounts"
+        for ((code, total) in summary.totalsByCurrency.toSortedMap()) {
+            if (total.isFinite() && total > 0) parts += Format.compactCurrency(total, code)
+        }
+        parts += "synced " + Format.relative(summary.generatedAt)
+        return parts.joinToString(SEPARATOR)
+    }
 
     private fun statusWord(state: RenderState): String = when (state) {
         is RenderState.Reauth -> "Token rejected"
