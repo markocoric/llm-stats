@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun SetupScreen(
+    modifier: Modifier = Modifier,
     settings: SettingsStore,
     tokenStore: TokenStore,
     onDone: () -> Unit,
@@ -64,8 +66,9 @@ fun SetupScreen(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .imePadding()
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

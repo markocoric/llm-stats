@@ -1,5 +1,6 @@
 package com.llmstats.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,9 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,9 +35,17 @@ import com.llmstats.android.ui.settings.SettingsScreen
 import com.llmstats.android.ui.setup.SetupScreen
 import com.llmstats.android.ui.status.StatusScreen
 
+private enum class Screen { Status, Settings, Setup }
+
 /**
- * Navigation is intentionally hand-rolled: two screens plus a setup gate. A
- * navigation library would add a dependency without adding behaviour at this size.
+ * One [Scaffold] owns the whole app.
+ *
+ * Earlier, Settings and Setup were rendered as bare `Column`s outside the
+ * Scaffold. With edge-to-edge enabled that meant no status-bar or navigation-bar
+ * insets and no TopAppBar: the first row sat under the status bar and the bottom
+ * of the list under the gesture bar. Every screen now receives Scaffold's
+ * `contentPadding`, and settings uses the platform back affordance (arrow +
+ * [BackHandler]) instead of a button at the bottom of the list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,39 +57,58 @@ fun AppRoot(
     onRefresh: () -> Unit,
 ) {
     val state by repository.state.collectAsState()
-    var showSettings by remember { mutableStateOf(false) }
-    var showSetup by remember { mutableStateOf(settings.current.serverUrl.isBlank()) }
-
-    when {
-        showSetup -> SetupScreen(
-            settings = settings,
-            tokenStore = tokenStore,
-            onDone = { showSetup = false },
+    var screen by remember {
+        mutableStateOf(
+            if (settings.current.serverUrl.isBlank()) Screen.Setup else Screen.Status,
         )
+    }
 
-        showSettings -> SettingsScreen(
-            repository = repository,
-            settings = settings,
-            onBack = { showSettings = false },
-            onReconfigure = {
-                showSettings = false
-                showSetup = true
-            },
-        )
+    BackHandler(enabled = screen == Screen.Settings) { screen = Screen.Status }
 
-        else -> Scaffold(
-            topBar = {
-                TopAppBar(
+    Scaffold(
+        topBar = {
+            when (screen) {
+                Screen.Status -> TopAppBar(
                     title = { Text("llm-stats") },
                     actions = {
-                        IconButton(onClick = { showSettings = true }) {
+                        IconButton(onClick = { screen = Screen.Settings }) {
                             Icon(Icons.Filled.Settings, contentDescription = "Settings")
                         }
                     },
                 )
-            },
-        ) { padding ->
-            Column(
+
+                Screen.Settings -> TopAppBar(
+                    title = { Text("Settings") },
+                    navigationIcon = {
+                        IconButton(onClick = { screen = Screen.Status }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    },
+                )
+
+                Screen.Setup -> TopAppBar(title = { Text("Connect to your server") })
+            }
+        },
+    ) { padding ->
+        when (screen) {
+            Screen.Setup -> SetupScreen(
+                modifier = Modifier.padding(padding),
+                settings = settings,
+                tokenStore = tokenStore,
+                onDone = { screen = Screen.Status },
+            )
+
+            Screen.Settings -> SettingsScreen(
+                modifier = Modifier.padding(padding),
+                repository = repository,
+                settings = settings,
+                onReconfigure = { screen = Screen.Setup },
+            )
+
+            Screen.Status -> Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
@@ -100,7 +128,7 @@ fun AppRoot(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(onClick = onRefresh) { Text("Refresh now") }
-                    OutlinedButton(onClick = { showSettings = true }) { Text("Settings") }
+                    OutlinedButton(onClick = { screen = Screen.Settings }) { Text("Settings") }
                 }
 
                 Text(

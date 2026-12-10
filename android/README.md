@@ -62,6 +62,13 @@ app/src/main/kotlin/com/llmstats/android/
 `domain/` has no Android imports. It is the badge contract, and it is what the tests
 drive.
 
+## Navigation
+
+A single `Scaffold` in `AppRoot` owns Status, Settings and Setup. Its `TopAppBar`
+changes title and actions per screen, and `contentPadding` is passed to every
+screen so edge-to-edge content never sits under the status or navigation bar.
+Settings uses the platform back arrow plus `BackHandler`; Setup adds `imePadding`.
+
 ## Colours
 
 The status screen uses the same palette as the web dashboard
@@ -71,6 +78,11 @@ provider accent, accent dots on group headers and account rows, and a progress
 bar in that accent. Warnings tint the card but keep the provider stripe. The
 per-provider hex values live in `ProviderCatalog.accent` and are shared by the
 badge, the notification and the dashboard.
+
+Settings follows the Material 3 preference pattern: `LazyColumn` of `ListItem`
+rows with section headers, switches and single-choice `AlertDialog`s, and explicit
+`onSurface`/`onSurfaceVariant` text colours so no label disappears against the
+fixed palette.
 
 ## The badge parity contract
 

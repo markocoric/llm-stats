@@ -2,21 +2,35 @@ package com.llmstats.android.ui.settings
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.RadioButton
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,247 +42,422 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.llmstats.android.BuildConfig
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
-import com.llmstats.android.data.TokenStore
-import com.llmstats.android.domain.Badge
-import com.llmstats.android.domain.Format
-import com.llmstats.android.domain.BadgeMode
-import com.llmstats.android.domain.ProviderCatalog
-import com.llmstats.android.domain.Summary
 import com.llmstats.android.data.summaryOrNull
+import com.llmstats.android.domain.Badge
+import com.llmstats.android.domain.BadgeMode
+import com.llmstats.android.domain.Format
+import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.notify.QuotaNotifier
 import com.llmstats.android.sync.SyncScheduler
 
+private enum class PrefDialog { BadgeMode, Provider, Account, Interval }
+
 /**
- * Configuration for the badge and the connection.
+ * Material 3 preference screen.
  *
- * Every change repaints the badge immediately: waiting up to 15 minutes to see the
- * effect of picking a different account is indistinguishable from a broken app.
+ * Uses the platform pattern instead of a custom scrolling Column: one Scaffold
+ * owns the insets (see AppRoot), a TopAppBar owns the back arrow, and content is a
+ * LazyColumn of ListItems with section headers, switches and single-choice dialogs.
+ * All text colours are explicit so the fixed dashboard palette cannot leave
+ * dark-on-dark or white-on-white labels.
+ *
+ * Settings are observed through `SettingsStore.state`, so a change recomposes the
+ * row that shows the current value instead of relying on an incidental redraw.
  */
 @Composable
 fun SettingsScreen(
+    modifier: Modifier = Modifier,
     repository: SummaryRepository,
     settings: SettingsStore,
-    onBack: () -> Unit,
     onReconfigure: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by repository.state.collectAsState()
+    val current by settings.state.collectAsState()
     val summary = state.summaryOrNull
-    val current = settings.current
+    var dialog by remember { mutableStateOf<PrefDialog?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    val mode = BadgeMode.fromStorageKey(current.badgeMode)
+    val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    val batteryExempt = isIgnoringBatteryOptimizations(context)
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 8.dp),
     ) {
-        Text("Badge", style = MaterialTheme.typography.titleMedium)
+        item { SectionHeader("Badge") }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "What to show",
+                summary = mode.title,
+                onClick = { dialog = PrefDialog.BadgeMode },
+            )
+        }
+        if (mode == BadgeMode.PREFERRED_PROVIDER) {
+            item {
+                val provider = current.preferredProvider
+                PreferenceRow(
+                    icon = Icons.Filled.Person,
+                    title = "Preferred provider",
+                    summary = if (provider.isBlank()) "None" else ProviderCatalog.title(provider),
+                    onClick = { dialog = PrefDialog.Provider },
+                )
+            }
+        }
+        if (mode == BadgeMode.ACCOUNT) {
+            item {
+                val accountId = current.preferredAccountId
+                val label = summary?.accounts?.firstOrNull { it.id == accountId }?.label
+                PreferenceRow(
+                    icon = Icons.Filled.Person,
+                    title = "Preferred account",
+                    summary = label ?: "None",
+                    onClick = { dialog = PrefDialog.Account },
+                )
+            }
+        }
+        item { BadgePreviewCard(badge = previewBadge(mode, current, summary)) }
 
-        Picker(
-            label = "What to show",
-            options = BadgeMode.entries.map { it.storageKey to it.title },
-            selected = settings.mode.storageKey,
-        ) { key ->
-            settings.update { it.copy(badgeMode = key) }
-            repaint(context, repository)
+        item { SectionHeader("Sync") }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Refresh,
+                title = "Sync interval",
+                summary = "${current.intervalMinutes} min",
+                onClick = { dialog = PrefDialog.Interval },
+            )
+        }
+        item {
+            InfoText(
+                "The server re-polls providers every 5 minutes; the badge is at worst " +
+                    "that plus this interval old. Android defers background work to " +
+                    "save battery, so exact freshness is not promised.",
+            )
         }
 
-        if (settings.mode == BadgeMode.PREFERRED_PROVIDER) {
-            val providers = buildList {
-                add("" to "None")
-                summary?.accounts?.map { it.provider }?.distinct()?.sorted()?.forEach {
-                    add(it to ProviderCatalog.title(it))
-                }
+        item { SectionHeader("Notifications") }
+        item {
+            SwitchRow(
+                icon = Icons.Filled.Notifications,
+                title = "Warning alerts",
+                subtitle = "One notice per account per day when it drops below its threshold.",
+                checked = current.alertsEnabled,
+                onChange = { enabled -> settings.update { it.copy(alertsEnabled = enabled) } },
+            )
+        }
+        item {
+            SwitchRow(
+                icon = Icons.Filled.Lock,
+                title = "Keep the badge (pin)",
+                subtitle = "Android lets you swipe away even a permanent notification, so " +
+                    "this puts it straight back. After three quick swipes it stops until " +
+                    "the next sync, so insisting still works.",
+                checked = current.repinAfterDismissal,
+                onChange = { enabled -> settings.update { it.copy(repinAfterDismissal = enabled) } },
+            )
+        }
+        if (!notificationsEnabled) {
+            item {
+                StatusRow(
+                    icon = Icons.Filled.Warning,
+                    text = "Notifications are disabled for this app, so the badge cannot appear.",
+                    isError = true,
+                )
             }
-            Picker(
-                label = "Preferred provider",
-                options = providers,
-                selected = current.preferredProvider,
-            ) { value ->
+            item {
+                PreferenceRow(
+                    icon = Icons.Filled.Settings,
+                    title = "Open notification settings",
+                    onClick = { openNotificationSettings(context) },
+                )
+            }
+        }
+        if (!batteryExempt) {
+            item {
+                InfoText(
+                    "Battery optimisation can delay or stop sync on aggressive devices " +
+                        "(Xiaomi, Huawei, Samsung). If the badge goes stale, allow " +
+                        "llm-stats to run in the background.",
+                )
+            }
+            item {
+                PreferenceRow(
+                    icon = Icons.Filled.Warning,
+                    title = "Battery optimisation settings",
+                    onClick = { openBatterySettings(context) },
+                )
+            }
+        }
+
+        item { SectionHeader("Connection") }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "Server",
+                summary = current.serverUrl.ifBlank { "not set" },
+                onClick = onReconfigure,
+            )
+        }
+        item {
+            InfoText(
+                "Token is stored in the Android Keystore · app ${BuildConfig.VERSION_NAME} · " +
+                    "last sync ${Format.relative(summary?.generatedAt.orEmpty())}",
+            )
+        }
+        item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Warning,
+                title = "Change server",
+                onClick = onReconfigure,
+            )
+        }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Lock,
+                title = "Sign out",
+                summary = "Clears the token and cached data on this device",
+                onClick = { repository.signOut() },
+                isDestructive = true,
+            )
+        }
+        item { Spacer(modifier = Modifier.height(32.dp)) }
+    }
+
+    when (val open = dialog) {
+        null -> Unit
+        PrefDialog.BadgeMode -> SingleChoiceDialog(
+            title = "What to show",
+            options = BadgeMode.entries.map { it.storageKey to it.title },
+            selected = mode.storageKey,
+            onSelect = { key ->
+                settings.update { it.copy(badgeMode = key) }
+                repaint(context, repository)
+            },
+            onDismiss = { dialog = null },
+        )
+
+        PrefDialog.Provider -> SingleChoiceDialog(
+            title = "Preferred provider",
+            options = buildList {
+                add("" to "None")
+                summary?.accounts
+                    ?.map { it.provider }
+                    ?.distinct()
+                    ?.sorted()
+                    ?.forEach { add(it to ProviderCatalog.title(it)) }
+            },
+            selected = current.preferredProvider,
+            onSelect = { value ->
                 settings.update { it.copy(preferredProvider = value) }
                 repaint(context, repository)
-            }
-        }
+            },
+            onDismiss = { dialog = null },
+        )
 
-        if (settings.mode == BadgeMode.ACCOUNT) {
-            val accounts = buildList {
+        PrefDialog.Account -> SingleChoiceDialog(
+            title = "Preferred account",
+            options = buildList {
                 add("" to "None")
                 summary?.accounts?.forEach { add(it.id to it.label) }
-            }
-            Picker(
-                label = "Preferred account",
-                options = accounts,
-                selected = current.preferredAccountId,
-            ) { value ->
+            },
+            selected = current.preferredAccountId,
+            onSelect = { value ->
                 settings.update { it.copy(preferredAccountId = value) }
                 repaint(context, repository)
-            }
-        }
-
-        previewBadge(settings, summary)?.let {
-            Text(
-                text = "Badge preview: $it",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-
-        Text("Sync", style = MaterialTheme.typography.titleMedium)
-
-        Picker(
-            label = "Interval",
-            options = SettingsStore.allowedIntervals.map {
-                it.toString() to "$it min (platform minimum is 15)"
             },
+            onDismiss = { dialog = null },
+        )
+
+        PrefDialog.Interval -> SingleChoiceDialog(
+            title = "Sync interval",
+            options = SettingsStore.allowedIntervals.map { it.toString() to "$it min" },
             selected = current.intervalMinutes.toString(),
-        ) { value ->
-            settings.update { it.copy(intervalMinutes = value.toIntOrNull() ?: 15) }
-            SyncScheduler.ensurePeriodic(context)
-        }
-        Text(
-            text = "The server re-polls providers every 5 minutes; the badge is at " +
-                "worst that plus this interval old. Exact freshness is not claimed " +
-                "because Android defers background work to save battery.",
-            style = MaterialTheme.typography.bodySmall,
+            onSelect = { value ->
+                settings.update { it.copy(intervalMinutes = value.toIntOrNull() ?: 15) }
+                SyncScheduler.ensurePeriodic(context)
+            },
+            onDismiss = { dialog = null },
         )
-
-        Text("Notifications", style = MaterialTheme.typography.titleMedium)
-
-        ToggleRow(
-            title = "Warning alerts",
-            subtitle = "One notice per account per day when it drops below its threshold.",
-            checked = current.alertsEnabled,
-        ) { enabled -> settings.update { it.copy(alertsEnabled = enabled) } }
-
-        ToggleRow(
-            title = "Keep the badge (pin)",
-            subtitle = "Android lets you swipe away even a permanent notification, so " +
-                "this puts it straight back. After three quick swipes it stops until " +
-                "the next sync, so insisting still works.",
-            checked = current.repinAfterDismissal,
-        ) { enabled -> settings.update { it.copy(repinAfterDismissal = enabled) } }
-
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            Text(
-                text = "Notifications are disabled for this app, so the badge cannot " +
-                    "appear at all.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Button(onClick = { openNotificationSettings(context) }) {
-                Text("Open notification settings")
-            }
-        }
-
-        if (!isIgnoringBatteryOptimizations(context)) {
-            Text(
-                text = "Battery optimisation can delay or stop sync on aggressive " +
-                    "devices (Xiaomi, Huawei, Samsung). If the badge goes stale, " +
-                    "allow llm-stats to run in the background.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Button(onClick = { openBatterySettings(context) }) {
-                Text("Disable battery optimisation")
-            }
-        }
-
-        Text("Connection", style = MaterialTheme.typography.titleMedium)
-
-        Text(
-            text = "Server: " + current.serverUrl.ifBlank { "not set" } +
-                " · token stored in the Android Keystore",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(
-            text = "App ${BuildConfig.VERSION_NAME} · " +
-                "last sync ${Format.relative(summary?.generatedAt.orEmpty())}",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onReconfigure) { Text("Change server") }
-            TextButton(onClick = { repository.signOut() }) { Text("Sign out") }
-        }
-
-        Button(onClick = onBack, modifier = Modifier.padding(top = 8.dp)) {
-            Text("Back to status")
-        }
     }
 }
 
-/**
- * Option list built from stable Material 3 primitives.
- *
- * `ExposedDropdownMenuBox`/`MenuAnchorType` are experimental in the pinned
- * material3 version, and an API that can change shape under us is a bad basis for
- * the screen that configures the badge. Radio rows are stable, keyboard/TalkBack
- * accessible, and show every option without a popup.
- */
 @Composable
-private fun Picker(
-    label: String,
-    options: List<Pair<String, String>>,
-    selected: String,
-    onSelect: (String) -> Unit,
+private fun SectionHeader(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp),
+    )
+}
+
+/** Standard single-line preference with an optional current-value summary. */
+@Composable
+private fun PreferenceRow(
+    icon: ImageVector,
+    title: String,
+    summary: String? = null,
+    onClick: () -> Unit,
+    isDestructive: Boolean = false,
 ) {
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
-        for ((value, title) in options) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelect(value) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = value == selected, onClick = { onSelect(value) })
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(title, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+    val contentColor = if (isDestructive) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurface
     }
+    ListItem(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        leadingContent = {
+            Icon(icon, contentDescription = null, tint = contentColor)
+        },
+        headlineContent = {
+            Text(title, color = contentColor)
+        },
+        supportingContent = summary?.let {
+            { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        },
+    )
 }
 
+/** Standard switch preference: both the row and the switch toggle it. */
 @Composable
-private fun ToggleRow(
+private fun SwitchRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
+    ListItem(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        headlineContent = { Text(title, color = MaterialTheme.colorScheme.onSurface) },
+        supportingContent = {
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+        trailingContent = {
+            Switch(checked = checked, onCheckedChange = onChange)
+        },
+    )
+}
+
+@Composable
+private fun StatusRow(icon: ImageVector, text: String, isError: Boolean) {
+    val color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Icon(icon, contentDescription = null, tint = color)
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }
 
-private fun previewBadge(settings: SettingsStore, summary: Summary?): String? {
+@Composable
+private fun InfoText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun BadgePreviewCard(badge: String?) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Badge preview",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = badge ?: "—",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+/** Material 3 single-choice preference dialog (the platform's ListPreference). */
+@Composable
+private fun SingleChoiceDialog(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, color = MaterialTheme.colorScheme.onSurface) },
+        text = {
+            Column {
+                for ((value, label) in options) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSelect(value)
+                                onDismiss()
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = value == selected,
+                            onClick = {
+                                onSelect(value)
+                                onDismiss()
+                            },
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(label, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+private fun previewBadge(
+    mode: BadgeMode,
+    current: SettingsStore.Settings,
+    summary: com.llmstats.android.domain.Summary?,
+): String? {
     summary ?: return null
     return Badge.value(
-        mode = settings.mode,
+        mode = mode,
         summary = summary,
-        preferredProvider = settings.current.preferredProvider,
-        preferredAccountId = settings.current.preferredAccountId,
+        preferredProvider = current.preferredProvider,
+        preferredAccountId = current.preferredAccountId,
     )
 }
 
@@ -278,7 +467,6 @@ private fun repaint(context: Context, repository: SummaryRepository) {
 }
 
 private fun openNotificationSettings(context: Context) {
-    // ACTION_APP_NOTIFICATION_SETTINGS is API 26, which is this app's minSdk.
     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     runCatching { context.startActivity(intent) }
@@ -293,8 +481,6 @@ private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
 @Suppress("BatteryLife") // Explicit, explained user action — no silent request.
 private fun openBatterySettings(context: Context) {
     runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-        )
+        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 }
