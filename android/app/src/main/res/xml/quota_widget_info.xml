@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Both initialLayout and previewLayout are plain framework layouts from this app,
+  with no library styles or vector preview drawables: HyperOS renders a generic
+  "robot + download" placeholder when it cannot inflate either one.
+-->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
+    android:initialLayout="@layout/widget_initial"
+    android:previewLayout="@layout/widget_preview"
     android:maxResizeWidth="320dp"
     android:minHeight="40dp"
     android:minWidth="110dp"
-    android:previewImage="@drawable/ic_stat_quota"
-    android:initialLayout="@layout/glance_default_loading_layout"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="2"
     android:targetCellHeight="1"

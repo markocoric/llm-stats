@@ -70,6 +70,26 @@ pin-baseline paths observable.
    device". The script now rejects that explicitly and accepts `--serial` /
    `ANDROID_SERIAL`.
 
+## Widget placeholder on HyperOS (2026-12-10)
+
+After placing the widget, HyperOS rendered a generic green Android robot with a
+download button instead of the Glance content. `dumpsys appwidget` showed a
+`RemoteViews` had been delivered and `androidx.glance.session.SessionWorker` had
+run, so this was the launcher failing to inflate the layout, not a missing update.
+
+Two changes, both verified at the resource level
+(`initialLayout=#7f0a0492` == `layout/widget_initial` in `aapt2 dump resources`):
+
+- `initialLayout` now points at our own `res/layout/widget_initial.xml`, which uses
+  only framework attributes. Glance's default loading layout references
+  `@style/Glance.AppWidget.Background.Loading` from the library AAR, and that
+  layout is inflated in the **launcher** process through `RemoteViews`.
+- `previewLayout` is now a real static layout (`widget_preview.xml`) and the
+  vector `previewImage` was removed; HyperOS's picker was using its generic
+  fallback for that too.
+
+Visual confirmation still needs an unlocked home screen.
+
 ## Still not verified
 
 - Widget actually placed on a home screen and rendered at 2×1 and 4×2.
