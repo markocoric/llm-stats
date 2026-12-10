@@ -1,0 +1,81 @@
+# Android device verification — 2026-12-10
+
+First run on real hardware. Everything below was observed on the device, not
+inferred from JVM tests.
+
+## Device
+
+| | |
+|---|---|
+| Model | Xiaomi `2512BPNDAG` (codename `nezha`) |
+| OS | Android **17**, API **37** |
+| Skin | HyperOS **V816** |
+| Display | 1200×2608 |
+| Connection | USB + `adb reverse tcp:8080 tcp:8080` |
+
+The app was pointed at the developer's local `http://127.0.0.1:8080` server
+(debug build only; the release network config forbids cleartext), so no VPS,
+domain or TLS was needed to exercise the full pipeline. Five live accounts were
+served: Ollama Personal, DeepSeek PAYG, QwenCloud Private, Ollama Company and
+Ollama Backup.
+
+## Command
+
+```bash
+./scripts/android-device-smoke.sh --fresh --mode account --account <id>
+```
+
+`--fresh` clears app data first, which is what makes the first-sync alert and
+pin-baseline paths observable.
+
+## Results
+
+| Check | Observed |
+|---|---|
+| Badge posted | `id=1001`, channel `quota_badge`, importance 2 (LOW), flags `ONGOING_EVENT\|ONLY_ALERT_ONCE\|SILENT`, `deleteIntent` present, 1 action |
+| Badge text, Ollama Personal pinned | `O 97% · 44%` |
+| Badge text, QwenCloud Private pinned | `Q 51%` |
+| Collapsed second line | `5 accounts · 62.5 USD · synced just now` |
+| Expanded body | `android.bigText` contains all account rows with windows, secondary balances, warnings and reset countdowns |
+| Parity with macOS | macOS menu bar showed `O 97% · 44%` — **identical**. Note the two clients used *different servers* (`https://llm.coricfamily.com` vs local `127.0.0.1:8080`) with different account UUIDs tracking the same underlying subscription, which makes the match stronger, not weaker |
+| Widget provider | Registered in `dumpsys appwidget`: `com.llmstats.android/.widget.QuotaWidgetReceiver` |
+| Alert on first sync | **Was broken, fixed**: no `NotificationRecord` for `quota_alerts` after a fresh install |
+| Swipe #1 | Delete intent fired (`dismissalCount: 1`), badge still posted 2 s later → repost works |
+| Swipes #1–#4 | `dismissalCount: 4`, badge record gone → suppression works on a real gesture, not only a broadcast |
+| "Hide until next sync" | Badge record count 0 |
+| Refresh after suppression | Badge restored with `Q 51%`, burst counter reset |
+| WorkManager | A sync completed despite `SmartPower: com.llmstats.android background->idle(3002ms)` |
+
+## Defects found on device and fixed
+
+1. **First-sync heads-up.** `AlertNotifier` treated "never seen" as a
+   `false → true` warning transition, so an account already at 0 USD produced a
+   HIGH-importance heads-up covering the top of the status screen immediately after
+   install. `AlertLog` now persists each account's last `is_warning` state in a
+   separate file; the first observation is a baseline. Stale alerts left by
+   `pm clear` are cancelled too.
+
+2. **Collapsed line showed one account's whole row.** It now shows a real summary
+   while the full list stays in `BigTextStyle`.
+
+3. **`adb install -r -g` fails on HyperOS** with
+   `SecurityException: INSTALL_GRANT_RUNTIME_PERMISSIONS`. The smoke script
+   installs without `-g` and grants `POST_NOTIFICATIONS` explicitly.
+
+4. **`INSTALL_FAILED_USER_RESTRICTED`** until HyperOS's *Install via USB* /
+   *USB debugging (Security settings)* toggle is enabled (requires a signed-in Mi
+   account, a SIM and network access).
+
+5. **An emulator left running** made every `adb` call fail with "more than one
+   device". The script now rejects that explicitly and accepts `--serial` /
+   `ANDROID_SERIAL`.
+
+## Still not verified
+
+- Widget actually placed on a home screen and rendered at 2×1 and 4×2.
+- Quick Settings tile added and its subtitle/state on API 37 (the API was
+  reworked in API 37; the app compiles against 36).
+- The 15-minute periodic sync surviving a long idle period and a reboot on
+  HyperOS. `SmartPower` shows the app is moved to idle quickly, so this needs an
+  explicit battery-optimisation exemption and an overnight check.
+- Any part of the app against the public HTTPS deployment.
