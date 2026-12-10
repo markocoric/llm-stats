@@ -62,6 +62,29 @@ app/src/main/kotlin/com/llmstats/android/
 `domain/` has no Android imports. It is the badge contract, and it is what the tests
 drive.
 
+## Pointing the app at a server
+
+No host or token is committed to this repository.
+
+- **Build-time URL prefill:** set `llmStats.defaultServerUrl=https://your-host` in
+  the gitignored `android/local.properties` (or pass
+  `-PllmStatsDefaultServerUrl=...`). It becomes `BuildConfig.DEFAULT_SERVER_URL`
+  and the setup screen starts with that value; only the token needs typing. The
+  token is entered at runtime and stored in the Android Keystore.
+- **Smoke test:** `./scripts/android-device-smoke.sh --preflight` verifies the
+  server and token **without a device**. Supply them through the environment,
+  never through the repo:
+
+  ```bash
+  LLM_STATS_SERVER_URL=https://your-host \
+  LLM_STATS_TOKEN=... ./scripts/android-device-smoke.sh --preflight
+  ```
+
+  `--token-file /path/to/file` and `LLM_STATS_TOKEN_FILE` work too. With no
+  `--url`, the script prefers a live local `make run`, then
+  `llmStats.defaultServerUrl` from `local.properties`, and fails clearly if
+  neither exists. The token is never printed and never a command-line argument.
+
 ## Navigation
 
 A single `Scaffold` in `AppRoot` owns Status, Settings and Setup. Its `TopAppBar`

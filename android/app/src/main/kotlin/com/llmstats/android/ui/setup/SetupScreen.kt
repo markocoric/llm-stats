@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import com.llmstats.android.BuildConfig
 import com.llmstats.android.data.ApiClient
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.TokenStore
@@ -46,7 +47,11 @@ fun SetupScreen(
     onDone: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var url by remember { mutableStateOf(settings.current.serverUrl) }
+    var url by remember {
+        mutableStateOf(
+            settings.current.serverUrl.ifBlank { BuildConfig.DEFAULT_SERVER_URL },
+        )
+    }
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,6 +10,18 @@ plugins {
 // Version single source of truth lives in gradle.properties, mirroring the
 // repo's Makefile approach (the server reads its version from Cargo.toml).
 val versionName = providers.gradleProperty("VERSION_NAME").get()
+// Optional: prefill the setup screen with a self-hosted server URL. Read from a
+// gitignored `local.properties` (`llmStats.defaultServerUrl=...`) or a Gradle
+// property (`-PllmStatsDefaultServerUrl=...`). Never put a token here;
+// credentials are entered at runtime and live in the Android Keystore. Leave it
+// empty to keep the setup screen blank, as for a public build.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val defaultServerUrl = providers.gradleProperty("llmStatsDefaultServerUrl").orNull
+    ?: localProperties.getProperty("llmStats.defaultServerUrl")
+    ?: ""
 val versionCode = providers.gradleProperty("VERSION_CODE").get().toInt()
 
 android {
@@ -30,6 +44,7 @@ android {
         // build, never skip silently.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "VERSION_NAME", "\"$versionName\"")
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
     }
 
     buildTypes {

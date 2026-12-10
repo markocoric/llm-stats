@@ -63,6 +63,20 @@ capped at six rows with `+N more`. `expandedRows` is pure Kotlin so ordering,
 the cap and a "every row stays short" regression guard are unit-tested on the JVM.
 Visual confirmation on the device is still pending (adb disconnected).
 
+## Production preflight (remote, 2026-12-10)
+
+With the phone disconnected and the local daemon uninstalled, the smoke script
+gained a `--preflight` mode that verifies `health` and `summary` over HTTPS using
+a token supplied through `LLM_STATS_TOKEN` / `LLM_STATS_TOKEN_FILE`. Ran against
+the production deployment: HTTP 200, 6 accounts (Ollama Personal, Qwen Personal,
+DeepSeek Personal, MiMo Personal, Ollama Company, Ollama Backup). No device was
+touched. The token is not stored in the repository and was deleted from the
+temporary file after the check.
+
+The debug APK can also prefill the production host from the gitignored
+`android/local.properties` (`llmStats.defaultServerUrl`), so only the token has
+to be entered on the device.
+
 ## Defects found on device and fixed
 
 1. **First-sync heads-up.** `AlertNotifier` treated "never seen" as a

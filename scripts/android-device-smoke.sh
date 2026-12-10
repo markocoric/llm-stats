@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
 # End-to-end smoke test of the Android debug build against a live llm-stats server.
 #
-#   ./scripts/android-device-smoke.sh                      # local server via adb reverse
-#   ./scripts/android-device-smoke.sh --url https://stats.example.com
-#   ./scripts/android-device-smoke.sh --url http://192.168.1.20:8080 --allow-http
+#   ./scripts/android-device-smoke.sh --preflight     # no phone needed
+#   ./scripts/android-device-smoke.sh                  # local server via adb reverse
+#   LLM_STATS_SERVER_URL=https://host LLM_STATS_TOKEN=... ./scripts/android-device-smoke.sh
+#   ./scripts/android-device-smoke.sh --url https://host --token-file /path/to/token
 #
-# The token is never printed and never a command-line argument (it would land in the
-# process list). It is passed through an intent extra into the app's own debug-only
-# configuration path, which is why no screen coordinates or IME assumptions are
-# involved.
+# The token is never printed, never a command-line argument (it would land in the
+# process list) and never stored in the repository. It is passed through an intent
+# extra into the app's own debug-only configuration path, which is why no screen
+# coordinates or IME assumptions are involved.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG=com.llmstats.android
 MAIN="$PKG/.ui.MainActivity"
 SERVER_URL=""
-TOKEN_FILE="$ROOT/.env"
+TOKEN_FILE=""
 ALLOW_HTTP=0
 FRESH=0
+PREFLIGHT=0
 BADGE_MODE=""
 PREFERRED_ACCOUNT=""
 SERIAL="${ANDROID_SERIAL:-}"
+TMP_TOKEN=""
+
+cleanup() {
+    if [ -n "$TMP_TOKEN" ]; then
+        rm -f "$TMP_TOKEN"
+    fi
+    return 0
+}
+trap cleanup EXIT
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -31,7 +42,8 @@ while [ $# -gt 0 ]; do
         --mode) BADGE_MODE="${2:?}"; shift 2 ;;
         --account) PREFERRED_ACCOUNT="${2:?}"; shift 2 ;;
         --fresh) FRESH=1; shift ;;
-        -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --preflight) PREFLIGHT=1; shift ;;
+        -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -39,6 +51,87 @@ done
 log() { printf '==> %s\n' "$*"; }
 fail() { echo "error: $*" >&2; exit 1; }
 
+# --- Resolve the server -------------------------------------------------------
+# A locally running `make run` wins only when it actually answers; otherwise the
+# caller must point at a real deployment. No personal domain is baked in.
+if [ -z "$SERVER_URL" ]; then
+    SERVER_URL="${LLM_STATS_SERVER_URL:-}"
+    if [ -n "$SERVER_URL" ]; then
+        log "using LLM_STATS_SERVER_URL"
+    elif curl -fsS -m 2 http://127.0.0.1:8080/api/v1/health >/dev/null 2>&1; then
+        SERVER_URL="http://127.0.0.1:8080"
+        log "local server detected at $SERVER_URL"
+    elif [ -f "$ROOT/android/local.properties" ]; then
+        # Same machine-local file the Android build uses to prefill the setup
+        # screen. No personal domain is committed to the repository.
+        SERVER_URL=$(sed -n 's/^llmStats.defaultServerUrl=\(.*\)$/\1/p' \
+            "$ROOT/android/local.properties" | head -n1)
+        [ -n "$SERVER_URL" ] || \
+            fail "no server: start 'make run', pass --url, set LLM_STATS_SERVER_URL, or add llmStats.defaultServerUrl to android/local.properties"
+        log "using llmStats.defaultServerUrl from local.properties"
+    else
+        fail "no server: start 'make run', or pass --url / set LLM_STATS_SERVER_URL"
+    fi
+fi
+SERVER_URL="${SERVER_URL%/}"
+
+case "$SERVER_URL" in
+    https://*) : ;;
+    http://*)
+        [ "$ALLOW_HTTP" = "1" ] || log "note: cleartext $SERVER_URL works only in a DEBUG build" ;;
+    *) fail "--url must start with http:// or https://" ;;
+esac
+
+# --- Resolve the token --------------------------------------------------------
+# Priority: explicit file > env file > env value > the repo's local .env (only for
+# a loopback server, where it is the matching development token.
+if [ -z "$TOKEN_FILE" ]; then
+    TOKEN_FILE="${LLM_STATS_TOKEN_FILE:-}"
+fi
+if [ -z "$TOKEN_FILE" ] && [ -n "${LLM_STATS_TOKEN:-}" ]; then
+    TMP_TOKEN="$(mktemp)"; chmod 600 "$TMP_TOKEN"
+    printf '%s' "$LLM_STATS_TOKEN" > "$TMP_TOKEN"
+    TOKEN_FILE="$TMP_TOKEN"
+fi
+if [ -z "$TOKEN_FILE" ]; then
+    case "$SERVER_URL" in
+        http://127.0.0.1*|http://localhost*) TOKEN_FILE="$ROOT/.env" ;;
+        *) fail "no token: pass --token-file, or set LLM_STATS_TOKEN_FILE / LLM_STATS_TOKEN" ;;
+    esac
+fi
+
+[ -f "$TOKEN_FILE" ] || fail "token file not found: $TOKEN_FILE"
+TOKEN=$(sed -n 's/^CLIENT_API_TOKEN=\(.*\)$/\1/p' "$TOKEN_FILE" | head -n1)
+if [ -z "$TOKEN" ]; then
+    TOKEN=$(head -n1 "$TOKEN_FILE" | tr -d '[:space:]')
+fi
+[ ${#TOKEN} -ge 16 ] || fail "token shorter than 16 characters (got ${#TOKEN})"
+log "token loaded from $TOKEN_FILE (${#TOKEN} chars, value not printed)"
+
+# --- Preflight: verify the server and token without a device ------------------
+health=$(curl -sS -m 10 -o /dev/null -w "%{http_code}" "$SERVER_URL/api/v1/health" || true)
+[ "$health" = "200" ] || fail "health check failed at $SERVER_URL/api/v1/health (HTTP ${health:-no response})"
+
+summary=$(curl -sS -m 10 -H "authorization: Bearer $TOKEN" "$SERVER_URL/api/v1/summary" || true)
+printf '%s' "$summary" | python3 -c "
+import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print('  ERROR: summary is not valid JSON — wrong server or rejected token')
+    raise SystemExit(1)
+print('  server:   $SERVER_URL')
+print('  accounts:', len(d.get('accounts',[])))
+for a in d.get('accounts',[]):
+    l=a.get('latest') or {}
+    print('   ', a['id'], '|', a['provider'], '|', a['label'], '|', l.get('unit'), l.get('remaining'))
+" || fail "could not read $SERVER_URL/api/v1/summary with this token"
+if [ "$PREFLIGHT" = "1" ]; then
+    log "preflight OK — server and token are usable; no device touched"
+    exit 0
+fi
+
+# --- Device ------------------------------------------------------------------
 ADB="${ADB:-}"
 if [ -z "$ADB" ]; then
     for candidate in "$HOME/Library/Android/sdk/platform-tools/adb" "$(command -v adb 2>/dev/null || true)"; do
@@ -64,28 +157,10 @@ fi
 APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 [ -f "$APK" ] || fail "no debug APK; run: make android-build"
 
-if [ -z "$SERVER_URL" ]; then
-    SERVER_URL="http://127.0.0.1:8080"
-    log "no --url: using $SERVER_URL through adb reverse"
+if [[ "$SERVER_URL" == http://127.0.0.1:* ]] || [[ "$SERVER_URL" == http://localhost:* ]]; then
+    log "using adb reverse for the local server"
     "$ADB" reverse tcp:8080 tcp:8080 >/dev/null
 fi
-
-case "$SERVER_URL" in
-    https://*) : ;;
-    http://*)
-        [ "$ALLOW_HTTP" = "1" ] || log "note: cleartext $SERVER_URL works only in a DEBUG build"
-        ;;
-    *) fail "--url must start with http:// or https://" ;;
-esac
-
-# Read the token without ever echoing it.
-[ -f "$TOKEN_FILE" ] || fail "token file not found: $TOKEN_FILE"
-TOKEN=$(sed -n 's/^CLIENT_API_TOKEN=\(.*\)$/\1/p' "$TOKEN_FILE" | head -n1)
-if [ -z "$TOKEN" ]; then
-    TOKEN=$(cat "$TOKEN_FILE" | head -n1 | tr -d '[:space:]')
-fi
-[ ${#TOKEN} -ge 16 ] || fail "token shorter than 16 characters (got ${#TOKEN})"
-log "token loaded from $TOKEN_FILE (${#TOKEN} chars, value not printed)"
 
 if [ "$FRESH" = "1" ]; then
     log "fresh install: clearing app data (baseline-alert and pin state)"
@@ -119,17 +194,6 @@ if [ -n "$PREFERRED_ACCOUNT" ]; then
 fi
 "$ADB" shell "$start_cmd" >/dev/null
 sleep 6
-
-log "server response the app should be showing"
-curl -fsS -m 8 -H "authorization: Bearer $TOKEN" "$SERVER_URL/api/v1/summary" \
-    | python3 -c "
-import json,sys
-d=json.load(sys.stdin)
-print('  accounts:', len(d['accounts']))
-for a in d['accounts']:
-    l=a.get('latest') or {}
-    print('   ', a['provider'], '|', a['label'], '|', l.get('unit'), l.get('remaining'), '| windows', len(l.get('windows') or []))
-" 2>/dev/null || log "could not reach $SERVER_URL from this machine (device may still be syncing)"
 
 log "capturing screenshot and notification state"
 "$ADB" exec-out screencap -p > /tmp/android-smoke.png
