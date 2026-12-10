@@ -2,10 +2,12 @@ package com.llmstats.android.widget
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
+import androidx.glance.LocalSize
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
@@ -14,6 +16,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Column
@@ -52,6 +55,20 @@ import kotlinx.coroutines.launch
  */
 class QuotaWidget : GlanceAppWidget() {
 
+    /**
+     * Two layouts from one composable: a compact 2x1 shows the pinned badge plus
+     * the three most relevant accounts, while a larger placement lists them all.
+     * Under [SizeMode.Responsive], `LocalSize.current` is always one of the declared
+     * buckets rather than a launcher-specific exact size, which is what makes this
+     * reliable on HyperOS.
+     */
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(110.dp, 40.dp),
+            DpSize(250.dp, 110.dp),
+        ),
+    )
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.container
         val settings = container.settings
@@ -67,10 +84,14 @@ class QuotaWidget : GlanceAppWidget() {
             )
         }
 
-        val lines = detailLines(summary)
+        val lines = detailLines(summary, Int.MAX_VALUE)
 
         provideContent {
             GlanceTheme {
+                val size = LocalSize.current
+                val visibleLines = if (size.width >= 200.dp) lines else lines.take(MAX_COMPACT_LINES)
+                val visibleDetail = visibleLines.dropLast(1)
+                val syncLine = visibleLines.lastOrNull().orEmpty()
                 Column(
                     modifier = GlanceModifier
                         .fillMaxSize()
@@ -93,7 +114,7 @@ class QuotaWidget : GlanceAppWidget() {
                             ),
                         )
                     }
-                    for (line in lines) {
+                    for (line in visibleDetail + listOfNotNull(syncLine.takeIf { it.isNotEmpty() })) {
                         Text(
                             text = line,
                             style = TextStyle(
@@ -114,12 +135,12 @@ class QuotaWidget : GlanceAppWidget() {
         else -> "llm-stats"
     }
 
-    private fun detailLines(summary: Summary?): List<String> {
+    private fun detailLines(summary: Summary?, maxLines: Int): List<String> {
         if (summary == null) return emptyList()
         val ordered = summary.accounts.sortedWith(
             compareByDescending<AccountSummary> { it.isWarning }.thenBy { it.sortOrder },
         )
-        val lines = ordered.take(MAX_DETAIL_LINES).map { account ->
+        val lines = ordered.take(maxLines).map { account ->
             val snapshot = account.latest
             val value = snapshot?.remaining?.let { Format.value(it, snapshot.unit) } ?: "—"
             "${account.label}: $value"
@@ -142,7 +163,7 @@ class QuotaWidget : GlanceAppWidget() {
     }
 
     companion object {
-        private const val MAX_DETAIL_LINES = 3
+        private const val MAX_COMPACT_LINES = 4 // 3 accounts + the sync line
 
         /** Repaints every placed instance. Safe to call when none exist. */
         suspend fun pushAll(context: Context) {

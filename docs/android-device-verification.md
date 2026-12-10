@@ -105,7 +105,17 @@ back to `adb install -r` only when none exists), because every plain
 `adb install -r` would otherwise re-break the widget. `am force-stop com.miui.home`
 was used to drop the launcher's cached decision for the already-placed instance.
 
-Visual confirmation of the re-added widget still needs an unlocked home screen.
+Re-adding the widget after that still showed the placeholder, so the remaining
+suspicion is that HyperOS only trusts an install performed by its own package
+installer UI (not `pm install -i`). Next step: open
+`/sdcard/Download/llm-stats-debug.apk` from the Files app and install from there.
+
+**Widget content decision:** a compact 2x1 shows the pinned badge plus the three
+most relevant accounts (warnings first, then sort order); a larger 4x2 placement
+lists every account. Implemented with `SizeMode.Responsive` and
+`LocalSize.current`, so the choice is a stable bucket rather than an exact size
+reported by the launcher. The full list always remains in the expanded
+notification and the status screen.
 
 ## Still not verified
 
