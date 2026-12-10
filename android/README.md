@@ -62,6 +62,16 @@ app/src/main/kotlin/com/llmstats/android/
 `domain/` has no Android imports. It is the badge contract, and it is what the tests
 drive.
 
+## Colours
+
+The status screen uses the same palette as the web dashboard
+(`server/web/assets/styles.css`): fixed dark/light schemes instead of dynamic
+Monet colour (which rendered as flat grey on HyperOS), a 3dp left stripe in the
+provider accent, accent dots on group headers and account rows, and a progress
+bar in that accent. Warnings tint the card but keep the provider stripe. The
+per-provider hex values live in `ProviderCatalog.accent` and are shared by the
+badge, the notification and the dashboard.
+
 ## The badge parity contract
 
 `tests/badge-cases.json` at the repository root holds the expected badge strings.

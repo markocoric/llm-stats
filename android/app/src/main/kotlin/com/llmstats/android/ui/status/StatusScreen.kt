@@ -1,23 +1,34 @@
 package com.llmstats.android.ui.status
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -31,13 +42,21 @@ import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.planLabel
 import com.llmstats.android.domain.warningSubject
+import com.llmstats.android.theme.DashboardColors
+import com.llmstats.android.theme.dashboardWarnColor
+
+private val CardShape = RoundedCornerShape(16.dp)
+private val DotShape = CircleShape
 
 /**
  * Every account, grouped by provider, warnings first — the "opened" half of the
- * product, mirroring the macOS popover.
+ * product, mirroring the web dashboard.
  *
- * Rows are built from real text (not a custom RemoteView) so TalkBack reads them
- * correctly and a 200% font scale does not clip.
+ * Colour pattern is copied from `server/web/assets/styles.css`: a neutral card
+ * with a 3dp left border in the provider's accent, a small accent dot next to the
+ * group title and the account label, and a progress bar in that same accent.
+ * Warning/error states tint the card but keep the provider stripe, exactly as the
+ * dashboard does. Rows stay real text so TalkBack and large font scales work.
  */
 @Composable
 fun StatusScreen(
@@ -74,12 +93,7 @@ fun StatusScreen(
         ) {
             for ((provider, accounts) in groups) {
                 item(key = "header-$provider") {
-                    Text(
-                        text = ProviderCatalog.title(provider),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+                    ProviderHeader(provider = provider, count = accounts.size)
                 }
                 items(accounts.sortedBy { it.sortOrder }, key = { it.id }) { account ->
                     AccountCard(
@@ -105,6 +119,39 @@ fun StatusScreen(
     }
 }
 
+/** Mirrors `.provider-head`: accent dot, provider name, account count. */
+@Composable
+private fun ProviderHeader(provider: String, count: Int) {
+    val accent = DashboardColors.providerColor(provider)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(DotShape)
+                .background(accent),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = ProviderCatalog.title(provider),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
 @Composable
 private fun Banner(state: RenderState) {
     val message = when (state) {
@@ -121,6 +168,10 @@ private fun Banner(state: RenderState) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = DashboardColors.cardColor(isSystemInDarkTheme()),
+        ),
     ) {
         Text(
             text = message,
@@ -133,73 +184,112 @@ private fun Banner(state: RenderState) {
 @Composable
 private fun AccountCard(account: AccountSummary, highlighted: Boolean) {
     val snapshot = account.latest
+    val darkTheme = isSystemInDarkTheme()
+    val accent = DashboardColors.providerColor(account.provider)
+    val warning = account.isWarning
+    val error = snapshot != null && !snapshot.isOK
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Spacer(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(
-                            MaterialTheme.colorScheme.primary.copy(
-                                alpha = if (account.isWarning) 1f else 0.5f,
-                            ),
-                        ),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(account.label, style = MaterialTheme.typography.titleSmall)
-                    account.planLabel?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    // `.card.warning` uses a 6% warn tint; `.card.error` a danger-tinted border.
+    // Both keep `border-left-color: var(--provider)` from the dashboard.
+    val containerColor = when {
+        warning -> DashboardColors.warningCardColor(darkTheme)
+        else -> DashboardColors.cardColor(darkTheme)
+    }
+    val outlineColor = when {
+        error -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+        highlighted -> accent.copy(alpha = 0.7f)
+        else -> MaterialTheme.colorScheme.outline
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (highlighted) 2.dp else 1.dp,
+                color = outlineColor,
+                shape = CardShape,
+            ),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+    ) {
+        // Intrinsic height gives the stripe the full card height, like CSS
+        // `border-left: 3px`.
+        Row(
+            modifier = Modifier
+                .height(IntrinsicSize.Min)
+                .clip(CardShape),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(accent),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(DotShape)
+                            .background(accent),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(account.label, style = MaterialTheme.typography.titleSmall)
+                        account.planLabel?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            }
 
-            if (snapshot == null) {
-                Text(
-                    text = "No data yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                return@Column
-            }
+                if (snapshot == null) {
+                    Text(
+                        text = "No data yet",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    return@Column
+                }
 
-            if (!snapshot.isOK) {
-                Text(
-                    // The server already truncates and redacts this text; it is
-                    // rendered as plain text, never as markup.
-                    text = snapshot.errorMessage ?: "Provider error",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                return@Column
-            }
+                if (!snapshot.isOK) {
+                    Text(
+                        // The server already truncates and redacts this text; it is
+                        // rendered as plain text, never as markup.
+                        text = snapshot.errorMessage ?: "Provider error",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    return@Column
+                }
 
-            PrimaryLine(snapshot)
-            WindowLines(snapshot)
-            SecondaryLine(snapshot)
-            ResetLine(snapshot)
-            if (account.isWarning) {
-                Text(
-                    text = "⚠ " + (account.warningSubject ?: "below the warning threshold"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                PrimaryLine(snapshot, accent, warning)
+                WindowLines(snapshot)
+                SecondaryLine(snapshot)
+                ResetLine(snapshot)
+                if (warning) {
+                    Text(
+                        text = "⚠ " + (account.warningSubject ?: "below the warning threshold"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = dashboardWarnColor(),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PrimaryLine(snapshot: Snapshot) {
+private fun PrimaryLine(snapshot: Snapshot, accent: Color, warning: Boolean) {
     val primary = snapshot.remaining?.let { Format.value(it, snapshot.unit) } ?: "—"
     val description = "${snapshot.unit} remaining $primary"
 
@@ -219,33 +309,37 @@ private fun PrimaryLine(snapshot: Snapshot) {
             )
         }
     }
-    ProgressBar(snapshot)
+    ProgressBar(snapshot, accent, warning)
 }
 
+/** `.bar > span` gradient in the provider colour, warn-coloured on warnings. */
 @Composable
-private fun ProgressBar(snapshot: Snapshot) {
+private fun ProgressBar(snapshot: Snapshot, accent: Color, warning: Boolean) {
     val total = snapshot.limitTotal?.takeIf { it.isFinite() && it > 0 } ?: return
     val remaining = snapshot.remaining?.takeIf { it.isFinite() } ?: return
     val fraction = (remaining / total).toFloat().coerceIn(0f, 1f)
+    val barColor = if (warning) dashboardWarnColor() else accent
 
-    Spacer(
+    Box(
         modifier = Modifier
+            .padding(top = 6.dp)
             .fillMaxWidth()
             .height(6.dp)
-            .padding(top = 6.dp)
             .clip(RoundedCornerShape(3.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    )
-    Spacer(
-        modifier = Modifier
-            .fillMaxWidth(fraction)
-            .height(6.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(
-                if (fraction < 0.2f) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
-            ),
-    )
+            .background(DashboardColors.trackColor(isSystemInDarkTheme())),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(3.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(barColor.copy(alpha = 0.78f), barColor),
+                    ),
+                ),
+        )
+    }
 }
 
 @Composable
