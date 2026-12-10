@@ -69,6 +69,19 @@ changes title and actions per screen, and `contentPadding` is passed to every
 screen so edge-to-edge content never sits under the status or navigation bar.
 Settings uses the platform back arrow plus `BackHandler`; Setup adds `imePadding`.
 
+## Notification
+
+Collapsed: the pinned badge plus a compact summary line
+(`6 accounts · 55.8 USD · synced just now`).
+
+Expanded: `NotificationCompat.InboxStyle`, one short row per account with a bold
+label, a provider-coloured dot (or a warning glyph) and the value with any extra
+PERCENT windows as short numbers. Full secondary balances, plan labels and reset
+countdowns stay in the status screen, not in the shade — a `BigTextStyle` line
+carrying all of them wrapped into unreadable multi-line paragraphs. Warnings are
+listed first and coloured; the list is capped at six rows with an explicit
+`+N more` line.
+
 ## Colours
 
 The status screen uses the same palette as the web dashboard

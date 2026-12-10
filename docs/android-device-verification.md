@@ -52,6 +52,17 @@ pin-baseline paths observable.
 | Refresh after suppression | Badge restored with `Q 51%`, burst counter reset |
 | WorkManager | A sync completed despite `SmartPower: com.llmstats.android background->idle(3002ms)` |
 
+## Expanded notification readability (2026-12-10)
+
+A screenshot of the expanded badge showed the old `BigTextStyle` body: each
+account was one long ` · `-separated sentence (label, value, secondary balance,
+plan, warning text, reset), so six accounts wrapped into a dozen visual lines.
+Replaced with `InboxStyle`: one short row per account, bold label,
+provider-coloured dot, compact percent windows, warnings first and coloured,
+capped at six rows with `+N more`. `expandedRows` is pure Kotlin so ordering,
+the cap and a "every row stays short" regression guard are unit-tested on the JVM.
+Visual confirmation on the device is still pending (adb disconnected).
+
 ## Defects found on device and fixed
 
 1. **First-sync heads-up.** `AlertNotifier` treated "never seen" as a
