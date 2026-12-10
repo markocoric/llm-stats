@@ -1,8 +1,8 @@
 package com.llmstats.android.domain
 
 /**
- * The compact metric shown by the persistent notification, the widget and the
- * Quick Settings tile.
+ * The compact metric shown by the persistent notification and the Quick Settings
+ * tile.
  *
  * This is a direct port of `MenuBarBadge` in `macos/Sources/LLMStatsMenuBar/`
  * and both implementations are pinned by `tests/badge-cases.json`. Keep the

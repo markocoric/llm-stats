@@ -399,14 +399,14 @@ Not yet verified: any run on a device or against a live HTTPS endpoint.
   `/api/v1` contract and the same `CLIENT_API_TOKEN` bearer as macOS.
 - **Persistent notification** carries the pinned metric (same badge modes as the
   menu bar), the opened screen lists all accounts. Android cannot draw text in
-  the status bar, so a Glance widget and a Quick Settings tile reuse the same
-  badge code for the "always visible" cases.
+  the status bar, so a Quick Settings tile reuses the same badge code for the
+  "always visible" case.
 - **WorkManager (15/30/60 min, default 15) + expedited on demand — v0.1 has no
   foreground service at all:** Android 15+ caps `dataSync` services at 6 h/24 h
   and Android 14+ lets users swipe `setOngoing` notifications away. An opt-in
   `specialUse` "live mode" is a later milestone.
 - Three surfaces, one source of truth: the persistent notification, a Glance
-  widget and a Quick Settings tile all render from the same published state,
+  Quick Settings tile render from the same published state,
   because Android cannot draw text in the status bar.
 - The badge logic is pinned by a shared vector file (`tests/badge-cases.json`) so
   Swift and Kotlin can never drift apart on the number users trust most.

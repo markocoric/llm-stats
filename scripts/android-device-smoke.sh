@@ -93,31 +93,10 @@ if [ "$FRESH" = "1" ]; then
 fi
 
 log "installing debug APK"
-# Two OEM constraints here:
-#  - No `-g`: Xiaomi/HyperOS rejects grant-all-at-install with a SecurityException
-#    unless the shell holds INSTALL_GRANT_RUNTIME_PERMISSIONS.
-#  - `adb install -r` leaves installerPackageName=null, and HyperOS then treats
-#    the app's widget as "not downloaded" -- a green Android robot with a download
-#    button instead of the real RemoteViews. Use `pm install -i` with a real
-#    installer package so the launcher will render the widget.
-installer="${APK_INSTALLER:-}"
-if [ -z "$installer" ]; then
-    for candidate in com.miui.global.packageinstaller com.android.vending \
-                     com.google.android.packageinstaller com.android.shell; do
-        if "$ADB" shell pm path "$candidate" >/dev/null 2>&1; then
-            installer=$candidate
-            break
-        fi
-    done
-fi
-if [ -n "$installer" ]; then
-    "$ADB" push "$APK" /data/local/tmp/llm-stats-debug.apk >/dev/null
-    "$ADB" shell pm install -r -i "$installer" \
-        /data/local/tmp/llm-stats-debug.apk >/dev/null
-    log "installer set to $installer (required by HyperOS for widgets)"
-else
-    "$ADB" install -r "$APK" >/dev/null
-fi
+# No `-g`: Xiaomi/HyperOS rejects grant-all-at-install with a SecurityException
+# unless the shell holds INSTALL_GRANT_RUNTIME_PERMISSIONS. Permissions are granted
+# explicitly below instead, which works on both stock and OEM builds.
+"$ADB" install -r "$APK" >/dev/null
 
 log "granting POST_NOTIFICATIONS"
 grant_out=$("$ADB" shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>&1 | tr -d '\r' || true)
@@ -160,11 +139,10 @@ printf '    screenshot: /tmp/android-smoke.png\n'
 
 cat <<'EOF'
 
-Now check the three surfaces by hand (this script cannot judge whether a number
+Now check the two surfaces by hand (this script cannot judge whether a number
 "looks right", only that the pipeline ran):
 
   notification   shade -> the collapsed row is the badge string
-  widget         long-press home -> Widgets -> llm-stats
   tile           pull down twice -> edit -> add "llm-stats"
 
 The badge must equal what the macOS menu bar shows for the same pinned account;

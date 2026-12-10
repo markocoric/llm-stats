@@ -12,8 +12,8 @@ import kotlinx.serialization.json.Json
  * User preferences, persisted as plain JSON in app-private storage.
  *
  * Deliberately not `DataStore`: the settings are a handful of primitives that are
- * always read as a group, and one immutable file keeps the worker, the widget and
- * the tile reading the same snapshot without coordinating three streams.
+ * always read as a group, and one immutable file keeps the worker and the tile
+ * reading the same snapshot without coordinating streams.
  *
  * The server token is *not* stored here — see [TokenStore].
  */

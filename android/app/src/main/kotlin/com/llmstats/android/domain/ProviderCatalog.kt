@@ -31,7 +31,7 @@ object ProviderCatalog {
 
     /**
      * Compact provider code for the badge. Kept short because the collapsed
-     * notification row and the widget are width-limited.
+     * notification row is width-limited.
      */
     fun shortCode(provider: String): String = when (provider) {
         "ollama" -> "O"

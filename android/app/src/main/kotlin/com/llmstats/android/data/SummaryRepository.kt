@@ -12,8 +12,8 @@ import kotlinx.serialization.json.Json
 /**
  * Single source of truth for what every surface renders.
  *
- * The notification, the widget and the tile all read [state], so they cannot
- * disagree. The repository is the only writer, and only the sync worker calls
+ * The notification and the tile both read [state], so they cannot disagree. The
+ * repository is the only writer, and only the sync worker calls
  * [sync] — the UI reads and triggers, never mutates.
  *
  * Cache policy: the last successful summary is kept on disk and is *never*

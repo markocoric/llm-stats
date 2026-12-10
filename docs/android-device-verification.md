@@ -3,6 +3,12 @@
 First run on real hardware. Everything below was observed on the device, not
 inferred from JVM tests.
 
+> **Outcome 2026-12-10: the home-screen widget was REMOVED from the codebase.**
+> HyperOS would not render it for a sideloaded debug app. Everything in the
+> "Widget placeholder on HyperOS" section is retained as the investigation that
+> led to that decision; none of it describes the shipped app. The persistent
+> notification and the Quick Settings tile remain.
+
 ## Device
 
 | | |
@@ -38,7 +44,7 @@ pin-baseline paths observable.
 | Collapsed second line | `5 accounts · 62.5 USD · synced just now` |
 | Expanded body | `android.bigText` contains all account rows with windows, secondary balances, warnings and reset countdowns |
 | Parity with macOS | macOS menu bar showed `O 97% · 44%` — **identical**. Note the two clients used *different servers* (`https://llm.coricfamily.com` vs local `127.0.0.1:8080`) with different account UUIDs tracking the same underlying subscription, which makes the match stronger, not weaker |
-| Widget provider | Registered in `dumpsys appwidget`: `com.llmstats.android/.widget.QuotaWidgetReceiver` |
+| Widget provider (since removed) | Was registered in `dumpsys appwidget` as `com.llmstats.android/.widget.QuotaWidgetReceiver` |
 | Alert on first sync | **Was broken, fixed**: no `NotificationRecord` for `quota_alerts` after a fresh install |
 | Swipe #1 | Delete intent fired (`dismissalCount: 1`), badge still posted 2 s later → repost works |
 | Swipes #1–#4 | `dismissalCount: 4`, badge record gone → suppression works on a real gesture, not only a broadcast |
@@ -105,21 +111,15 @@ back to `adb install -r` only when none exists), because every plain
 `adb install -r` would otherwise re-break the widget. `am force-stop com.miui.home`
 was used to drop the launcher's cached decision for the already-placed instance.
 
-Re-adding the widget after that still showed the placeholder, so the remaining
-suspicion is that HyperOS only trusts an install performed by its own package
-installer UI (not `pm install -i`). Next step: open
-`/sdcard/Download/llm-stats-debug.apk` from the Files app and install from there.
-
-**Widget content decision:** a compact 2x1 shows the pinned badge plus the three
-most relevant accounts (warnings first, then sort order); a larger 4x2 placement
-lists every account. Implemented with `SizeMode.Responsive` and
-`LocalSize.current`, so the choice is a stable bucket rather than an exact size
-reported by the launcher. The full list always remains in the expanded
-notification and the status screen.
+Re-adding the widget after that still showed the placeholder. Installing the
+same APK from the Files app (so HyperOS's own installer registered it) also
+failed. Rather than keep fighting the launcher, the widget was removed
+entirely: code, XML resources, manifest receiver, Glance dependency and the
+`pm install -i` workaround in the smoke script. The notification and QS tile
+cover the requirement without depending on the launcher's widget host.
 
 ## Still not verified
 
-- Widget actually placed on a home screen and rendered at 2×1 and 4×2.
 - Quick Settings tile added and its subtitle/state on API 37 (the API was
   reworked in API 37; the app compiles against 36).
 - The 15-minute periodic sync surviving a long idle period and a reboot on

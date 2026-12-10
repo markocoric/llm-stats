@@ -5,8 +5,8 @@ Its job is one number, always visible:
 
 - a **persistent notification** whose collapsed row shows the pinned metric
   (`O 83% · 75%`, `K 49.6 USD`), and whose expanded body lists **every** account;
-- a **home-screen widget** and a **Quick Settings tile** rendering the same value,
-  because Android cannot draw text in the status bar;
+- a **Quick Settings tile** rendering the same value, because Android cannot
+  draw text in the status bar;
 - a full status screen with per-account quota windows and reset countdowns.
 
 Provider API keys never reach this app. It authenticates with the server's
@@ -55,7 +55,6 @@ app/src/main/kotlin/com/llmstats/android/
   data/     ApiClient.kt, SummaryRepository.kt, SettingsStore.kt, TokenStore.kt
   sync/     SyncWorker.kt, SyncScheduler.kt
   notify/   QuotaNotifier.kt, AlertNotifier.kt, Channels.kt, BadgeActionReceiver.kt
-  widget/   QuotaWidget.kt
   tile/     QuotaTileService.kt
   ui/       MainActivity.kt, AppRoot.kt, status/, settings/, setup/
 ```

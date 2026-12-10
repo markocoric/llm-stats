@@ -15,7 +15,7 @@
 > | Topic | Choice |
 > |---|---|
 > | Reachability | VPS behind Caddy on the public HTTPS domain |
-> | Surfaces in v0.1 | **All three**: persistent notification + Glance widget + Quick Settings tile |
+> | Surfaces in v0.1 | **Two**: persistent notification + Quick Settings tile (widget removed 2026-12-10) |
 > | Sync interval | User-selectable 15 / 30 / 60 min, **default 15**; optional opt-in live mode |
 > | Distribution | Sideload **and** Google Play; F-Droid-friendly so it can come later |
 > | Auth | Reuse the existing shared `CLIENT_API_TOKEN` (risk accepted, see §10) |
@@ -47,17 +47,15 @@ small icon — not `81% · 75%`. So the pinned metric has to live somewhere else
 | Placement | Can show text? | Always visible? | Cost |
 |---|---|---|---|
 | **Persistent notification (chosen)** | Yes — collapsed row shows short text | Yes, in the shade (top row, but inside the drawer) | Notification must survive Android 14+ dismissal (§2) |
-| Home-screen widget (Glance) | Yes, full layout | Yes, on the launcher | User must place it |
 | Quick Settings tile | Label ≤ 4 chars + state text | Yes, in the QS panel | Tile only refreshes when expanded/tapped |
 | Status-bar icon with `setNumber()` | 1–3 digits, launcher-dependent | Partially | Not honoured by most launchers, digits only |
 | Live wallpaper / overlay | Yes | Yes | `SYSTEM_ALERT_WINDOW`, battery, Play policy: reject |
 
-**Decision (locked):** v0.1 ships **all three** surfaces on one shared domain
-layer — the persistent notification (primary, as requested), the Glance
-home-screen widget and the Quick Settings tile. They are thin renderers over
-`Badge.kt`, so the marginal cost is ~1 day total (§12 M6/M7), and they cover the
-cases where a notification is the wrong tool: the widget for always-visible
-text, the tile for a glance plus a manual refresh.
+**Decision (revised 2026-12-10):** v0.1 ships **two** surfaces on one shared
+domain layer — the persistent notification (primary, as requested) and the Quick
+Settings tile. The home-screen widget was attempted and removed because HyperOS
+refused to render it for a sideloaded debug app (see §17); it is no longer part
+of the codebase.
 
 ---
 
@@ -189,13 +187,12 @@ cost, requires `FOREGROUND_SERVICE_SPECIAL_USE` + a written Play justification
 service is killed. `dataSync` is not used at all, so the Android 15 six-hour cap
 never applies.
 
-**Every sync republishes all three surfaces at once** (notification, widget,
-tile) from the same in-memory `SummaryState`, so they can never disagree:
+**Every sync republishes both surfaces at once** (notification, tile) from the
+same in-memory `SummaryState`, so they can never disagree:
 
 ```
 SyncWorker ──> Repository.update(state)
                  ├─> QuotaNotifier.render(state)     # ongoing notification
-                 ├─> GlanceWidget.update(state)      # 2x1 / 4x2
                  └─> StatusTile.update(state)        # label + state, QS refresh
 ```
 
@@ -304,40 +301,27 @@ place the badge is genuinely sticky.
 
 ---
 
-## 4a. Widget and Quick Settings tile (in v0.1)
+## 4a. Surfaces (as shipped)
 
-Both render the same `Badge.kt` / `ProviderCatalog` output as the notification,
-share the cache (they never make their own network call), and offer a refresh
-action.
+The home-screen widget described in earlier revisions was **removed on
+2026-12-10** after HyperOS refused to render it for a sideloaded debug app. Its
+code, XML resources, manifest receiver and Glance dependency are gone. See §17
+for the investigation.
 
-### A1. Widget (Glance)
+### Quick Settings tile
 
-- Two sizes: **2×1** (badge string + `synced Xm ago` + tap target) and **4×2**
-  (top 4 accounts, warning first). Smaller sizes are not supported rather than
-  being clipped.
-- Updates only when the worker publishes a new state, plus `updateInterval` of
-  ~15 min as a floor; never polls on its own.
-- Tapping opens the status screen; a long-press shortcut jumps to Settings.
-- Theme: system dynamic colour, provider accents kept.
-
-### A2. Quick Settings tile
-
-- Label: provider code + value, which fits the ~4-char label limit badly
-  (`O 81%` is fine, `MM 7%` is not), so the tile uses **label = `llm-stats`**
-  and puts the metric in `state.label` (`"81% · 75%"`), with
-  `Tile.STATE_ACTIVE` / `STATE_UNAVAILABLE` for healthy / warning.
-- Tapping the tile refreshes (expedited worker) and expands the app on long
-  press — no silent network call from `onClick` beyond a work enqueue.
-- `TileService` requires no special permission; it does not run in the
+- Label: `llm-stats`, with the metric in the tile's state text (`"81% · 75%"`)
+  because QS labels are truncated aggressively.
+- Tapping the tile refreshes (expedited worker); it makes no network call from
+  `onClick` beyond enqueuing work.
+- `TileService` requires no special permission and does not run in the
   background, so it adds no battery cost.
-
-### A3. Choosing between them
 
 | Need | Use |
 |---|---|
-| Visible while the phone is locked or in the shade | Notification |
-| Always on the home screen, real layout, no swipe | Widget |
-| One-tap "what is my quota right now" | Tile |
+| Visible while the phone is locked or in the shade | Persistent notification |
+| One-tap "what is my quota right now" | Quick Settings tile |
+| All accounts with windows, resets and history | Status screen in the app |
 
 ---
 
@@ -434,7 +418,6 @@ android/
       domain/    Badge.kt Format.kt ProviderCatalog.kt AlertPolicy.kt SummaryState.kt
       sync/      SyncWorker.kt SyncScheduler.kt BootResumeReceiver.kt
       notify/    QuotaNotifier.kt Channels.kt BadgeActionReceiver.kt IconMap.kt
-      widget/    QuotaWidget.kt (Glance) WidgetReceiver.kt
       tile/      StatusTileService.kt
       ui/        StatusScreen.kt AccountDetailScreen.kt SettingsScreen.kt FirstRunScreen.kt theme/
       MainActivity.kt App.kt
@@ -489,7 +472,7 @@ Repo integration:
 3. **Settings** — server URL, token (masked, `FLAG_SECURE` on this screen), test
    connection, badge mode (4), preferred provider + preferred account pickers,
    sync interval (15/30/60 min), `Pin badge`, alert toggles, notification
-   permission state, battery-optimization link, widget/tile shortcuts, clear
+   permission state, battery-optimization link, tile shortcut, clear
    cache, app version + server version from `/api/v1/health`.
 4. **First run** — URL, token, `POST_NOTIFICATIONS` request, badge mode choice.
    Explains plainly that provider keys never leave the server.
@@ -578,7 +561,7 @@ readable by the system TTS because it is real text, not a custom RemoteView.
 | M2 | Repository, DataStore, cache, WorkManager, boot | Badge survives reboot; stale state visible | 1 d |
 | M3 | Notification: channels, collapsed, expanded, actions, alerts | Matches macOS strings on all real accounts | 1 d |
 | M4 | Compose screens + first run + settings | All statuses readable, token stored safely | 2 d |
-| M5 | Widget (2×1, 4×2) + QS tile, both fed by the same state publish | All three surfaces agree after every sync | 1 d |
+| M5 | QS tile fed by the same state publish | Badge and tile agree after every sync | 0.5 d |
 | M6 | Hardening: Keystore, network config, R8, backup rules, a11y, battery | §11 matrix green, §9 checklist green | 1 d |
 | M7 | Release artefacts: signed AAB (Play) + signed APK + SHA256, `make android-apk` | Installable from both paths | 0.5 d |
 | M8 | Docs: `android/README.md`, root README section, IMPLEMENTATION_PLAN update | A stranger can build and install it | 0.5 d |
@@ -603,8 +586,8 @@ foreground-service justification at all.
 - [ ] No `dataSync` FGS; v0.1 has **no foreground service at all**, so no Play
       FGS justification is required (live mode would be a separate, opt-in M9)
 - [ ] `targetSdk 36`, `minSdk 26`, R8 full mode, no lint errors
-- [ ] Widget and tile both render from the same published state (test: change
-      interval, confirm all three update together)
+- [ ] Tile renders from the same published state (test: change the badge
+      mode and confirm the tile follows)
 
 **Distribution (sideload + Play now, F-Droid later)**
 - [ ] Release signing keys **outside** the repo (`*.keystore` is gitignored);
@@ -637,7 +620,7 @@ foreground-service justification at all.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| No status-bar text (§1) | The "menu bar" feel is not identical | Shade row + widget + QS tile; set expectations in the README |
+| No status-bar text (§1) | The "menu bar" feel is not identical | Shade row + QS tile; set expectations in the README |
 | Badge drift vs Swift | Users distrust the number | Shared vector file, both suites |
 | OEM killers stop sync | Silent staleness | Stale state in UI + battery guidance + last-sync time in the badge |
 | Ongoing notification swiped | Badge "disappears" | Explicit, honest dismissal policy (§4.4) |
@@ -678,7 +661,7 @@ The plan above was written before any code compiled. These findings came from th
 build itself and override the sections they touch.
 
 **Android cannot show text in the status bar** (§1) — confirmed, and v0.1 ships
-notification + widget + tile as decided.
+notification + tile as decided.
 
 **WorkManager smuggles a foreground service into the manifest.** The plan said
 "v0.1 declares no foreground-service permission". As built, that was false:
