@@ -90,7 +90,16 @@ No host or token is committed to this repository.
 A single `Scaffold` in `AppRoot` owns Status, Settings and Setup. Its `TopAppBar`
 changes title and actions per screen, and `contentPadding` is passed to every
 screen so edge-to-edge content never sits under the status or navigation bar.
-Settings uses the platform back arrow plus `BackHandler`; Setup adds `imePadding`.
+Setup adds `imePadding`.
+
+Navigation is an explicit `AppBackStack` (`ui/AppBackStack.kt`, unit-tested on
+the JVM), because Setup is reachable two ways: first run (nothing behind it) and
+"Change server" from Settings (Settings is behind it). Every screen pushed on the
+stack gets the platform back arrow plus `BackHandler`, so a swipe-back gesture
+returns to the previous screen instead of finishing the Activity; at the root,
+back belongs to the system. Reconfiguring reuses the token already in the
+Keystore-backed store (still masked), so changing the host does not require
+retyping the secret.
 
 ## Notification
 

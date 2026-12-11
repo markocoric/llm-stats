@@ -35,6 +35,11 @@ import kotlinx.coroutines.withContext
 /**
  * First-run configuration: host, token, notification permission, badge mode.
  *
+ * The same screen also serves "Change server" from Settings ([isReconfigure]). In
+ * that case the token already in the Keystore-backed store is reused (still
+ * masked), so changing the host does not mean retyping a secret the user cannot
+ * see — and back returns to Settings rather than finishing the app.
+ *
  * "Test connection" runs on the caller's IO dispatcher and reports the classified
  * outcome, so a wrong scheme, a wrong token and an unusable payload each get their
  * own message instead of one generic failure.
@@ -44,6 +49,7 @@ fun SetupScreen(
     modifier: Modifier = Modifier,
     settings: SettingsStore,
     tokenStore: TokenStore,
+    isReconfigure: Boolean = false,
     onDone: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -52,7 +58,8 @@ fun SetupScreen(
             settings.current.serverUrl.ifBlank { BuildConfig.DEFAULT_SERVER_URL },
         )
     }
-    var token by remember { mutableStateOf("") }
+    // read once when the screen enters the composition; load() never throws.
+    var token by remember { mutableStateOf(tokenStore.load().orEmpty()) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -145,6 +152,6 @@ fun SetupScreen(
                 }
                 onDone()
             },
-        ) { Text("Save and finish") }
+        ) { Text(if (isReconfigure) "Save" else "Save and finish") }
     }
 }

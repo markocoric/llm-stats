@@ -43,6 +43,29 @@ contained `VERSION_CODE = -1` and `VERSION_NAME = "null"`. The locals were
 renamed to `appVersionName` / `appVersionCode`; after rebuilding, the footer
 reads `app 0.1.0 · last sync just now` and `BuildConfig.VERSION_CODE` is `1`.
 
+### Defect found and fixed: gesture back closed the app from "Change server"
+
+Reported from the device on 2026-12-11: Settings → Connection / "Change server"
+opened "Connect to your server", but the swipe-back gesture closed the app. There
+was no back arrow and the only exit was "Save and finish", which required
+retyping the token, so leaving the screen meant force-stopping the app.
+
+`AppRoot` kept a single `screen` value and registered `BackHandler` only for
+`Screen.Settings`. On Setup no callback was registered, so the system finished
+the Activity; a single value also cannot distinguish first-run Setup from Setup
+opened on top of Settings. Replaced with an explicit `AppBackStack`
+(`ui/AppBackStack.kt`, pure Kotlin with six JVM tests): any pushed screen gets the
+platform back arrow and `BackHandler`, so back returns to Settings instead of
+finishing the app. First-run Setup stays at the root with no back arrow. "Save"
+from reconfigure pops back to Settings; first run goes to Status. `SetupScreen`
+now preloads the existing token from `TokenStore` (still masked), so changing the
+host no longer demands retyping the secret.
+
+Verified by `make android-check` (lint + 39 existing and 6 new JVM tests +
+14 Swift tests) and a debug install on the device. Replaying the gesture over
+`adb` could not be completed in this session because the phone returned to its
+lockscreen/AOD between steps; the swipe itself still needs a hand check.
+
 ### Platform notes
 
 - Every non-foreground-service notification on this HyperOS build reports
