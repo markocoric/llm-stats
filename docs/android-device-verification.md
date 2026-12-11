@@ -9,6 +9,51 @@ inferred from JVM tests.
 > led to that decision; none of it describes the shipped app. The persistent
 > notification and the Quick Settings tile remain.
 
+## Production device verification — 2026-12-11
+
+The phone was reconnected over USB (`18c8c2fe`) and the debug APK pointed at the
+production deployment. The token was supplied through
+`LLM_STATS_TOKEN_FILE` from a temporary file outside the repository and deleted
+afterwards; `--preflight` had already confirmed HTTP 200 and 6 accounts with no
+device attached.
+
+```bash
+LLM_STATS_TOKEN_FILE=/path/to/token ./scripts/android-device-smoke.sh \
+    --mode account --account 4b3073e4-528b-4dad-93d1-1692b06efc9f
+```
+
+| Check | Observed |
+|---|---|
+| Server | production HTTPS, 6 accounts; Settings shows `https://llm.coricfamily.com` |
+| Badge (Specific account, Ollama Personal) | `O 96% · 39%` — both PERCENT windows, matching the macOS menu bar |
+| Collapsed row | `6 accounts · 51.8 USD · synced just now` |
+| Expanded body | `android.template=Notification$InboxStyle`, `android.textLines=CharSequence[] (6)`; the screenshot shows six short rows, warnings first and a `Refresh` action — no multi-line wall of text |
+| Status screen | fixed dashboard palette (Ollama orange, DeepSeek blue, Qwen purple, MiMo teal), grouped by provider, warning cards in cream |
+| Settings | single `Scaffold`, back arrow, `BADGE` / `SYNC` / `NOTIFICATIONS` / `CONNECTION` sections, Material 3 `ListItem` rows and toggles; badge preview `O 96% · 39%` |
+| Quick Settings tile | `llm-stats` present and active in the first row; `cmd statusbar add-tile com.llmstats.android/.tile.QuotaTileService` works on Android 17 / API 37 |
+| Sync | `Sync interval 15 min`, `last sync just now`, `SyncWorker` runs in `dumpsys jobscheduler`; WorkManager's floor is 15 min and there is no foreground service |
+
+### Defect found and fixed: `app null`
+
+The Settings footer printed `app null`. `android/app/build.gradle.kts` declared
+locals named `versionName` and `versionCode` and then used the same names inside
+`defaultConfig { }`, where Kotlin resolves them to the receiver's properties
+(initially `null` / `-1`) rather than to the locals. The generated `BuildConfig`
+contained `VERSION_CODE = -1` and `VERSION_NAME = "null"`. The locals were
+renamed to `appVersionName` / `appVersionCode`; after rebuilding, the footer
+reads `app 0.1.0 · last sync just now` and `BuildConfig.VERSION_CODE` is `1`.
+
+### Platform notes
+
+- Every non-foreground-service notification on this HyperOS build reports
+  `timeout=PT72H` in `dumpsys notification` (9 of 10 records), so 72 h is a
+  platform default rather than a value the app sets. The `PinPolicy` repost path
+  covers a system-driven dismissal.
+- HyperOS renders `InboxStyle` rows as plain text: the bold label and the
+  provider-coloured dot added by `rowSpan()` appear white/unstyled in the shade.
+  Row structure, ordering, the six-row cap and the short-line guarantee are
+  preserved and unit-tested; colour remains a status-screen affordance.
+
 ## Device
 
 | | |

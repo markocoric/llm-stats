@@ -122,6 +122,8 @@ except Exception:
     raise SystemExit(1)
 print('  server:   $SERVER_URL')
 print('  accounts:', len(d.get('accounts',[])))
+if not d.get('accounts'):
+    print('  WARNING: 0 accounts — wrong token or an empty server?')
 for a in d.get('accounts',[]):
     l=a.get('latest') or {}
     print('   ', a['id'], '|', a['provider'], '|', a['label'], '|', l.get('unit'), l.get('remaining'))
@@ -198,8 +200,13 @@ sleep 6
 log "capturing screenshot and notification state"
 "$ADB" exec-out screencap -p > /tmp/android-smoke.png
 printf '    screenshot: /tmp/android-smoke.png\n'
-"$ADB" shell dumpsys notification --noredact 2>/dev/null \
-    | grep -A10 "$PKG" | head -24 || log "no notification from $PKG yet"
+notif_state=$("$ADB" shell dumpsys notification --noredact 2>/dev/null \
+    | grep -A10 "$PKG" | head -24 || true)
+if [ -n "$notif_state" ]; then
+    printf '%s\n' "$notif_state"
+else
+    log "no notification from $PKG yet"
+fi
 
 cat <<'EOF'
 

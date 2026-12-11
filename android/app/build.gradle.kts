@@ -9,7 +9,11 @@ plugins {
 
 // Version single source of truth lives in gradle.properties, mirroring the
 // repo's Makefile approach (the server reads its version from Cargo.toml).
-val versionName = providers.gradleProperty("VERSION_NAME").get()
+// Local names must differ from the DefaultConfig property names: inside
+// `defaultConfig { }` an unqualified `versionName` resolves to the receiver's
+// property (initially null), not this local. That shadowing silently produced
+// VERSION_CODE = -1 and VERSION_NAME = "null" in the generated BuildConfig.
+val appVersionName = providers.gradleProperty("VERSION_NAME").get()
 // Optional: prefill the setup screen with a self-hosted server URL. Read from a
 // gitignored `local.properties` (`llmStats.defaultServerUrl=...`) or a Gradle
 // property (`-PllmStatsDefaultServerUrl=...`). Never put a token here;
@@ -22,7 +26,7 @@ val localProperties = Properties().apply {
 val defaultServerUrl = providers.gradleProperty("llmStatsDefaultServerUrl").orNull
     ?: localProperties.getProperty("llmStats.defaultServerUrl")
     ?: ""
-val versionCode = providers.gradleProperty("VERSION_CODE").get().toInt()
+val appVersionCode = providers.gradleProperty("VERSION_CODE").get().toInt()
 
 android {
     namespace = "com.llmstats.android"
@@ -36,14 +40,14 @@ android {
         // without desugaring. Nothing realistic in 2026 is excluded.
         minSdk = 26
         targetSdk = 36
-        versionCode = versionCode
-        versionName = versionName
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         // The badge parity vectors live at the repository root so both the Swift
         // and the Kotlin suites read the same file. A missing file must fail the
         // build, never skip silently.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "VERSION_NAME", "\"$versionName\"")
+        buildConfigField("String", "VERSION_NAME", "\"$appVersionName\"")
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
     }
 
