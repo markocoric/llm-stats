@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">llm-stats</string>
+    <string name="app_name">LLM Stats</string>
 
     <!-- Notification channels -->
     <string name="channel_badge_name">Quota badge</string>
@@ -16,7 +16,7 @@
         Rare sync failures, off unless enabled in settings.
     </string>
 
-    <string name="tile_label">llm-stats</string>
+    <string name="tile_label">LLM Stats</string>
 
     <!-- Actions -->
     <string name="action_refresh">Refresh</string>

@@ -61,14 +61,14 @@ class QuotaTileService : TileService() {
             state is RenderState.NotConfigured || summary == null -> {
                 tile.state = Tile.STATE_UNAVAILABLE
                 setSubtitle(tile, statusText(state))
-                setStateDescription(tile, "llm-stats: ${statusText(state)}")
+                setStateDescription(tile, "LLM Stats: ${statusText(state)}")
             }
 
             else -> {
                 tile.state = if (summary.hasWarnings) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                 setSubtitle(tile, badge ?: statusText(state))
                 setStateDescription(tile, buildString {
-                    append("llm-stats ")
+                    append("LLM Stats ")
                     append(badge ?: statusText(state))
                     if (summary.hasWarnings) append(", below warning threshold")
                 }
@@ -101,7 +101,7 @@ class QuotaTileService : TileService() {
     }
 
     companion object {
-        private const val LABEL = "llm-stats"
+        private const val LABEL = "LLM Stats"
 
         /** Asks the system to redraw the tile; safe when it is not visible. */
         fun refresh(context: Context) {

@@ -185,7 +185,7 @@ fun SettingsScreen(
                 InfoText(
                     "Battery optimisation can delay or stop sync on aggressive devices " +
                         "(Xiaomi, Huawei, Samsung). If the badge goes stale, allow " +
-                        "llm-stats to run in the background.",
+                        "LLM Stats to run in the background.",
                 )
             }
             item {

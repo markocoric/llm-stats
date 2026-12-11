@@ -89,7 +89,7 @@ fun AppRoot(
         topBar = {
             when (screen) {
                 Screen.Status -> TopAppBar(
-                    title = { Text("llm-stats") },
+                    title = { Text("LLM Stats") },
                     actions = {
                         IconButton(onClick = { backStack = backStack.push(Screen.Settings) }) {
                             Icon(Icons.Filled.Settings, contentDescription = "Settings")
