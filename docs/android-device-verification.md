@@ -77,6 +77,34 @@ lockscreen/AOD between steps; the swipe itself still needs a hand check.
   Row structure, ordering, the six-row cap and the short-line guarantee are
   preserved and unit-tested; colour remains a status-screen affordance.
 
+### History screen (2026-12-11, build-verified, hand check pending)
+
+The per-account history chart (plan `docs/android-app-plan.md` §18) was added and
+shipped with `make android-check` clean: `lintDebug`, 64 JVM unit tests (19 new —
+chart geometry, `ApiClient.history()` classification/parsing, `HistoryLoader`
+range queries, and the `Screen.History` back-stack case) and 14 Swift tests.
+`./gradlew :app:assembleDebug` builds the APK, and `adb install -r` succeeded on
+the attached device, preserving the token in the Keystore.
+
+**The chart itself was not rendered on hardware.** The phone returned to its
+lockscreen/AOD between `adb` steps (`mWakefulness=Dozing`,
+`mDreamingLockscreen=true`, stale `mCurrentFocus=NotificationShade`); a WAKEUP,
+a shade collapse, two unlock swipes and `KEYCODE_MENU` all left the keyguard up,
+so account taps could not reach the app. This is the same limitation as the
+gesture-back replay above — it needs a hand check with the phone unlocked:
+
+1. On Status, **tap any account card**.
+2. The History screen should open with the account label in the top bar, the
+   provider accent, `24h / 7d / 30d` chips (`7d` selected), a meta line and a
+   line chart (or "No successful snapshots in this range yet." on a fresh
+   range).
+3. Switch `24h` → `30d` → `7d` and confirm the chart reloads without a stale
+   range painting over a newer one.
+4. **Swipe back / back arrow** returns to Status (not out of the app).
+
+The temporary `stay_on_while_plugged_in` change used during the attempt was
+reverted to `0`.
+
 ## Device
 
 | | |

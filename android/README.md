@@ -51,16 +51,16 @@ emulator host only; the release config has no exceptions.
 
 ```
 app/src/main/kotlin/com/llmstats/android/
-  domain/   Badge.kt, BadgeMode.kt, Format.kt, ProviderCatalog.kt, Models.kt
-  data/     ApiClient.kt, SummaryRepository.kt, SettingsStore.kt, TokenStore.kt
+  domain/   Badge.kt, BadgeMode.kt, Format.kt, History.kt, ProviderCatalog.kt, Models.kt
+  data/     ApiClient.kt, HistoryLoader.kt, SummaryRepository.kt, SettingsStore.kt, TokenStore.kt
   sync/     SyncWorker.kt, SyncScheduler.kt
   notify/   QuotaNotifier.kt, AlertNotifier.kt, Channels.kt, BadgeActionReceiver.kt
   tile/     QuotaTileService.kt
-  ui/       MainActivity.kt, AppRoot.kt, status/, settings/, setup/
+  ui/       MainActivity.kt, AppRoot.kt, AppBackStack.kt, status/, settings/, setup/, history/
 ```
 
-`domain/` has no Android imports. It is the badge contract, and it is what the tests
-drive.
+`domain/` has no Android imports. It is the badge contract and the pure history
+chart geometry, and it is what the JVM tests drive.
 
 ## Pointing the app at a server
 
@@ -87,19 +87,39 @@ No host or token is committed to this repository.
 
 ## Navigation
 
-A single `Scaffold` in `AppRoot` owns Status, Settings and Setup. Its `TopAppBar`
-changes title and actions per screen, and `contentPadding` is passed to every
-screen so edge-to-edge content never sits under the status or navigation bar.
-Setup adds `imePadding`.
+A single `Scaffold` in `AppRoot` owns Status, Settings, Setup and History. Its
+`TopAppBar` changes title and actions per screen, and `contentPadding` is passed
+to every screen so edge-to-edge content never sits under the status or navigation
+bar. Setup adds `imePadding`.
 
 Navigation is an explicit `AppBackStack` (`ui/AppBackStack.kt`, unit-tested on
 the JVM), because Setup is reachable two ways: first run (nothing behind it) and
-"Change server" from Settings (Settings is behind it). Every screen pushed on the
-stack gets the platform back arrow plus `BackHandler`, so a swipe-back gesture
-returns to the previous screen instead of finishing the Activity; at the root,
-back belongs to the system. Reconfiguring reuses the token already in the
-Keystore-backed store (still masked), so changing the host does not require
-retyping the secret.
+"Change server" from Settings (Settings is behind it). History is pushed by
+tapping an account card on Status. Every screen pushed on the stack gets the
+platform back arrow plus `BackHandler`, so a swipe-back gesture returns to the
+previous screen instead of finishing the Activity; at the root, back belongs to
+the system. Reconfiguring reuses the token already in the Keystore-backed store
+(still masked), so changing the host does not require retyping the secret.
+
+## History
+
+Tapping an account card opens `ui/history/HistoryScreen.kt`: a per-account
+remaining-balance chart with `24h / 7d / 30d` chips (default `7d`), parity with
+the web dashboard's History dialog. It reads
+`GET /api/v1/accounts/{id}/history?range=...` through `data/HistoryLoader.kt`
+and `ApiClient.history()` — the same bearer token, no new auth, and **no server
+change and no new dependency**.
+
+Points decode straight into the existing `Snapshot` model (the server's
+`HistoryPoint` is a subset of it). `domain/History.kt` turns the response into
+normalized geometry in pure Kotlin; `ui/history/HistoryChart.kt` draws it on a
+Compose `Canvas` — four grid lines, a provider-accent line over a vertical fill
+gradient, and `spanGaps`-style breaks at failed snapshots. Only `status == "ok"`
+readings with a finite `remaining` are plotted; `PERCENT` uses a fixed `0..100`
+axis, other units a 6% grace. Loading, empty ("No successful snapshots in this
+range yet."), and error states are all explicit. A `historySeq` counter (ported
+from `app.js`) discards a slow `24h` response that lands after the user tapped
+`30d`. A fresh install legitimately has no 30d data yet.
 
 ## Notification
 
@@ -191,8 +211,6 @@ the number.
 
 ## Not implemented yet
 
-- History chart on the account detail screen (the endpoint exists:
-  `/api/v1/accounts/{id}/history`).
 - Opt-in "live mode" (`specialUse` foreground service, 5 min cadence).
 - Per-device tokens server-side; today the shared `CLIENT_API_TOKEN` grants the full
   write API, which is why the app deliberately implements no write endpoints.

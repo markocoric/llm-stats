@@ -1,6 +1,8 @@
 package com.llmstats.android.domain
 
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 
@@ -179,6 +181,37 @@ object Format {
             Instant.parse(text)
         } catch (_: DateTimeParseException) {
             null
+        }
+    }
+
+    /**
+     * Short x-axis label for the history chart. Recent points carry the time
+     * (`Dec 9, 14:00`); points older than two days drop it (`Dec 9`), mirroring
+     * `formatShortTime` in the web dashboard. Localized, unlike the badge helpers,
+     * and rendered in the device's own time zone.
+     */
+    fun axisLabel(iso: String?, now: Instant = Instant.now()): String {
+        val date = dateFrom(iso) ?: return ""
+        val zoned = date.atZone(ZoneId.systemDefault())
+        val ageDays = (now.epochSecond - date.epochSecond) / 86_400
+        val pattern = if (ageDays > 2) "MMM d" else "MMM d, HH:mm"
+        return zoned.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+    }
+
+    /**
+     * Compact y-axis label for the history chart. Currency keeps one decimal (or
+     * none above 100) and token/credit values are abbreviated, so the chart's
+     * fixed-width axis column stays narrow. Mirrors `formatAxisValue` on the web.
+     */
+    fun axisValue(value: Double, unit: String): String {
+        if (!value.isFinite()) return UNKNOWN
+        return when (unit.uppercase(Locale.ROOT)) {
+            "PERCENT" -> "${roundHalfAwayFromZero(value).toInt()}%"
+            "USD", "CNY" -> {
+                val digits = if (kotlin.math.abs(value) >= 100.0) 0 else 1
+                "${fixed(value, digits)} ${unit.uppercase(Locale.ROOT)}"
+            }
+            else -> compactName(value)
         }
     }
 

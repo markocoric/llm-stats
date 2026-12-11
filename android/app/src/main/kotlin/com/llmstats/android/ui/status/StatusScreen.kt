@@ -2,6 +2,7 @@ package com.llmstats.android.ui.status
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,12 +58,16 @@ private val DotShape = CircleShape
  * group title and the account label, and a progress bar in that same accent.
  * Warning/error states tint the card but keep the provider stripe, exactly as the
  * dashboard does. Rows stay real text so TalkBack and large font scales work.
+ *
+ * Tapping a card opens that account's history chart; [onAccountClick] belongs to
+ * the caller (AppRoot), which owns the back stack and the selected account.
  */
 @Composable
 fun StatusScreen(
     state: RenderState,
     settings: SettingsStore,
     focusAccountId: String?,
+    onAccountClick: (AccountSummary) -> Unit,
 ) {
     val summary = state.summaryOrNull
 
@@ -99,6 +104,7 @@ fun StatusScreen(
                     AccountCard(
                         account = account,
                         highlighted = account.id == focusAccountId,
+                        onAccountClick = onAccountClick,
                     )
                 }
             }
@@ -182,7 +188,11 @@ private fun Banner(state: RenderState) {
 }
 
 @Composable
-private fun AccountCard(account: AccountSummary, highlighted: Boolean) {
+private fun AccountCard(
+    account: AccountSummary,
+    highlighted: Boolean,
+    onAccountClick: (AccountSummary) -> Unit,
+) {
     val snapshot = account.latest
     val darkTheme = isSystemInDarkTheme()
     val accent = DashboardColors.providerColor(account.provider)
@@ -204,6 +214,10 @@ private fun AccountCard(account: AccountSummary, highlighted: Boolean) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            // Clip before clickable so the ripple respects the rounded shape;
+            // the border is drawn last, on top, exactly as on the web card.
+            .clip(CardShape)
+            .clickable { onAccountClick(account) }
             .border(
                 width = if (highlighted) 2.dp else 1.dp,
                 color = outlineColor,

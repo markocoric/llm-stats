@@ -9,6 +9,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -163,6 +164,93 @@ class ApiClientTest {
             "expected Unreachable, got $outcome",
             outcome is ApiClient.Outcome.Unreachable,
         )
+    }
+
+    // --------------------------------------------------------------- history
+
+    private val historyJson = """
+        {
+          "account_id": "a1",
+          "range": "7d",
+          "points": [
+            {
+              "fetched_at": "2026-12-09T07:00:00Z", "status": "ok",
+              "error_message": null, "unit": "PERCENT", "remaining": 80.0,
+              "limit_total": 100.0, "used": 20.0,
+              "usage_24h_usd": null, "usage_24h_tokens": null,
+              "windows": []
+            },
+            {
+              "fetched_at": "2026-12-09T08:00:00Z", "status": "error",
+              "error_message": "timeout", "unit": "PERCENT", "remaining": null,
+              "limit_total": null, "used": null,
+              "usage_24h_usd": null, "usage_24h_tokens": null,
+              "windows": []
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun historyBuildsAccountPathAndDecodesPointsAsSnapshots() {
+        server.enqueue(MockResponse.Builder().code(200).body(historyJson).build())
+
+        val outcome = client().history("a1", "7d")
+
+        assertTrue("expected Success, got $outcome", outcome is ApiClient.HistoryOutcome.Success)
+        val history = (outcome as ApiClient.HistoryOutcome.Success).history
+        assertEquals("a1", history.accountId)
+        assertEquals("7d", history.range)
+        assertEquals(2, history.points.size)
+        assertEquals(80.0, history.points[0].remaining!!, 0.0001)
+        assertTrue(history.points[0].isOK)
+        assertFalse(history.points[1].isOK)
+        assertEquals("timeout", history.points[1].errorMessage)
+
+        val request = server.takeRequest()
+        assertEquals("Bearer test-token", request.headers["authorization"])
+        assertEquals("/api/v1/accounts/a1/history?range=7d", request.target)
+    }
+
+    @Test
+    fun historyReusesTheSharedHttpClassification() {
+        for (code in listOf(401, 403)) {
+            server.enqueue(MockResponse.Builder().code(code).build())
+            assertEquals(
+                ApiClient.HistoryOutcome.Unauthorized,
+                client().history("a1", "24h"),
+            )
+        }
+        server.enqueue(MockResponse.Builder().code(429).build())
+        assertEquals(ApiClient.HistoryOutcome.Throttled, client().history("a1", "30d"))
+
+        server.enqueue(MockResponse.Builder().code(500).body("boom").build())
+        val invalid = client().history("a1", "7d")
+        assertTrue(invalid is ApiClient.HistoryOutcome.Invalid)
+        assertTrue((invalid as ApiClient.HistoryOutcome.Invalid).detail.contains("500"))
+    }
+
+    @Test
+    fun historyMalformedPayloadIsInvalidAndNeverThrows() {
+        server.enqueue(MockResponse.Builder().code(200).body("<html>login</html>").build())
+        assertTrue(client().history("a1", "7d") is ApiClient.HistoryOutcome.Invalid)
+    }
+
+    @Test
+    fun historyToleratesUnknownPointFields() {
+        val extended = historyJson.replace(
+            "\"windows\": []",
+            "\"windows\": [], \"future_field\": 1",
+        )
+        server.enqueue(MockResponse.Builder().code(200).body(extended).build())
+        assertTrue(client().history("a1", "7d") is ApiClient.HistoryOutcome.Success)
+    }
+
+    @Test
+    fun historyBlankTokenNeverTouchesTheNetwork() {
+        val outcome = client(token = " ").history("a1", "7d")
+        assertTrue(outcome is ApiClient.HistoryOutcome.Invalid)
+        assertEquals(0, server.requestCount)
     }
 }
 

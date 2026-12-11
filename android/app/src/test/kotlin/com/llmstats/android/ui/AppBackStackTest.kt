@@ -73,4 +73,16 @@ class AppBackStackTest {
         assertFalse(stack.canGoBack)
         assertNull(stack.pop())
     }
+
+    @Test
+    fun historyPushedFromStatusCanGoBack() {
+        val stack = AppBackStack.initial(configured = true).push(Screen.History)
+        assertEquals(Screen.History, stack.current)
+        assertTrue("History must have a back destination", stack.canGoBack)
+
+        val back = stack.pop()
+        assertNotNull(back)
+        assertEquals(Screen.Status, back?.current)
+        assertFalse(back?.canGoBack ?: true)
+    }
 }

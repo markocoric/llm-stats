@@ -1,5 +1,6 @@
 package com.llmstats.android.data
 
+import com.llmstats.android.domain.HistoryResponse
 import com.llmstats.android.domain.Summary
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -8,11 +9,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 
 /**
  * Minimal client for the parts of `/api/v1` this app needs: read the summary,
- * nudge a refresh, check health.
+ * nudge a refresh, and read one account's balance history.
  *
  * Authentication is the static bearer token, identical to the macOS app. Account
  * writes are intentionally not implemented: the phone is a viewer, so a lost
@@ -33,7 +33,7 @@ open class ApiClient(
     private val json: Json = JSON,
 ) {
 
-    /** Outcome of a request, classified so callers can decide about the cache. */
+    /** Outcome of a summary request, classified so callers can decide about the cache. */
     sealed interface Outcome {
         data class Success(val summary: Summary) : Outcome
 
@@ -50,18 +50,28 @@ open class ApiClient(
         data class Invalid(val detail: String) : Outcome
     }
 
+    /**
+     * Outcome of a history request. There is no cache for history, so only the
+     * payload and a user-facing failure reason matter; the same HTTP/IO
+     * classification as [Outcome] is reused (see [call]).
+     */
+    sealed interface HistoryOutcome {
+        data class Success(val history: HistoryResponse) : HistoryOutcome
+        data object Unauthorized : HistoryOutcome
+        data object Throttled : HistoryOutcome
+        data class Unreachable(val reason: String) : HistoryOutcome
+        data class Invalid(val detail: String) : HistoryOutcome
+    }
+
     open fun summary(): Outcome {
         val url = apiUrl("/summary") ?: return Outcome.Invalid("server URL is not configured")
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .header(AUTHORIZATION, "Bearer $token")
-            .header("accept", "application/json")
-            .build()
-
-        return call(request) { response ->
-            val body = response.body.string()
-            Outcome.Success(json.decodeFromString(Summary.serializer(), body))
+        val request = authorized(url).get().build()
+        return when (val raw = call(request) { json.decodeFromString(Summary.serializer(), it) }) {
+            is Raw.Success -> Outcome.Success(raw.value)
+            Raw.Unauthorized -> Outcome.Unauthorized
+            Raw.Throttled -> Outcome.Throttled
+            is Raw.Invalid -> Outcome.Invalid(raw.detail)
+            is Raw.Unreachable -> Outcome.Unreachable(raw.reason)
         }
     }
 
@@ -71,39 +81,78 @@ open class ApiClient(
      */
     fun refreshAll(): Outcome {
         val url = apiUrl("/refresh") ?: return Outcome.Invalid("server URL is not configured")
-        val request = Request.Builder()
-            .url(url)
-            .post(EMPTY_BODY)
-            .header(AUTHORIZATION, "Bearer $token")
-            .header("accept", "application/json")
-            .build()
-
         // The response is a summary; the caller re-reads it anyway, so the body
         // is only parsed to confirm the envelope still matches.
-        return call(request) { response ->
-            Outcome.Success(json.decodeFromString(Summary.serializer(), response.body.string()))
+        val request = authorized(url).post(EMPTY_BODY).build()
+        return when (val raw = call(request) { json.decodeFromString(Summary.serializer(), it) }) {
+            is Raw.Success -> Outcome.Success(raw.value)
+            Raw.Unauthorized -> Outcome.Unauthorized
+            Raw.Throttled -> Outcome.Throttled
+            is Raw.Invalid -> Outcome.Invalid(raw.detail)
+            is Raw.Unreachable -> Outcome.Unreachable(raw.reason)
         }
     }
 
-    private fun call(request: Request, decode: (Response) -> Outcome): Outcome {
-        if (token.isBlank()) return Outcome.Invalid("no access token configured")
+    /**
+     * Reads the balance history for one account.
+     *
+     * `range` is one of the server's `24h|7d|30d` values; callers pass a fixed
+     * [com.llmstats.android.domain.HistoryRange], so no 400 is possible here.
+     * Account ids come from the server's own summary (UUIDs) and are used
+     * verbatim in the path — no URL-encoding is needed for that contract.
+     */
+    fun history(accountId: String, range: String): HistoryOutcome {
+        val path = "/accounts/$accountId/history?range=$range"
+        val url = apiUrl(path) ?: return HistoryOutcome.Invalid("server URL is not configured")
+        val request = authorized(url).get().build()
+        return when (
+            val raw = call(request) { json.decodeFromString(HistoryResponse.serializer(), it) }
+        ) {
+            is Raw.Success -> HistoryOutcome.Success(raw.value)
+            Raw.Unauthorized -> HistoryOutcome.Unauthorized
+            Raw.Throttled -> HistoryOutcome.Throttled
+            is Raw.Invalid -> HistoryOutcome.Invalid(raw.detail)
+            is Raw.Unreachable -> HistoryOutcome.Unreachable(raw.reason)
+        }
+    }
+
+    private fun authorized(url: String): Request.Builder = Request.Builder()
+        .url(url)
+        .header(AUTHORIZATION, "Bearer $token")
+        .header("accept", "application/json")
+
+    /**
+     * Transport-level result shared by every endpoint. Keeping the HTTP and IO
+     * classification in one place is why `summary`, `refreshAll` and `history`
+     * cannot disagree about what a 401 or a timeout means.
+     */
+    private sealed interface Raw<out T> {
+        data class Success<out T>(val value: T) : Raw<T>
+        data object Unauthorized : Raw<Nothing>
+        data object Throttled : Raw<Nothing>
+        data class Invalid(val detail: String) : Raw<Nothing>
+        data class Unreachable(val reason: String) : Raw<Nothing>
+    }
+
+    private fun <T> call(request: Request, decode: (String) -> T): Raw<T> {
+        if (token.isBlank()) return Raw.Invalid("no access token configured")
 
         return try {
             client.newCall(request).execute().use { response ->
                 when {
-                    response.code == 401 || response.code == 403 -> Outcome.Unauthorized
-                    response.code == 429 -> Outcome.Throttled
+                    response.code == 401 || response.code == 403 -> Raw.Unauthorized
+                    response.code == 429 -> Raw.Throttled
                     !response.isSuccessful ->
-                        Outcome.Invalid("server returned HTTP ${response.code}")
-                    else -> decode(response)
+                        Raw.Invalid("server returned HTTP ${response.code}")
+                    else -> Raw.Success(decode(response.body.string()))
                 }
             }
         } catch (error: IOException) {
-            Outcome.Unreachable(error.message?.take(160) ?: error.javaClass.simpleName)
+            Raw.Unreachable(error.message?.take(160) ?: error.javaClass.simpleName)
         } catch (error: Exception) {
             // A schema change must be loud in the UI but must never crash the
             // sync loop: an unhandled throw here would kill the worker process.
-            Outcome.Invalid("unexpected payload: ${error.message?.take(160) ?: "parse error"}")
+            Raw.Invalid("unexpected payload: ${error.message?.take(160) ?: "parse error"}")
         }
     }
 

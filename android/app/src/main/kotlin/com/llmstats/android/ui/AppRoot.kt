@@ -28,9 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.data.HistoryLoader
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.TokenStore
+import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.ui.history.HistoryScreen
 import com.llmstats.android.ui.settings.SettingsScreen
 import com.llmstats.android.ui.setup.SetupScreen
 import com.llmstats.android.ui.status.StatusScreen
@@ -63,6 +66,11 @@ fun AppRoot(
     var backStack by remember {
         mutableStateOf(AppBackStack.initial(settings.current.serverUrl.isNotBlank()))
     }
+    // The account whose history is on screen. Kept here (not inside HistoryScreen)
+    // so a back navigation cannot strand the selected account, and so the title
+    // bar can show its label.
+    var historyAccount by remember { mutableStateOf<AccountSummary?>(null) }
+    val historyLoader = remember { HistoryLoader(settings, tokenStore) }
     val screen = backStack.current
 
     fun goBack() {
@@ -99,6 +107,13 @@ fun AppRoot(
                     // First-run setup has nothing to return to; reconfigure does.
                     navigationIcon = { if (backStack.canGoBack) backIcon() },
                 )
+
+                Screen.History -> TopAppBar(
+                    title = { Text(historyAccount?.label ?: "History") },
+                    // History is always pushed on top of Status, so it always has
+                    // a back destination: arrow + system gesture via goBack().
+                    navigationIcon = backIcon,
+                )
             }
         },
     ) { padding ->
@@ -120,6 +135,24 @@ fun AppRoot(
                 onReconfigure = { backStack = backStack.push(Screen.Setup) },
             )
 
+            Screen.History -> {
+                val account = historyAccount
+                if (account == null) {
+                    // Defensive only: the stack is not saved across process death,
+                    // so History can never be current without a selected account.
+                    Text(
+                        text = "Open an account from Status to see its history.",
+                        modifier = Modifier.padding(padding).padding(16.dp),
+                    )
+                } else {
+                    HistoryScreen(
+                        modifier = Modifier.padding(padding),
+                        account = account,
+                        loader = historyLoader,
+                    )
+                }
+            }
+
             Screen.Status -> Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -130,6 +163,10 @@ fun AppRoot(
                     state = state,
                     settings = settings,
                     focusAccountId = initialFocusAccountId,
+                    onAccountClick = { account ->
+                        historyAccount = account
+                        backStack = backStack.push(Screen.History)
+                    },
                 )
 
                 Row(

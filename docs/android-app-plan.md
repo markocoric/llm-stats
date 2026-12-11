@@ -764,3 +764,99 @@ Also worth remembering: under `set -euo pipefail`, a statement shaped
 function** it makes the function return 1 and the script exits without a message.
 Verified in bash, rewritten as explicit `if` blocks, and all 14 installer functions
 were checked for the shape.
+
+## 18. History screen (2026-12-11)
+
+**Decision.** The user asked for "history" on Android and chose *"Grafikon po
+nalogu (preporuka)"*: a per-account remaining-balance chart, parity with the web
+dashboard's History dialog. Tap an account card on Status → a new History screen
+on the back stack, with `24h / 7d / 30d` range chips. This is the only new
+feature; no server changes and **no new dependency**.
+
+### What already exists (researched, nothing to build on the server)
+
+- `snapshots` table: every 5-minute poll is persisted; retention
+  `SNAPSHOT_RETENTION_DAYS` (90 d), cap `MAX_HISTORY_POINTS` (5000).
+- `GET /api/v1/accounts/{id}/history?range=24h|7d|30d`, already inside the
+  protected `/api/v1` group → same bearer token, no new auth. Downsampling:
+  `24h` `Bucket::Raw`, `7d` `Bucket::Hour` (~168 pts), `30d` `Bucket::SixHours`
+  (~120 pts). `range_to_days` rejects anything else; the client sends only the
+  three known values, so it never produces a 400.
+- Response: `{account_id, range, points:[HistoryPoint]}`. `HistoryPoint` is a
+  **strict subset** of the Android `Snapshot` model (`fetched_at`, `status`,
+  `error_message`, `unit`, `remaining`, `limit_total`, `used`, `usage_24h_usd`,
+  `usage_24h_tokens`, `windows`), so points decode straight into the existing
+  `Snapshot`; only a thin `HistoryResponse` wrapper is added. `Snapshot` already
+  defaults the extra fields (`secondary_balance`, `secondary_label`, `reset_at`)
+  and `windows` to empty — `Json { ignoreUnknownKeys = true }` handles either side.
+- Web `app.js` (`renderHistory` / `loadHistory`) is the behaviour to mirror:
+  filters `status === 'ok' && remaining != null`, plots `remaining`, `PERCENT`
+  axis fixed `0..100`, currency/token axis with a 6% grace, `spanGaps: false`
+  (error/missing points break the line), provider accent with a vertical
+  fill gradient (`accent @0.32 → @0.02`), a `historySeq` stale-response guard,
+  "No successful snapshots in this range yet." empty state, and default `7d`.
+
+### What is built on Android
+
+| Layer | File | Change |
+|---|---|---|
+| domain | `domain/Models.kt` | `HistoryResponse(account_id, range, points: List<Snapshot>)` |
+| domain | `domain/History.kt` (new) | `HistoryRange` enum (`24h/7d/30d`, default `7d`); pure `HistoryChartData` + `HistoryResponse.toChartData()` — filter OK points, sort by `fetched_at`, compute y-range and normalized `x/y` per point, keep nullable value for gaps. Pure Kotlin, JVM-testable. |
+| domain | `domain/Format.kt` | reuse `dateFrom`; add `axisLabel(epochMillis)` for x-axis / min-max labels (java.time, minSdk 26). |
+| data | `data/ApiClient.kt` | `history(accountId, range)` returning a new nested `HistoryOutcome`; generic `call` refactor (`Raw<T>`) so classification (401/403→Unauthorized, 429→Throttled, !2xx→Invalid, `IOException`→Unreachable, parse error→Invalid) is shared with `summary`/`refreshAll` instead of duplicated. |
+| data | `data/HistoryLoader.kt` (new) | Thin `suspend fun load(id, range): HistoryOutcome` on `Dispatchers.IO`, reading `serverUrl` + `TokenStore`, with an injectable `clientFactory`. Constructed in `AppRoot` via `remember` — no `AppContainer`/`MainActivity` signature churn. |
+| navigation | `ui/AppBackStack.kt` | add `Screen.History`; it is a *pushed* screen, so the existing `BackHandler` + back-arrow rule applies with no new logic. |
+| navigation | `ui/AppRoot.kt` | `historyAccount` state + `onAccountClick`; Status tap sets the account and pushes `Screen.History`; TopAppBar title = account label; content branch renders `HistoryScreen`. |
+| UI | `ui/status/StatusScreen.kt` | `onAccountClick: (AccountSummary) -> Unit`; make `AccountCard` clickable (whole card, clipped ripple, TalkBack action). |
+| UI | `ui/history/HistoryScreen.kt` (new) | range `FilterChip`s, `LaunchedEffect(account.id, range)` load, `historySeq` stale guard, `Loading / Ready / Empty / Error` view state, meta line (`N readings · last 7 days`), provider + unit subtitle. |
+| UI | `ui/history/HistoryChart.kt` (new) | custom Compose `Canvas`: 4 horizontal grid lines, area fill (vertical accent gradient) + 2dp line drawn as **segments** so gaps break the line, min/max labels and first/last time labels as plain `Text` overlay. No chart library (deps are pinned against API-37/AGP-9 compileSdk constraints; adding Vico/MPAndroidChart would break the pin). |
+
+### Parity contract with the web
+
+- Same three ranges, same default (`7d`), same "successful snapshots only" rule,
+  same `0..100` PERCENT axis, same provider accent from the dashboard palette
+  (`ProviderCatalog.accent` / `DashboardColors.providerColor`), same
+  `spanGaps` behaviour, same empty text. Tooltips are dropped (a phone chart is a
+  glance, not a hover) — the latest value is shown as a headline instead.
+- `historySeq` guard translated to Compose: a `remember` sequence counter is
+  incremented on every `(account, range)` change; a load only publishes if its
+  sequence is still current. This mirrors `loadHistory` and protects against a
+  slow `24h` response landing after the user tapped `30d`.
+
+### Navigation (reuses §16's `AppBackStack` fix)
+
+```
+Status → (tap account) → History → (swipe/arrow) → Status
+```
+
+`Screen.History` is pushed onto the stack, so it automatically gets the
+platform back arrow and `BackHandler`; at the root back still belongs to the
+system. One `AppBackStackTest` case pins this.
+
+### Tests (JVM, no device)
+
+- `domain/HistoryChartDataTest.kt`: no OK points → `null` (empty state);
+  PERCENT axis pinned `0..100`; currency axis with grace; gaps preserved as
+  null values; single point; unsorted input sorted by time; monotonic x in 0..1.
+- `data/ApiClientTest.kt`: `history()` path/query (`/api/v1/accounts/a1/history?range=7d`),
+  200 parses `points` into `Snapshot`, 401/403→Unauthorized, 429→Throttled,
+  500→Invalid, malformed→Invalid, blank token→Invalid without a request.
+- `data/HistoryLoaderTest.kt`: each `HistoryRange` hits its own `range=` query
+  through the real `::ApiClient` factory against MockWebServer; `DEFAULT == 7d`.
+- `ui/AppBackStackTest.kt`: History pushed from Status can `pop()` back to Status.
+
+Verification (2026-12-11): `make android-check` clean — `lintDebug`,
+**64 JVM tests** (45 existing + 19 new), 14 Swift tests — and
+`./gradlew :app:assembleDebug` builds `app-debug.apk`.
+
+### Risks / edges
+
+- A fresh install has no 30d data yet → empty state is expected and worded as
+  such, not as an error.
+- Blocking OkHttp calls are not interrupted by coroutine cancellation; the
+  `historySeq` guard (not cancellation) is what prevents stale paints, matching
+  the web. Call timeouts stay at 20 s read / 30 s call.
+- Account ids come from the server summary (UUIDs) and are used verbatim in the
+  path; no URL-encoding is needed for the server's own contract.
+- No home-screen widget, no foreground service, no new permission, no new
+  build dependency.

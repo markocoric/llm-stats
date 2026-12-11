@@ -1,7 +1,11 @@
 package com.llmstats.android.ui
 
-/** The three screens owned by AppRoot's single Scaffold. */
-internal enum class Screen { Status, Settings, Setup }
+/**
+ * The screens owned by AppRoot's single Scaffold. [History] is always pushed on
+ * top of [Status] by an account tap, so it gets the platform back affordance
+ * like [Settings] and reconfigured [Setup].
+ */
+internal enum class Screen { Status, Settings, Setup, History }
 
 /**
  * Explicit back stack for the single-Activity app.

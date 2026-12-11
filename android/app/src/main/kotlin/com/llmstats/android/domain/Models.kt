@@ -64,6 +64,22 @@ data class QuotaWindow(
 val QuotaWindow.key: String get() = "$label|${resetAt.orEmpty()}"
 
 /**
+ * Mirrors `GET /api/v1/accounts/{id}/history`.
+ *
+ * Each point is a `HistoryPoint` on the server, which is a strict subset of the
+ * [Snapshot] fields — the same model used by `latest` in the summary. Reusing it
+ * keeps one decoder for both: the fields a history point omits
+ * (`secondary_balance`, `secondary_label`, `reset_at`) simply stay at their
+ * defaults, and unknown future fields are ignored by the client's `Json`.
+ */
+@Serializable
+data class HistoryResponse(
+    @SerialName("account_id") val accountId: String = "",
+    val range: String = "",
+    val points: List<Snapshot> = emptyList(),
+)
+
+/**
  * Distinguishes plan shapes the way the macOS popover does, so a prepaid balance
  * and a percentage window are never described with the same words.
  */
