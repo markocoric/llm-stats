@@ -365,15 +365,24 @@ final class StatusViewModel {
             return "Enter a valid http(s) server URL."
         }
 
-        let trimmedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedToken.count >= 16 else {
+        // The token is not scoped to the URL. A blank field means "keep the
+        // saved token", so changing only the Base URL does not require
+        // retyping the secret, and does not rewrite the Keychain either.
+        let resolvedToken: String
+        switch ClientToken.resolve(entered: rawToken, stored: token) {
+        case .reuse(let savedToken):
+            resolvedToken = savedToken
+        case .replace(let enteredToken):
+            do {
+                try KeychainStore.saveToken(enteredToken)
+            } catch {
+                return "Could not save the token to Keychain: \(error.localizedDescription)"
+            }
+            resolvedToken = enteredToken
+        case .missing:
+            return "Enter the client API token."
+        case .tooShort:
             return "The client API token must be at least 16 characters."
-        }
-
-        do {
-            try KeychainStore.saveToken(trimmedToken)
-        } catch {
-            return "Could not save the token to Keychain: \(error.localizedDescription)"
         }
 
         let previousServer = serverURL
@@ -388,7 +397,7 @@ final class StatusViewModel {
         AppSettings.preferredAccountID = preferredAccountID
 
         serverURL = url.absoluteString
-        token = trimmedToken
+        token = resolvedToken
         refreshInterval = interval
         showBalanceInMenuBar = showBalance
         self.menuBarBadgeMode = menuBarBadgeMode
@@ -417,17 +426,40 @@ final class StatusViewModel {
         guard let url = AppSettings.normalizeServerURL(rawURL) else {
             return "Enter a valid http(s) server URL."
         }
-        let trimmedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedToken.count >= 16 else {
+        // Testing a URL-only change must exercise the saved token, not demand
+        // that the user paste it again.
+        let testToken: String
+        switch ClientToken.resolve(entered: rawToken, stored: token) {
+        case .reuse(let savedToken), .replace(let savedToken):
+            testToken = savedToken
+        case .missing:
+            return "Enter the client API token."
+        case .tooShort:
             return "The client API token must be at least 16 characters."
         }
 
         do {
-            _ = try await client.summary(baseURL: url, token: trimmedToken)
+            _ = try await client.summary(baseURL: url, token: testToken)
             return nil
         } catch {
             return message(for: error)
         }
+    }
+
+    /// Retries the Keychain read when no token is in memory.
+    ///
+    /// The first read at launch can be denied before the user has approved
+    /// Keychain access. Opening Settings is a natural moment to retry, so a
+    /// URL-only change does not force the user to paste the token again.
+    func refreshTokenFromKeychainIfNeeded() {
+        guard token.isEmpty else { return }
+        guard let stored = try? KeychainStore.loadToken() else { return }
+
+        let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        token = trimmed
+        startPolling()
     }
 
     /// Registers or unregisters the app in macOS Login Items. Returns a

@@ -29,7 +29,7 @@ struct SettingsView: View {
                 SecureField("Client API token", text: $token)
 
                 Text(
-                    "The token is stored in the macOS Keychain. Provider API keys remain on the server."
+                    "The token is stored in the macOS Keychain. Changing only the Base URL keeps the saved token; type a new one only to replace it. Provider API keys remain on the server."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -155,6 +155,10 @@ struct SettingsView: View {
     }
 
     private func load() {
+        // A Keychain read denied at launch must not leave the field empty and
+        // turn a URL-only edit into a token prompt.
+        model.refreshTokenFromKeychainIfNeeded()
+
         serverURL = model.serverURL
         token = model.token
         refreshInterval = AppSettings.allowedRefreshIntervals.contains(model.refreshInterval)
