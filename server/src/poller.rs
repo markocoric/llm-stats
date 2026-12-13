@@ -113,7 +113,7 @@ impl Poller {
         }
 
         let total = accounts.len();
-        let outcomes: Vec<bool> = futures::stream::iter(accounts.into_iter())
+        let outcomes: Vec<bool> = futures::stream::iter(accounts)
             .map(|account| {
                 let poller = Arc::clone(self);
                 async move { poller.poll_account(&account).await }

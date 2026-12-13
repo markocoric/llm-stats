@@ -297,7 +297,7 @@ fn percent_window(
     remaining_count: Option<f64>,
     reset_ms: Option<i64>,
 ) -> Option<QuotaWindow> {
-    let remaining = match percent.or_else(|| {
+    let remaining = clamp_percent(percent.or_else(|| {
         let total = total?;
         // The counter field is the REMAINING amount despite its name, so a
         // missing percentage is derived as remaining/total, never the inverse.
@@ -306,10 +306,7 @@ fn percent_window(
         }
         let remaining_count = remaining_count?;
         safe_div(remaining_count, total).map(|ratio| ratio * 100.0)
-    }) {
-        Some(value) => clamp_percent(value)?,
-        None => return None,
-    };
+    })?)?;
 
     let used = safe_sub(100.0, remaining).and_then(clamp_percent);
     Some(QuotaWindow {

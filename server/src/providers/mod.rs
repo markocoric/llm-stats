@@ -255,15 +255,192 @@ pub(crate) fn truncate_chars(raw: &str, max_chars: usize) -> String {
     }
 }
 
-/// Prepares provider error text for storage, logs and API output: truncates
-/// and redacts long alphanumeric runs (API keys, tokens, long numeric IDs)
-/// so a hostile or misconfigured provider cannot leak secrets through error
-/// messages.
+/// Prepares provider error text for storage, logs and API output.
+///
+/// Two deliberately narrow redactions are applied, in this order:
+///
+/// 1. Network addresses (IPv4, IPv6 and hardware/MAC addresses) become
+///    `[REDACTED]`, because a failing provider or CLI can echo the host's own
+///    addresses. A `host:port` suffix is redacted together with the host.
+/// 2. Credential-shaped alphanumeric runs (API keys, tokens, long numeric IDs)
+///    become `[REDACTED]`, so a hostile or misconfigured provider cannot leak a
+///    secret through an error message.
+///
+/// Everything else survives, because it is what makes an error diagnosable:
+/// words, camelCase identifiers such as `os.networkInterfaces()`, hostnames,
+/// timestamps and short values are kept. Redacting every long word (the old
+/// behaviour) turned a useful stack trace into `os.[REDACTED]()`.
 pub(crate) fn sanitize_error_text(raw: &str, max_chars: usize) -> String {
     let truncated = truncate_chars(raw, max_chars);
-    let mut out = String::with_capacity(truncated.len());
+    redact_secret_runs(&redact_network_addresses(&truncated))
+}
+
+/// Longest candidate address validated at a single position. Covers an IPv6
+/// address with an embedded IPv4 tail (45 characters) with room to spare.
+const MAX_ADDRESS_CHARS: usize = 64;
+
+/// Replaces network addresses in `raw` with `[REDACTED]`.
+fn redact_network_addresses(raw: &str) -> String {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut out = String::with_capacity(raw.len());
+    let mut index = 0;
+    while index < chars.len() {
+        match address_len_at(&chars, index) {
+            Some(len) => {
+                out.push_str("[REDACTED]");
+                index += len;
+            }
+            None => {
+                if let Some(ch) = chars.get(index) {
+                    out.push(*ch);
+                }
+                index += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Returns how many characters of a network address start at `start`, if any.
+///
+/// The longest parseable prefix wins, so `1.2.3.4:8080` is consumed as one
+/// `host:port` value while `1.2.3.4,` only covers the address.
+fn address_len_at(chars: &[char], start: usize) -> Option<usize> {
+    let first = chars.get(start)?;
+    // An address must start with a hex digit or an IPv6 `::` shortcut.
+    if !(first.is_ascii_hexdigit() || *first == ':') {
+        return None;
+    }
+
+    let mut end = start;
+    while end - start < MAX_ADDRESS_CHARS {
+        match chars.get(end) {
+            Some(ch) if is_address_char(*ch) => end += 1,
+            _ => break,
+        }
+    }
+    // Shorter runs cannot hold an address (the shortest is `::1`).
+    if end - start < 3 {
+        return None;
+    }
+
+    let run: String = chars.get(start..end)?.iter().collect();
+    for len in (3..=run.len()).rev() {
+        let Some(candidate) = run.get(..len) else {
+            continue;
+        };
+        if is_mac_address(candidate) {
+            if ends_cleanly(&run, len) {
+                return Some(len);
+            }
+        } else if is_ipv4_address(candidate) {
+            let suffix = run.get(len..).unwrap_or_default();
+            match port_suffix_len(suffix.as_bytes()) {
+                0 => {
+                    if ends_cleanly(&run, len) {
+                        return Some(len);
+                    }
+                }
+                port => return Some(len + port),
+            }
+        } else if candidate.parse::<std::net::Ipv6Addr>().is_ok() && ends_cleanly(&run, len) {
+            return Some(len);
+        }
+    }
+    None
+}
+
+/// Characters that may belong to a bare address run. `-` is included so a
+/// MAC address written with hyphens stays one candidate.
+fn is_address_char(ch: char) -> bool {
+    ch.is_ascii_hexdigit() || matches!(ch, ':' | '.' | '-')
+}
+
+/// Returns true when a candidate ending at `len` is not the prefix of a longer
+/// address-like run. A trailing `:` is only ambiguous when a hex digit or a
+/// second `:` follows it; otherwise it is prose punctuation (`fe80::1:`).
+fn ends_cleanly(run: &str, len: usize) -> bool {
+    let Some(next) = run.as_bytes().get(len) else {
+        return true;
+    };
+    if next.is_ascii_hexdigit() {
+        return false;
+    }
+    match *next {
+        b'.' | b'-' => false,
+        b':' => match run.as_bytes().get(len + 1) {
+            Some(after) => !after.is_ascii_hexdigit() && *after != b':',
+            None => true,
+        },
+        _ => true,
+    }
+}
+
+/// Length of a `:port` suffix so the port does not outlive its redacted host.
+fn port_suffix_len(suffix: &[u8]) -> usize {
+    let Some(rest) = suffix.strip_prefix(b":") else {
+        return 0;
+    };
+    let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    if (1..=5).contains(&digits) {
+        digits + 1
+    } else {
+        0
+    }
+}
+
+/// Returns true when `text` is exactly four dot-separated decimal octets
+/// (`10.0.0.1`). Octet ranges are validated so dotted versions and durations
+/// are not mistaken for addresses.
+fn is_ipv4_address(text: &str) -> bool {
+    let mut groups = 0;
+    for group in text.split('.') {
+        groups += 1;
+        if group.is_empty() || group.len() > 3 || !group.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        match group.parse::<u16>() {
+            Ok(value) if value <= 255 => {}
+            _ => return false,
+        }
+    }
+    groups == 4
+}
+
+/// Returns true when `text` is six hex-digit pairs joined by a single separator
+/// kind (`aa:bb:cc:dd:ee:ff` or `aa-bb-cc-dd-ee-ff`).
+fn is_mac_address(text: &str) -> bool {
+    let mut groups = 0;
+    let mut digits = 0;
+    let mut separator: Option<char> = None;
+    for ch in text.chars() {
+        if ch.is_ascii_hexdigit() {
+            digits += 1;
+            if digits > 2 {
+                return false;
+            }
+        } else if matches!(ch, ':' | '-') {
+            if digits != 2 {
+                return false;
+            }
+            if separator.is_some_and(|seen| seen != ch) {
+                return false;
+            }
+            separator = Some(ch);
+            groups += 1;
+            digits = 0;
+        } else {
+            return false;
+        }
+    }
+    groups == 5 && digits == 2
+}
+
+/// Redacts credential-shaped alphanumeric runs, leaving words and identifiers.
+fn redact_secret_runs(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
     let mut run = String::new();
-    for ch in truncated.chars() {
+    for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() {
             run.push(ch);
         } else {
@@ -275,15 +452,55 @@ pub(crate) fn sanitize_error_text(raw: &str, max_chars: usize) -> String {
     out
 }
 
-/// Appends an alphanumeric run, redacting it when it is long enough to be a
-/// credential or identifier rather than a word.
+/// Appends an alphanumeric run, redacting it when its shape marks it as a
+/// credential or a long identifier rather than a word.
 fn flush_alnum_run(run: &mut String, out: &mut String) {
-    if run.len() >= 16 {
+    if is_secret_run(run) {
         out.push_str("[REDACTED]");
     } else {
         out.push_str(run);
     }
     run.clear();
+}
+
+/// Classifies an ASCII alphanumeric run.
+///
+/// * Letters mixed with digits are a key, token or hash from 16 characters up;
+///   below that they read as a word with a suffix (`sha256`, `HTTP500`).
+/// * Digits only are an account or subscription ID from 9 characters up, so
+///   short status codes and error numbers survive.
+/// * Letters only are a word unless the case flips too often to be one, which
+///   catches digit-free base64 secrets while keeping `networkInterfaces` and
+///   `INTERNAL_SERVER_ERROR`.
+fn is_secret_run(run: &str) -> bool {
+    let len = run.len();
+    if len < 9 {
+        return false;
+    }
+    let digits = run.bytes().filter(u8::is_ascii_digit).count();
+    let letters = len - digits;
+    if digits > 0 && letters > 0 {
+        return len >= 16;
+    }
+    if letters == 0 {
+        return true;
+    }
+    let alternations = case_alternations(run);
+    alternations >= 8 && alternations * 2 >= len
+}
+
+/// Counts adjacent letter pairs whose case differs (`aBcD` flips three times).
+fn case_alternations(text: &str) -> usize {
+    let mut count = 0;
+    let mut previous: Option<bool> = None;
+    for ch in text.chars() {
+        let upper = ch.is_ascii_uppercase();
+        if previous.is_some_and(|prev| prev != upper) {
+            count += 1;
+        }
+        previous = Some(upper);
+    }
+    count
 }
 
 /// Reads a money amount from a provider payload.
@@ -423,6 +640,91 @@ mod tests {
         let raw = "provider ćčš failed: quota exceeded";
         assert_eq!(sanitize_error_text(raw, 300), raw);
         assert!(sanitize_error_text("ćčšđž", 2).ends_with('…'));
+    }
+
+    #[test]
+    fn sanitization_keeps_identifiers_and_useful_context() {
+        let raw = "qwen cli failed: TypeError: os.networkInterfaces is not a function";
+        assert_eq!(sanitize_error_text(raw, 300), raw);
+    }
+
+    #[test]
+    fn sanitization_keeps_hostnames_timestamps_and_versions() {
+        let raw = "2026-12-13T10:00:00Z request to api.deepseek.com v1.2.3 timed out";
+        assert_eq!(sanitize_error_text(raw, 300), raw);
+    }
+
+    #[test]
+    fn sanitization_redacts_ipv4_addresses_and_ports() {
+        let raw = "dial tcp 10.1.2.3:8443: connect: connection refused";
+        let sanitized = sanitize_error_text(raw, 300);
+        assert!(sanitized.contains("[REDACTED]"));
+        assert!(sanitized.contains("connection refused"));
+        assert!(!sanitized.contains("10.1.2.3"));
+        assert!(!sanitized.contains("8443"));
+    }
+
+    #[test]
+    fn sanitization_redacts_private_public_and_loopback_addresses() {
+        for address in [
+            "192.168.1.1",
+            "10.0.0.5",
+            "172.16.4.2",
+            "127.0.0.1",
+            "8.8.8.8",
+        ] {
+            let raw = format!("connect to {address} failed");
+            let sanitized = sanitize_error_text(&raw, 300);
+            assert!(
+                sanitized.contains("[REDACTED]"),
+                "{address} was not redacted"
+            );
+            assert!(!sanitized.contains(address), "{address} leaked");
+            assert!(sanitized.contains("connect to"));
+            assert!(sanitized.contains("failed"));
+        }
+    }
+
+    #[test]
+    fn sanitization_redacts_ipv6_addresses() {
+        for address in ["fe80::1", "::1", "2001:db8::42"] {
+            let raw = format!("dial tcp {address}: connection refused");
+            let sanitized = sanitize_error_text(&raw, 300);
+            assert!(
+                sanitized.contains("[REDACTED]"),
+                "{address} was not redacted"
+            );
+            assert!(!sanitized.contains(address), "{address} leaked");
+            assert!(sanitized.contains("connection refused"));
+        }
+    }
+
+    #[test]
+    fn sanitization_redacts_provider_request_ids() {
+        let raw = r#"provider returned HTTP 502: {"error":"bad gateway","request_id":"9f8e7d6c5b4a39281706f5e4d3c2b1a0"}"#;
+        let sanitized = sanitize_error_text(raw, 300);
+        assert!(sanitized.contains("bad gateway"));
+        assert!(sanitized.contains("[REDACTED]"));
+        assert!(!sanitized.contains("9f8e7d6c5b4a39281706f5e4d3c2b1a0"));
+    }
+
+    #[test]
+    fn sanitization_redacts_mac_addresses() {
+        let colon = sanitize_error_text("interface aa:bb:cc:dd:ee:ff went down", 300);
+        assert!(colon.contains("[REDACTED]"));
+        assert!(colon.contains("went down"));
+        assert!(!colon.contains("aa:bb:cc:dd:ee:ff"));
+
+        let hyphen = sanitize_error_text("interface 00-1A-2B-3C-4D-5E went down", 300);
+        assert!(hyphen.contains("[REDACTED]"));
+        assert!(hyphen.contains("went down"));
+        assert!(!hyphen.contains("00-1A-2B-3C-4D-5E"));
+    }
+
+    #[test]
+    fn sanitization_keeps_short_numeric_codes() {
+        let raw = "provider exited with status 12345678";
+        assert_eq!(sanitize_error_text(raw, 300), raw);
     }
 
     #[test]
