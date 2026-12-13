@@ -25,11 +25,16 @@ enum class HistoryRange(val query: String, val label: String) {
  * deals in pixels; [remaining] is `null` for a gap (a failed snapshot or a
  * missing reading), which breaks the line exactly like `spanGaps: false` on the
  * web chart. [y] is measured from the bottom (`0` = [HistoryChartData.minY]).
+ *
+ * [fetchedAt] is the point's RFC 3339 timestamp, kept so a tap on the chart can
+ * label the tooltip with the same date the x-axis shows (`formatShortTime` on
+ * the web). A gap carries its timestamp too, even though it plots nothing.
  */
 data class ChartPoint(
     val x: Float,
     val y: Float,
     val remaining: Double?,
+    val fetchedAt: String,
 )
 
 /**
@@ -96,6 +101,7 @@ fun HistoryResponse.toChartData(): HistoryChartData? {
                 0f
             },
             remaining = value,
+            fetchedAt = point.fetchedAt,
         )
     }
 

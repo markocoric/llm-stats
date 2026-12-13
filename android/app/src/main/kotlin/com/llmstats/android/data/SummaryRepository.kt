@@ -32,6 +32,16 @@ class SummaryRepository(
     private val mutable = MutableStateFlow<RenderState>(bootState())
     val state: StateFlow<RenderState> = mutable.asStateFlow()
 
+    private val mutableRefreshing = MutableStateFlow(false)
+
+    /**
+     * True while a network cycle is in flight. The status screen drives its
+     * pull-to-refresh indicator from this, so the spinner reflects the actual
+     * fetch rather than a click: it appears when the worker starts and stops when
+     * the result has been published, whatever the outcome.
+     */
+    val refreshing: StateFlow<Boolean> = mutableRefreshing.asStateFlow()
+
     val current: RenderState get() = mutable.value
 
     private fun bootState(): RenderState {
@@ -45,39 +55,46 @@ class SummaryRepository(
 
     /** Performs one network cycle and publishes the result. */
     suspend fun sync(reason: String): RenderState = withContext(Dispatchers.IO) {
-        val url = settings.current.serverUrl
-        val token = tokens.load().orEmpty()
+        mutableRefreshing.value = true
+        try {
+            val url = settings.current.serverUrl
+            val token = tokens.load().orEmpty()
 
-        if (url.isBlank() || token.isBlank()) {
-            val next = RenderState.NotConfigured
-            publish(next)
-            return@withContext next
-        }
-
-        val outcome = clientFactory(url, token).summary()
-        val next = when (outcome) {
-            is ApiClient.Outcome.Success -> {
-                writeCache(outcome.summary)
-                RenderState.Fresh(outcome.summary)
+            if (url.isBlank() || token.isBlank()) {
+                val next = RenderState.NotConfigured
+                publish(next)
+                return@withContext next
             }
 
-            ApiClient.Outcome.Unauthorized ->
-                // Keep the last numbers visible, but say plainly that they are
-                // no longer being updated.
-                RenderState.Reauth(cachedOrLastKnown())
+            val outcome = clientFactory(url, token).summary()
+            val next = when (outcome) {
+                is ApiClient.Outcome.Success -> {
+                    writeCache(outcome.summary)
+                    RenderState.Fresh(outcome.summary)
+                }
 
-            ApiClient.Outcome.Throttled ->
-                RenderState.Stale(cachedOrLastKnown(), "refresh throttled")
+                ApiClient.Outcome.Unauthorized ->
+                    // Keep the last numbers visible, but say plainly that they are
+                    // no longer being updated.
+                    RenderState.Reauth(cachedOrLastKnown())
 
-            is ApiClient.Outcome.Unreachable ->
-                RenderState.Unreachable(cachedOrLastKnown(), outcome.reason)
+                ApiClient.Outcome.Throttled ->
+                    RenderState.Stale(cachedOrLastKnown(), "refresh throttled")
 
-            is ApiClient.Outcome.Invalid ->
-                RenderState.Invalid(cachedOrLastKnown(), outcome.detail)
+                is ApiClient.Outcome.Unreachable ->
+                    RenderState.Unreachable(cachedOrLastKnown(), outcome.reason)
+
+                is ApiClient.Outcome.Invalid ->
+                    RenderState.Invalid(cachedOrLastKnown(), outcome.detail)
+            }
+
+            publish(next)
+            next
+        } finally {
+            // Also clears on cancellation, so a stopped worker cannot leave the
+            // pull indicator spinning forever.
+            mutableRefreshing.value = false
         }
-
-        publish(next)
-        return@withContext next
     }
 
     private fun publish(next: RenderState) {

@@ -79,6 +79,16 @@ object DashboardColors {
     /** Same hex values as `PROVIDERS[].accent` in the dashboard. */
     fun providerColor(provider: String): Color = Color(ProviderCatalog.accent(provider))
 
+    /**
+     * Chart tooltip surface: `rgba(8, 13, 26, 0.94)` in `app.js`. Deliberately
+     * theme-independent, exactly like the web tooltip, which stays dark in both
+     * colour schemes.
+     */
+    fun tooltipColor(): Color = DarkBackground.copy(alpha = 0.94f)
+
+    /** Muted text on [tooltipColor], for the tooltip's date line. */
+    fun tooltipTextColor(): Color = DarkTextMuted
+
     /** A 6% warning tint over the card, matching CSS `color-mix(warn 6%, card)`. */
     fun warningCardColor(darkTheme: Boolean): Color =
         lerp(cardColor(darkTheme), warnColor(darkTheme), 0.06f)

@@ -20,10 +20,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,65 +66,80 @@ private val DotShape = CircleShape
  *
  * Tapping a card opens that account's history chart; [onAccountClick] belongs to
  * the caller (AppRoot), which owns the back stack and the selected account.
+ * Pulling the list down (or the Retry button on an error banner) calls
+ * [onRefresh]; [isRefreshing] comes from the repository, which knows when a fetch
+ * is actually in flight, and keeps the spinner honest.
  */
 @Composable
 fun StatusScreen(
     state: RenderState,
     settings: SettingsStore,
     focusAccountId: String?,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     onAccountClick: (AccountSummary) -> Unit,
 ) {
     val summary = state.summaryOrNull
 
     Column {
-        Banner(state)
+        Banner(state = state, onRetry = onRefresh)
 
-        if (summary == null || summary.accounts.isEmpty()) {
-            Text(
-                text = "No accounts yet. Add them in the web dashboard — this app " +
-                    "is a viewer by design.",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-            return@Column
-        }
-
-        val groups = summary.accounts
-            .groupBy { it.provider }
-            .let { grouped ->
-                ProviderCatalog.sortedProviders(grouped.keys).mapNotNull { provider ->
-                    grouped[provider]?.let { provider to it }
-                }
-            }
-
-        LazyColumn(
+        // Wraps the list rather than one of its rows: pull-to-refresh needs a
+        // scrollable descendant, and the empty state is a list with one item so
+        // the gesture works there too.
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for ((provider, accounts) in groups) {
-                item(key = "header-$provider") {
-                    ProviderHeader(provider = provider, count = accounts.size)
-                }
-                items(accounts.sortedBy { it.sortOrder }, key = { it.id }) { account ->
-                    AccountCard(
-                        account = account,
-                        highlighted = account.id == focusAccountId,
-                        onAccountClick = onAccountClick,
-                    )
-                }
-            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (summary == null || summary.accounts.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = "No accounts yet. Add them in the web dashboard — this app " +
+                                "is a viewer by design.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                } else {
+                    val groups = summary.accounts
+                        .groupBy { it.provider }
+                        .let { grouped ->
+                            ProviderCatalog.sortedProviders(grouped.keys).mapNotNull { provider ->
+                                grouped[provider]?.let { provider to it }
+                            }
+                        }
 
-            item(key = "footer") {
-                Text(
-                    text = "Totals " + summary.totalsByCurrency.entries
-                        .sortedBy { it.key }
-                        .joinToString(" · ") { Format.compactCurrency(it.value, it.key) }
-                        .ifBlank { "—" } +
-                        " · synced " + Format.relative(summary.generatedAt),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
-                )
+                    for ((provider, accounts) in groups) {
+                        item(key = "header-$provider") {
+                            ProviderHeader(provider = provider, count = accounts.size)
+                        }
+                        items(accounts.sortedBy { it.sortOrder }, key = { it.id }) { account ->
+                            AccountCard(
+                                account = account,
+                                highlighted = account.id == focusAccountId,
+                                onAccountClick = onAccountClick,
+                            )
+                        }
+                    }
+
+                    item(key = "footer") {
+                        Text(
+                            text = "Totals " + summary.totalsByCurrency.entries
+                                .sortedBy { it.key }
+                                .joinToString(" · ") { Format.compactCurrency(it.value, it.key) }
+                                .ifBlank { "—" } +
+                                " · synced " + Format.relative(summary.generatedAt),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -159,7 +179,7 @@ private fun ProviderHeader(provider: String, count: Int) {
 }
 
 @Composable
-private fun Banner(state: RenderState) {
+private fun Banner(state: RenderState, onRetry: () -> Unit) {
     val message = when (state) {
         is RenderState.Reauth -> "Access token rejected. Update it in Settings."
         is RenderState.Unreachable ->
@@ -170,6 +190,10 @@ private fun Banner(state: RenderState) {
         else -> null
     } ?: return
 
+    // Only a transport or payload failure is worth retrying here. A rejected token
+    // needs Settings, and Stale/NotConfigured already have their own remedy.
+    val retryable = state is RenderState.Unreachable || state is RenderState.Invalid
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -179,11 +203,16 @@ private fun Banner(state: RenderState) {
             containerColor = DashboardColors.cardColor(isSystemInDarkTheme()),
         ),
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(12.dp),
-        )
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (retryable) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = onRetry) { Text("Retry") }
+            }
+        }
     }
 }
 
@@ -232,6 +261,7 @@ private fun AccountCard(
             modifier = Modifier
                 .height(IntrinsicSize.Min)
                 .clip(CardShape),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
@@ -298,6 +328,16 @@ private fun AccountCard(
                     )
                 }
             }
+            // The card opens this account's history; the arrow says so before the
+            // tap. Ripple and the click target stay on the Card itself.
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "View history",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(end = 12.dp)
+                    .size(20.dp),
+            )
         }
     }
 }

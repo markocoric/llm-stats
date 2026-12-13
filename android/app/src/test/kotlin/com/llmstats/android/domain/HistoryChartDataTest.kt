@@ -125,6 +125,20 @@ class HistoryChartDataTest {
     }
 
     @Test
+    fun pointsCarryTheirTimestampForTheTooltip() {
+        val chart = response(
+            point("2026-12-09T07:00:00Z", unit = "USD", remaining = 1.0),
+            point("2026-12-09T08:00:00Z", status = "error", unit = "USD", remaining = null),
+            point("2026-12-09T09:00:00Z", unit = "USD", remaining = 3.0),
+        ).toChartData()!!
+
+        // A tap readout needs the slot's own date, including onto a gap slot.
+        assertEquals("2026-12-09T07:00:00Z", chart.points[0].fetchedAt)
+        assertEquals("2026-12-09T08:00:00Z", chart.points[1].fetchedAt)
+        assertEquals("2026-12-09T09:00:00Z", chart.points[2].fetchedAt)
+    }
+
+    @Test
     fun xIsMonotonicAndNormalized() {
         val chart = response(
             *(0..9).map { index ->

@@ -63,6 +63,9 @@ fun AppRoot(
     onRefresh: () -> Unit,
 ) {
     val state by repository.state.collectAsState()
+    // The pull indicator follows the repository's in-flight fetch, not the tap:
+    // the refresh is a WorkManager job, so this is the only honest signal.
+    val refreshing by repository.refreshing.collectAsState()
     var backStack by remember {
         mutableStateOf(AppBackStack.initial(settings.current.serverUrl.isNotBlank()))
     }
@@ -163,6 +166,8 @@ fun AppRoot(
                     state = state,
                     settings = settings,
                     focusAccountId = initialFocusAccountId,
+                    isRefreshing = refreshing,
+                    onRefresh = onRefresh,
                     onAccountClick = { account ->
                         historyAccount = account
                         backStack = backStack.push(Screen.History)

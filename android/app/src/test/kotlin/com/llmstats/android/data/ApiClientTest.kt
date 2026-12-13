@@ -4,6 +4,10 @@ import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -355,6 +359,44 @@ class SummaryRepositoryCacheTest {
 
         assertTrue("cache file must be deleted", !File(dir, "cache.json").exists())
         assertEquals(RenderState.NotConfigured, repository.current)
+    }
+
+    @Test
+    fun refreshingTracksTheNetworkCycle() = kotlinx.coroutines.runBlocking {
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val dir = tempDir()
+        val settings = SettingsStore(File(dir, "settings.json"))
+        settings.update { it.copy(serverUrl = "https://x.test") }
+        val repository = SummaryRepository(
+            cacheFile = File(dir, "cache.json"),
+            settings = settings,
+            tokens = { "t" },
+            clientFactory = { _, _ ->
+                object : ApiClient("https://ignored", "ignored") {
+                    override fun summary(): Outcome {
+                        started.countDown()
+                        gate.await()
+                        return fakeSuccess()
+                    }
+                }
+            },
+        )
+        assertFalse(repository.refreshing.value)
+
+        val job = launch(Dispatchers.IO) { repository.sync("manual") }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertTrue(
+            "the pull indicator must be on while the fetch runs",
+            repository.refreshing.value,
+        )
+
+        gate.countDown()
+        job.join()
+        assertFalse(
+            "the pull indicator must stop when the cycle ends",
+            repository.refreshing.value,
+        )
     }
 
     private fun fakeSuccess(): ApiClient.Outcome.Success =
