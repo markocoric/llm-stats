@@ -103,7 +103,7 @@ open class ApiClient(
      * single path segment: a value that ever stopped being a UUID must not be
      * able to escape the `/accounts/<id>/` path.
      */
-    fun history(accountId: String, range: String): HistoryOutcome {
+    open fun history(accountId: String, range: String): HistoryOutcome {
         val id = URLEncoder.encode(accountId, Charsets.UTF_8.name())
             // URLEncoder speaks form encoding, where a space becomes "+". In a
             // path segment "+" is literal, so restore the percent form.

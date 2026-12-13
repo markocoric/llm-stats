@@ -12,10 +12,16 @@ import com.llmstats.android.tile.QuotaTile
  * One fetch, then repaint every surface from the published state.
  *
  * `Result` mapping is deliberate:
- *  - unreachable → [Result.retry], so WorkManager's exponential backoff applies;
- *  - 401/403 or an unusable payload → [Result.success]. Retrying a wrong token or
- *    a changed API every 15 minutes would hammer the server and can never fix
- *    itself; the user is told through the badge instead.
+ *  - unreachable or an unusable payload → [Result.retry], so WorkManager's
+ *    exponential backoff applies (see [SyncScheduler], which starts at 30 s and
+ *    resets to the normal interval on the next success);
+ *  - 401/403 → [Result.success]. Retrying a wrong token every 15 minutes would
+ *    hammer the server and can never fix itself; the user is told through the
+ *    badge and must enter a new token.
+ *
+ * `Result.retry()` rather than a hand-rolled delay: WorkManager already owns the
+ * schedule, persists the backoff across process death and caps it, so a second
+ * counter in [com.llmstats.android.data.SettingsStore] would only duplicate it.
  */
 class SyncWorker(
     context: Context,
@@ -43,7 +49,10 @@ class SyncWorker(
 
         publish(state)
 
-        return if (state is RenderState.Unreachable) Result.retry() else Result.success()
+        return when (state) {
+            is RenderState.Unreachable, is RenderState.Invalid -> Result.retry()
+            else -> Result.success()
+        }
     }
 
     /** Pushes the newest state into the notification and the Quick Settings tile. */

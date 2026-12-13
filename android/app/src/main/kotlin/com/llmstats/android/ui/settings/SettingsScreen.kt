@@ -2,6 +2,7 @@ package com.llmstats.android.ui.settings
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -229,6 +231,24 @@ fun SettingsScreen(
                 isDestructive = true,
             )
         }
+
+        item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
+        item { SectionHeader("About") }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "Version",
+                summary = "LLM Stats ${versionName()} (${BuildConfig.VERSION_CODE})",
+            )
+        }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Build,
+                title = "Source code",
+                summary = SOURCE_URL.removePrefix("https://"),
+                onClick = { openSource(context) },
+            )
+        }
         item { Spacer(modifier = Modifier.height(32.dp)) }
     }
 
@@ -300,13 +320,18 @@ private fun SectionHeader(text: String) {
     )
 }
 
-/** Standard single-line preference with an optional current-value summary. */
+/**
+ * Standard single-line preference with an optional current-value summary.
+ *
+ * A `null` [onClick] renders a plain, non-clickable row (the About/version entry),
+ * so the row does not advertise an action that has none.
+ */
 @Composable
 private fun PreferenceRow(
     icon: ImageVector,
     title: String,
     summary: String? = null,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     isDestructive: Boolean = false,
 ) {
     val contentColor = if (isDestructive) {
@@ -317,7 +342,7 @@ private fun PreferenceRow(
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         leadingContent = {
             Icon(icon, contentDescription = null, tint = contentColor)
         },
@@ -464,6 +489,23 @@ private fun previewBadge(
 /** Applies a badge-affecting change without waiting for the next sync. */
 private fun repaint(context: Context, repository: SummaryRepository) {
     QuotaNotifier.render(context, repository.current)
+}
+
+/**
+ * Version from the generated `BuildConfig`, which is filled from
+ * `android/gradle.properties`. A build with the property blank still shows a
+ * readable label instead of an empty `()`.
+ */
+private fun versionName(): String =
+    BuildConfig.VERSION_NAME.takeIf { it.isNotBlank() } ?: "unknown"
+
+/** Kept as a constant so the displayed text and the intent cannot drift apart. */
+private const val SOURCE_URL = "https://github.com/mcoric/llm-stats"
+
+private fun openSource(context: Context) {
+    // No browser installed is a legitimate device state; a preference row must
+    // never crash the screen.
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) }
 }
 
 private fun openNotificationSettings(context: Context) {
