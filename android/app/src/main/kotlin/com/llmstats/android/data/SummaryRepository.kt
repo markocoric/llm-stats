@@ -2,6 +2,7 @@ package com.llmstats.android.data
 
 import com.llmstats.android.domain.Summary
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,14 +36,35 @@ class SummaryRepository(
     private val mutableRefreshing = MutableStateFlow(false)
 
     /**
-     * True while a network cycle is in flight. The status screen drives its
+     * Number of network cycles currently in flight. Two workers can overlap (a
+     * periodic run and a one-time "Refresh now"), so the spinner is driven by a
+     * count rather than a boolean: the first cycle to finish must not hide the
+     * indicator while the other still has a request open.
+     */
+    private val inFlight = AtomicInteger(0)
+
+    /**
+     * True while a network cycle is in flight, or while a refresh has been
+     * requested but the worker has not started yet. The status screen drives its
      * pull-to-refresh indicator from this, so the spinner reflects the actual
-     * fetch rather than a click: it appears when the worker starts and stops when
-     * the result has been published, whatever the outcome.
+     * fetch rather than a click: it appears the moment the user asks (see
+     * [requestRefresh]) and stops when the last cycle has published its result,
+     * whatever the outcome.
      */
     val refreshing: StateFlow<Boolean> = mutableRefreshing.asStateFlow()
 
     val current: RenderState get() = mutable.value
+
+    /**
+     * Marks a user-initiated refresh as pending.
+     *
+     * The refresh itself is a WorkManager job, so `sync()` runs some time after
+     * the tap. Setting the flag here keeps the pull indicator from collapsing and
+     * reappearing in between; [sync] clears it once the last cycle ends.
+     */
+    fun requestRefresh() {
+        mutableRefreshing.value = true
+    }
 
     private fun bootState(): RenderState {
         val cached = readCache()
@@ -55,6 +77,7 @@ class SummaryRepository(
 
     /** Performs one network cycle and publishes the result. */
     suspend fun sync(reason: String): RenderState = withContext(Dispatchers.IO) {
+        inFlight.incrementAndGet()
         mutableRefreshing.value = true
         try {
             val url = settings.current.serverUrl
@@ -92,8 +115,12 @@ class SummaryRepository(
             next
         } finally {
             // Also clears on cancellation, so a stopped worker cannot leave the
-            // pull indicator spinning forever.
-            mutableRefreshing.value = false
+            // pull indicator spinning forever. Only the last cycle to finish
+            // hides it: a periodic run completing must not stop a one-time
+            // refresh that is still in flight.
+            if (inFlight.decrementAndGet() == 0) {
+                mutableRefreshing.value = false
+            }
         }
     }
 

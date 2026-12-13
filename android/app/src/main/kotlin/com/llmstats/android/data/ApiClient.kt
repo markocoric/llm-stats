@@ -3,6 +3,7 @@ package com.llmstats.android.data
 import com.llmstats.android.domain.HistoryResponse
 import com.llmstats.android.domain.Summary
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -98,11 +99,16 @@ open class ApiClient(
      *
      * `range` is one of the server's `24h|7d|30d` values; callers pass a fixed
      * [com.llmstats.android.domain.HistoryRange], so no 400 is possible here.
-     * Account ids come from the server's own summary (UUIDs) and are used
-     * verbatim in the path — no URL-encoding is needed for that contract.
+     * Account ids are the server's own UUIDs, but they are still encoded as a
+     * single path segment: a value that ever stopped being a UUID must not be
+     * able to escape the `/accounts/<id>/` path.
      */
     fun history(accountId: String, range: String): HistoryOutcome {
-        val path = "/accounts/$accountId/history?range=$range"
+        val id = URLEncoder.encode(accountId, Charsets.UTF_8.name())
+            // URLEncoder speaks form encoding, where a space becomes "+". In a
+            // path segment "+" is literal, so restore the percent form.
+            .replace("+", "%20")
+        val path = "/accounts/$id/history?range=$range"
         val url = apiUrl(path) ?: return HistoryOutcome.Invalid("server URL is not configured")
         val request = authorized(url).get().build()
         return when (

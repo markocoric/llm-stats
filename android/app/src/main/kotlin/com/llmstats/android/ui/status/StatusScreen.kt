@@ -68,7 +68,7 @@ private val DotShape = CircleShape
  * the caller (AppRoot), which owns the back stack and the selected account.
  * Pulling the list down (or the Retry button on an error banner) calls
  * [onRefresh]; [isRefreshing] comes from the repository, which knows when a fetch
- * is actually in flight, and keeps the spinner honest.
+ * is in flight or pending, and keeps the spinner honest.
  */
 @Composable
 fun StatusScreen(

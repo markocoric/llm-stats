@@ -33,7 +33,12 @@ class MainActivity : ComponentActivity() {
                     settings = applicationContext.container.settings,
                     tokenStore = applicationContext.container.tokenStore,
                     initialFocusAccountId = focusAccountId,
-                    onRefresh = { SyncScheduler.syncNow(applicationContext) },
+                    // Mark the refresh before enqueueing the job: the indicator
+                    // must not collapse while WorkManager starts the worker.
+                    onRefresh = {
+                        applicationContext.container.repository.requestRefresh()
+                        SyncScheduler.syncNow(applicationContext)
+                    },
                 )
             }
         }
@@ -58,6 +63,11 @@ class MainActivity : ComponentActivity() {
      */
     private fun applyDebugConfiguration(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
+        // Enforce the documented DUMP gate: only adb shell (which holds DUMP) can
+        // seed debug configuration, so a normal app cannot point this build at its
+        // own server or hand it a token.
+        val dumps = checkCallingOrSelfPermission(android.Manifest.permission.DUMP)
+        if (dumps != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val url = intent.getStringExtra(EXTRA_DEBUG_SERVER_URL) ?: return
         val token = intent.getStringExtra(EXTRA_DEBUG_TOKEN) ?: return
         if (url.isBlank() || token.isBlank()) return

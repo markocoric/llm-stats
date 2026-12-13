@@ -6,6 +6,7 @@ import com.llmstats.android.domain.Summary
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -217,6 +218,19 @@ class ApiClientTest {
     }
 
     @Test
+    fun historyEncodesTheAccountIdIntoOnePathSegment() {
+        server.enqueue(MockResponse.Builder().code(200).body(historyJson).build())
+
+        // Not a UUID: an id must never be able to walk out of /accounts/<id>/.
+        client().history("a b/c", "7d")
+
+        assertEquals(
+            "/api/v1/accounts/a%20b%2Fc/history?range=7d",
+            server.takeRequest().target,
+        )
+    }
+
+    @Test
     fun historyReusesTheSharedHttpClassification() {
         for (code in listOf(401, 403)) {
             server.enqueue(MockResponse.Builder().code(code).build())
@@ -397,6 +411,75 @@ class SummaryRepositoryCacheTest {
             "the pull indicator must stop when the cycle ends",
             repository.refreshing.value,
         )
+    }
+
+    @Test
+    fun requestRefreshShowsTheSpinnerBeforeTheWorkerStarts() = kotlinx.coroutines.runBlocking {
+        val dir = tempDir()
+        val (repository, settings) = repository(dir, "t", fakeSuccess())
+        settings.update { it.copy(serverUrl = "https://x.test") }
+        assertFalse(repository.refreshing.value)
+
+        // The tap only enqueues a WorkManager job; the indicator must not wait
+        // for the worker, or it collapses and reappears.
+        repository.requestRefresh()
+        assertTrue("the indicator must appear on the tap", repository.refreshing.value)
+
+        repository.sync("manual")
+        assertFalse(
+            "the indicator must stop when the requested cycle ends",
+            repository.refreshing.value,
+        )
+    }
+
+    @Test
+    fun overlappingSyncsKeepTheSpinnerUntilTheLastOneEnds() = kotlinx.coroutines.runBlocking {
+        val dir = tempDir()
+        val settings = SettingsStore(File(dir, "settings.json"))
+        settings.update { it.copy(serverUrl = "https://x.test") }
+        val nextCall = AtomicInteger(0)
+        val started = CountDownLatch(2)
+        val oneReturned = CountDownLatch(1)
+        val gates = List(2) { CountDownLatch(1) }
+        val repository = SummaryRepository(
+            cacheFile = File(dir, "cache.json"),
+            settings = settings,
+            tokens = { "t" },
+            clientFactory = { _, _ ->
+                object : ApiClient("https://ignored", "ignored") {
+                    override fun summary(): Outcome {
+                        val index = nextCall.getAndIncrement()
+                        started.countDown()
+                        gates[index].await()
+                        oneReturned.countDown()
+                        return fakeSuccess()
+                    }
+                }
+            },
+        )
+
+        val first = launch(Dispatchers.IO) { repository.sync("periodic") }
+        val second = launch(Dispatchers.IO) { repository.sync("manual") }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertTrue(repository.refreshing.value)
+
+        // Let one cycle finish while the other still holds a request open: the
+        // indicator must stay on until the second one ends too.
+        gates[0].countDown()
+        assertTrue(oneReturned.await(5, TimeUnit.SECONDS))
+        val until = System.currentTimeMillis() + 500
+        while (System.currentTimeMillis() < until) {
+            assertTrue(
+                "a finished cycle must not hide an in-flight one",
+                repository.refreshing.value,
+            )
+            Thread.sleep(10)
+        }
+
+        gates[1].countDown()
+        first.join()
+        second.join()
+        assertFalse(repository.refreshing.value)
     }
 
     private fun fakeSuccess(): ApiClient.Outcome.Success =
