@@ -190,6 +190,8 @@ enum MenuBarBadge {
             return "M"
         case "minimax":
             return "MM"
+        case "zai":
+            return "Z"
         default:
             return "•"
         }

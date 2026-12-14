@@ -563,6 +563,8 @@ struct MenuBarView: View {
             return .teal
         case "minimax":
             return .pink
+        case "zai":
+            return Color(red: 0x16 / 255.0, green: 0xA3 / 255.0, blue: 0x4A / 255.0)
         default:
             return .gray
         }

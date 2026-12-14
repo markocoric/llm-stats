@@ -1,8 +1,8 @@
 # Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini
 
-> **Status:** Kimi PAYG, Xiaomi MiMo PAYG and MiniMax (balance + Token Plan) are
-> implemented (`server/src/providers/*.rs`, provider ids `kimi`, `mimo`,
-> `minimax`); the rest is research only. The fixtures in
+> **Status:** Kimi PAYG, Xiaomi MiMo PAYG, MiniMax (balance + Token Plan) and
+> Z.ai GLM Coding Plan are implemented (`server/src/providers/*.rs`, provider ids
+> `kimi`, `mimo`, `minimax`, `zai`); the rest is research only. The fixtures in
 > `server/tests/fixtures/` are **documented samples, not live captures** — no key
 > for these providers exists on this machine, so re-verify against a real
 > response before trusting a new field.
@@ -25,7 +25,7 @@
 |---|---|---|---|---|---|---|
 | Kimi | PAYG balance | `GET https://api.moonshot.ai/v1/users/me/balance` | Bearer | USD balance (+voucher, cash) | **Implemented** (documented shape) | done |
 | Kimi | For Coding | `GET https://api.kimi.com/coding/v1/usages` | Bearer `sk-kimi-*` | 5h + weekly + monthly ratio | **Community** | medium |
-| Z.ai | GLM Coding Plan | `GET https://api.z.ai/api/monitor/usage/quota/limit` | Bearer | 5h + weekly + monthly MCP | **Community** (stable) | low |
+| Z.ai | GLM Coding Plan | `GET https://api.z.ai/api/monitor/usage/quota/limit` | Bearer | 5h + weekly + monthly MCP | **Implemented** (community shape) | done |
 | Xiaomi | MiMo PAYG | `GET https://api.xiaomimimo.com/v1/platform/balance` | `api-key:` | cash / gift / frozen / credit | **Implemented** (documented shape) | done |
 | Xiaomi | MiMo Token Plan | `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` | Bearer | monthly tokens `used/limit` | **Unverified** | low |
 | MiniMax | PAYG | `GET https://api.minimax.io/account/query_balance` | Bearer `sk-api-*` | available / cash / voucher / owed | **Implemented** (community shape) | done |
@@ -147,6 +147,20 @@ interchangeable between platforms or regions (wrong combination → `401`).
 
 The most direct fit for the existing model: multi-window percentages, exactly
 like the Ollama legacy plan.
+
+> **Implemented:** `server/src/providers/zai.rs` (provider id `zai`, aliases
+> `z_ai` / `zhipu` / `glm` / `bigmodel` / `zai_coding_plan`).
+> `config_json.region` selects `intl` (`api.z.ai`) or `cn`
+> (`open.bigmodel.cn`); there is no `base_url` override, for the same reason as
+> Kimi. Business errors inside HTTP 200 (`success: false` or `code` outside
+> `{0, 200}`) map to `ProviderError::InvalidResponse`, codes `1308` / `1310` to
+> `RateLimited`, and an empty `data.limits` to `ProviderError::Config` instead of
+> a "0% used" reading. The primary metric is the tightest `TOKENS_LIMIT` window
+> (fallback `CREDIT_LIMIT`, then `TIME_LIMIT`); every limit becomes a
+> `QuotaWindow` labelled by `type`, with `unit = Tokens` (`TIME_LIMIT` →
+> `Credits`) and `reset_at` from the epoch-millisecond `nextResetTime`.
+> `percentage` is used-share and is never turned into `remaining`; the counts are
+> authoritative. The fixture is a documented sample, not a live capture.
 
 - **Endpoint (global):** `GET https://api.z.ai/api/monitor/usage/quota/limit`
 - **Endpoint (CN):** `GET https://open.bigmodel.cn/api/monitor/usage/quota/limit`
@@ -648,7 +662,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 |---|---|
 | Kimi PAYG | `region: "intl" \| "cn"` (currency + host) — **implemented** |
 | Kimi Coding | `region`. No `base_url` override: see the note below. |
-| Z.ai | `region: "zai" \| "bigmodel_cn"`; team: `organization_id`, `project_id` |
+| Z.ai | `region: "intl" \| "cn"` (aliases `zai` / `bigmodel_cn`) — **implemented**; team headers (`organization_id`, `project_id`) not wired |
 | Xiaomi MiMo PAYG | none needed (currency comes from the payload) — **implemented** |
 | Xiaomi MiMo Token Plan | would need a host choice; blocked on a live capture |
 | MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
@@ -732,8 +746,7 @@ samples until a token is available.
 1. **Kimi PAYG balance** — ✅ done (`server/src/providers/kimi.rs`).
 2. **Xiaomi MiMo PAYG** — ✅ done (`server/src/providers/mimo.rs`).
 3. **MiniMax** — ✅ done (`server/src/providers/minimax.rs`, both branches).
-4. **Z.ai Coding Plan** — highest value (same 5h/weekly pattern as Ollama);
-   capture a fixture first.
+4. **Z.ai Coding Plan** — ✅ done (`server/src/providers/zai.rs`).
 5. **Kimi For Coding** / **OpenCode Go** — multi-window, but shapes vary;
    defensive parsing plus per-region fixtures.
 6. **OpenCode Zen** — defer until `/zen/v1/balance` exists, or add an explicit

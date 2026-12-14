@@ -9,6 +9,7 @@ pub mod mimo;
 pub mod minimax;
 pub mod ollama;
 pub mod qwen;
+pub mod zai;
 
 use std::fmt;
 use std::str::FromStr;
@@ -27,6 +28,7 @@ pub enum ProviderKind {
     Kimi,
     MiMo,
     MiniMax,
+    Zai,
 }
 
 impl ProviderKind {
@@ -38,6 +40,7 @@ impl ProviderKind {
             Self::Kimi => "kimi",
             Self::MiMo => "mimo",
             Self::MiniMax => "minimax",
+            Self::Zai => "zai",
         }
     }
 
@@ -51,6 +54,7 @@ impl ProviderKind {
             Self::Ollama | Self::DeepSeek | Self::Kimi | Self::MiniMax => Unit::Usd,
             Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
+            Self::Zai => Unit::Tokens,
         }
     }
 }
@@ -72,6 +76,7 @@ impl FromStr for ProviderKind {
             "kimi" | "moonshot" => Ok(Self::Kimi),
             "mimo" | "xiaomi_mimo" => Ok(Self::MiMo),
             "minimax" => Ok(Self::MiniMax),
+            "zai" | "z_ai" | "zhipu" | "glm" | "bigmodel" | "zai_coding_plan" => Ok(Self::Zai),
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -179,6 +184,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::QwenTokenPlan => qwen::quota_windows(&value),
         // Only the Token Plan surface has windows; the balance payload has none.
         ProviderKind::MiniMax => minimax::quota_windows(&value),
+        ProviderKind::Zai => zai::quota_windows(&value),
         // Prepaid balances: no reset windows.
         ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
     }
@@ -197,6 +203,7 @@ pub async fn fetch(
         ProviderKind::Kimi => kimi::fetch(client, secret, config).await,
         ProviderKind::MiMo => mimo::fetch(client, secret).await,
         ProviderKind::MiniMax => minimax::fetch(client, secret, config).await,
+        ProviderKind::Zai => zai::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -671,6 +678,7 @@ mod tests {
             ProviderKind::Kimi,
             ProviderKind::MiMo,
             ProviderKind::MiniMax,
+            ProviderKind::Zai,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
         }
@@ -688,6 +696,8 @@ mod tests {
             ProviderKind::from_str(" QWEN "),
             Ok(ProviderKind::QwenTokenPlan)
         );
+        assert_eq!(ProviderKind::from_str("zai"), Ok(ProviderKind::Zai));
+        assert_eq!(ProviderKind::from_str("zhipu"), Ok(ProviderKind::Zai));
     }
 
     #[test]

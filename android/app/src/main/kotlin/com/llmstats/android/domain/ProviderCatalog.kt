@@ -17,6 +17,7 @@ object ProviderCatalog {
         "kimi",
         "mimo",
         "minimax",
+        "zai",
     )
 
     fun title(provider: String): String = when (provider) {
@@ -26,6 +27,7 @@ object ProviderCatalog {
         "kimi" -> "Kimi"
         "mimo" -> "Xiaomi MiMo"
         "minimax" -> "MiniMax"
+        "zai" -> "Z.ai"
         else -> provider
     }
 
@@ -40,6 +42,7 @@ object ProviderCatalog {
         "kimi" -> "K"
         "mimo" -> "M"
         "minimax" -> "MM"
+        "zai" -> "Z"
         else -> "•"
     }
 
@@ -51,6 +54,7 @@ object ProviderCatalog {
         "kimi" -> 0xFF6366F1.toInt()
         "mimo" -> 0xFF0D9488.toInt()
         "minimax" -> 0xFFDB2777.toInt()
+        "zai" -> 0xFF16A34A.toInt()
         else -> 0xFF64748B.toInt()
     }
 

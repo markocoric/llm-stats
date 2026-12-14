@@ -11,7 +11,9 @@
 ## 1. Provider API Research Findings
 
 > **Planned providers:** research for Kimi, Z.ai (GLM Coding Plan), Xiaomi MiMo,
-> MiniMax and OpenCode (Go/Zen) lives in [`docs/provider-research.md`](docs/provider-research.md).
+> MiniMax and OpenCode (Go/Zen) lives in
+> [`docs/provider-research.md`](docs/provider-research.md). Kimi, Z.ai, Xiaomi
+> MiMo and MiniMax are implemented; OpenCode is still research only.
 
 ### 1.1 DeepSeek — Official REST API (Verified)
 - **Endpoint:** `GET https://api.deepseek.com/user/balance`
