@@ -18,6 +18,7 @@ object ProviderCatalog {
         "mimo",
         "minimax",
         "zai",
+        "kimi_coding",
         "opencode_go",
     )
 
@@ -29,6 +30,7 @@ object ProviderCatalog {
         "mimo" -> "Xiaomi MiMo"
         "minimax" -> "MiniMax"
         "zai" -> "Z.ai"
+        "kimi_coding" -> "Kimi For Coding"
         "opencode_go" -> "OpenCode Go"
         else -> provider
     }
@@ -45,6 +47,7 @@ object ProviderCatalog {
         "mimo" -> "M"
         "minimax" -> "MM"
         "zai" -> "Z"
+        "kimi_coding" -> "KC"
         "opencode_go" -> "OC"
         else -> "•"
     }
@@ -58,6 +61,7 @@ object ProviderCatalog {
         "mimo" -> 0xFF0D9488.toInt()
         "minimax" -> 0xFFDB2777.toInt()
         "zai" -> 0xFF16A34A.toInt()
+        "kimi_coding" -> 0xFF4F46E5.toInt()
         "opencode_go" -> 0xFFF43F5E.toInt()
         else -> 0xFF64748B.toInt()
     }

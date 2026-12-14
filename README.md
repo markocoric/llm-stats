@@ -4,7 +4,8 @@ Self-hosted multi-subscription LLM quota and balance tracker.
 
 - **Server (`server/`)**: Rust (`axum` + `tokio`) + Turso/libSQL, with the web
   dashboard embedded in a single binary. Polls Ollama, DeepSeek, QwenCloud, Kimi,
-  Xiaomi MiMo, MiniMax, Z.ai and OpenCode Go, encrypts provider keys with
+  Kimi For Coding, Xiaomi MiMo, MiniMax, Z.ai and OpenCode Go, encrypts provider
+  keys with
   AES-256-GCM, and serves `/api/v1`.
 - **Web dashboard**: embedded vanilla HTML/CSS/JS (no build step), dark-mode
   first, per-provider cards, history charts and account management.
@@ -645,8 +646,8 @@ sudo -u llmstats HOME=/var/lib/llm-stats/qwen/account-a \
     bl auth login --oauth --console-site international --no-browser
 ```
 
-Only QwenCloud accounts need this; Ollama, DeepSeek, Kimi, MiMo, MiniMax, Z.ai
-and OpenCode Go are plain HTTPS calls from the binary.
+Only QwenCloud accounts need this; Ollama, DeepSeek, Kimi, Kimi For Coding,
+MiMo, MiniMax, Z.ai and OpenCode Go are plain HTTPS calls from the binary.
 
 `bailian-cli` is pinned to **2.18.2** (the same pin as `server/Dockerfile`) because
 the adapter parses its stdout. `bl update` moves you to whatever is current —

@@ -8,7 +8,8 @@
 //!
 //! The Kimi *For Coding* subscription is a different product on a different
 //! host (`api.kimi.com/coding/v1/usages`) with an undocumented payload; it is
-//! deliberately not implemented here. See `docs/provider-research.md` §1.2.
+//! implemented separately in [`super::kimi_coding`]. See
+//! `docs/provider-research.md` §1.2.
 
 use serde::Deserialize;
 use serde_json::Value;

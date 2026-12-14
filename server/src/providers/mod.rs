@@ -5,6 +5,7 @@
 
 pub mod deepseek;
 pub mod kimi;
+pub mod kimi_coding;
 pub mod mimo;
 pub mod minimax;
 pub mod ollama;
@@ -27,6 +28,7 @@ pub enum ProviderKind {
     DeepSeek,
     QwenTokenPlan,
     Kimi,
+    KimiCoding,
     MiMo,
     MiniMax,
     Zai,
@@ -40,6 +42,7 @@ impl ProviderKind {
             Self::DeepSeek => "deepseek",
             Self::QwenTokenPlan => "qwen_token_plan",
             Self::Kimi => "kimi",
+            Self::KimiCoding => "kimi_coding",
             Self::MiMo => "mimo",
             Self::MiniMax => "minimax",
             Self::Zai => "zai",
@@ -59,6 +62,7 @@ impl ProviderKind {
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
             Self::OpenCodeGo => Unit::Percent,
+            Self::KimiCoding => Unit::Percent,
         }
     }
 }
@@ -78,6 +82,9 @@ impl FromStr for ProviderKind {
             "deepseek" => Ok(Self::DeepSeek),
             "qwen_token_plan" | "qwen" => Ok(Self::QwenTokenPlan),
             "kimi" | "moonshot" => Ok(Self::Kimi),
+            "kimi_coding" | "kimi-coding" | "kimi_for_coding" | "kimicoding" | "kimi_code" => {
+                Ok(Self::KimiCoding)
+            }
             "mimo" | "xiaomi_mimo" => Ok(Self::MiMo),
             "minimax" => Ok(Self::MiniMax),
             "zai" | "z_ai" | "zhipu" | "glm" | "bigmodel" | "zai_coding_plan" => Ok(Self::Zai),
@@ -193,6 +200,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::MiniMax => minimax::quota_windows(&value),
         ProviderKind::Zai => zai::quota_windows(&value),
         ProviderKind::OpenCodeGo => opencode_go::quota_windows(&value),
+        ProviderKind::KimiCoding => kimi_coding::quota_windows(&value),
         // Prepaid balances: no reset windows.
         ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
     }
@@ -209,6 +217,7 @@ pub async fn fetch(
         ProviderKind::Ollama => ollama::fetch(client, secret).await,
         ProviderKind::DeepSeek => deepseek::fetch(client, secret).await,
         ProviderKind::Kimi => kimi::fetch(client, secret, config).await,
+        ProviderKind::KimiCoding => kimi_coding::fetch(client, secret, config).await,
         ProviderKind::MiMo => mimo::fetch(client, secret).await,
         ProviderKind::MiniMax => minimax::fetch(client, secret, config).await,
         ProviderKind::Zai => zai::fetch(client, secret, config).await,
@@ -689,6 +698,7 @@ mod tests {
             ProviderKind::MiniMax,
             ProviderKind::Zai,
             ProviderKind::OpenCodeGo,
+            ProviderKind::KimiCoding,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
         }
@@ -708,6 +718,19 @@ mod tests {
         );
         assert_eq!(ProviderKind::from_str("zai"), Ok(ProviderKind::Zai));
         assert_eq!(ProviderKind::from_str("zhipu"), Ok(ProviderKind::Zai));
+        for alias in [
+            "kimi_coding",
+            "kimi-coding",
+            "kimi_for_coding",
+            "kimicoding",
+            "kimi_code",
+        ] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::KimiCoding),
+                "{alias}"
+            );
+        }
         for alias in [
             "opencode_go",
             "opencode-go",

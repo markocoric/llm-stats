@@ -1,8 +1,9 @@
 # Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini
 
-> **Status:** Kimi PAYG, Xiaomi MiMo PAYG, MiniMax (balance + Token Plan) and
-> Z.ai GLM Coding Plan are implemented (`server/src/providers/*.rs`, provider ids
-> `kimi`, `mimo`, `minimax`, `zai`); the rest is research only. The fixtures in
+> **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo PAYG, MiniMax (balance +
+> Token Plan), Z.ai GLM Coding Plan and OpenCode Go are implemented
+> (`server/src/providers/*.rs`, provider ids `kimi`, `kimi_coding`, `mimo`,
+> `minimax`, `zai`, `opencode_go`); the rest is research only. The fixtures in
 > `server/tests/fixtures/` are **documented samples, not live captures** — no key
 > for these providers exists on this machine, so re-verify against a real
 > response before trusting a new field.
@@ -24,7 +25,7 @@
 | Provider | Product | Endpoint | Auth | Payload | Status | Effort |
 |---|---|---|---|---|---|---|
 | Kimi | PAYG balance | `GET https://api.moonshot.ai/v1/users/me/balance` | Bearer | USD balance (+voucher, cash) | **Implemented** (documented shape) | done |
-| Kimi | For Coding | `GET https://api.kimi.com/coding/v1/usages` | Bearer `sk-kimi-*` | 5h + weekly + monthly ratio | **Community** | medium |
+| Kimi | For Coding | `GET https://api.kimi.com/coding/v1/usages` | Bearer `sk-kimi-*` | 5h + weekly + monthly ratio | **Implemented** (community shape) | done |
 | Z.ai | GLM Coding Plan | `GET https://api.z.ai/api/monitor/usage/quota/limit` | Bearer | 5h + weekly + monthly MCP | **Implemented** (community shape) | done |
 | Xiaomi | MiMo PAYG | `GET https://api.xiaomimimo.com/v1/platform/balance` | `api-key:` | cash / gift / frozen / credit | **Implemented** (documented shape) | done |
 | Xiaomi | MiMo Token Plan | `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` | Bearer | monthly tokens `used/limit` | **Unverified** | low |
@@ -87,7 +88,16 @@ interchangeable between platforms or regions (wrong combination → `401`).
   - No reset cycle — prepaid, depletes per token. History comes from our
     snapshots, same as DeepSeek.
 
-### 1.2 Kimi For Coding — Community (undocumented, from `kimi-cli`)
+### 1.2 Kimi For Coding — Implemented (community shape)
+
+> **Implementation:** `server/src/providers/kimi_coding.rs` (provider id
+> `kimi_coding`, aliases `kimi-coding`, `kimi_for_coding`, `kimicoding`,
+> `kimi_code`). Primary metric is the 5h session (`usages.limit_5h.used_ratio`);
+> `usage` and `limits[]` become `QuotaWindow`s, and `totalQuota.used > 0` is
+> surfaced as a `"Monthly quota frozen"` window (remaining 0) plus the
+> `llm_stats_frozen` raw flag rather than a percentage bar. `parallel.limit` is
+> ignored and there is deliberately **no** `base_url`/region override (the
+> Bearer secret must not follow a dashboard-writable host).
 
 - **Endpoint:** `GET https://api.kimi.com/coding/v1/usages`
 - **Auth:** `Authorization: Bearer <sk-kimi-… token>`
@@ -783,8 +793,9 @@ samples until a token is available.
 4. **Z.ai Coding Plan** — ✅ done (`server/src/providers/zai.rs`).
 5. **Kimi For Coding** / **OpenCode Go** — multi-window, but shapes vary;
    defensive parsing plus per-region fixtures. **OpenCode Go** ✅ done
-   (`server/src/providers/opencode_go.rs`, community shape, no live capture);
-   Kimi For Coding is still research only.
+   (`server/src/providers/opencode_go.rs`, community shape, no live capture).
+   **Kimi For Coding** ✅ done (`server/src/providers/kimi_coding.rs`, community
+   shape, no live capture).
 6. **OpenCode Zen** — defer until `/zen/v1/balance` exists, or add an explicit
    cookie auth mode.
 7. **Google Gemini CLI** — deferred; the AI Studio key has no quota API and the
@@ -801,7 +812,9 @@ samples until a token is available.
 - Kimi Code: token vs request units after the token-based billing switch; and
   whether OAuth access tokens work on `/usages`.
 - Kimi Code: is `totalQuota` monthly anniversary-based or calendar-month? The
-  observed freeze→healthy transition was mid-month.
+  observed freeze→healthy transition was mid-month. Note that `totalQuota` is a
+  **freeze flag, not a gauge**: `remaining` is sticky at `"99"` in both the
+  frozen and the healthy state, so only `used > 0` is meaningful.
 - Z.ai: does `quota/limit` return anything useful for PAYG-only accounts?
   Exact path of the BigModel CN prepaid balance endpoint?
 - Z.ai: weekly reset — rolling from activation or fixed window? `nextResetTime`

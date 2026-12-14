@@ -18,6 +18,7 @@
     mimo: { label: 'Xiaomi MiMo', accent: '#0d9488' },
     minimax: { label: 'MiniMax', accent: '#db2777' },
     zai: { label: 'Z.ai', accent: '#16a34a' },
+    kimi_coding: { label: 'Kimi For Coding', accent: '#4f46e5' },
     opencode_go: { label: 'OpenCode Go', accent: '#f43f5e' },
   };
 
@@ -941,6 +942,8 @@
         'Works for both products: an sk-api-* key reads the pay-as-you-go balance, any other key is treated as a Token Plan key. Override with product: "payg" or "token_plan".',
       zai:
         'GLM Coding Plan key from z.ai (region "intl") or open.bigmodel.cn (region "cn"). PAYG and Coding Plan keys are not interchangeable; a team account also needs its organization and project headers.',
+      kimi_coding:
+        'Kimi for Coding subscription (sk-kimi-… key). Uses /coding/v1/usages; PAYG Kimi is a separate account/provider.',
       opencode_go:
         'API key from the OpenCode CLI login (OpenCode Go subscription). Zen credits are a separate surface with no API key and are not tracked here.',
     };

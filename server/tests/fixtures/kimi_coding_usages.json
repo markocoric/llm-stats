@@ -1,0 +1,35 @@
+{
+  "user": { "region": "REGION_OVERSEA", "membership": "coding" },
+  "usage": {
+    "limit": "100",
+    "remaining": "100",
+    "resetTime": "2026-07-20T09:59:07Z"
+  },
+  "usages": {
+    "limit_5h": {
+      "used_ratio": 0.1559,
+      "reset_time": "2026-09-23T04:08:05Z"
+    },
+    "limit_month_total": {
+      "used_ratio": 0.42,
+      "reset_time": "2026-09-24T00:00:00Z"
+    },
+    "limit_month_code": {
+      "used_ratio": 0,
+      "reset_time": "2026-09-24T00:00:00Z"
+    }
+  },
+  "limits": [
+    {
+      "window": { "duration": 300, "timeUnit": "TIME_UNIT_MINUTE" },
+      "detail": {
+        "limit": "100",
+        "used": "57",
+        "remaining": "43",
+        "resetTime": "2026-09-23T04:08:05Z"
+      }
+    }
+  ],
+  "parallel": { "limit": "20" },
+  "totalQuota": { "limit": "100", "used": "1", "remaining": "99" }
+}
