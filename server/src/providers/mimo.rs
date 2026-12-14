@@ -8,7 +8,7 @@
 //! The MiMo *Token Plan* is a separate, undocumented surface
 //! (`token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage`) and is not implemented
 //! yet; it needs a captured response first. See `docs/provider-research.md` §3.2
-//! and the verification procedure in §6.6.
+//! and the verification procedure in §7.6.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,8 +19,9 @@ const BALANCE_URL: &str = "https://api.xiaomimimo.com/v1/platform/balance";
 
 #[derive(Debug, Deserialize)]
 struct BalanceResponse {
-    /// `false` once cash + gift − frozen is exhausted; in-flight requests then
-    /// get rejected even while a positive `total_available` is still reported.
+    /// `false` when `total_available − frozen_balance` reaches zero (official
+    /// docs); in-flight requests then get rejected even while a positive
+    /// `total_available` is still reported.
     #[serde(default)]
     is_available: Option<bool>,
     #[serde(default)]
@@ -32,15 +33,19 @@ struct BalanceInfo {
     /// Per entry, so the currency is never guessed from the host.
     #[serde(default)]
     currency: String,
-    /// Cash plus gift minus frozen.
+    /// Gross figure: cash plus gift, **including** `frozen_balance` (the docs
+    /// define `is_available` as `total_available − frozen_balance > 0`). Not
+    /// the spendable amount while `frozen_balance > 0`.
     #[serde(default)]
     total_available: Option<Value>,
     /// Promotional credit that expires; shown as the secondary figure.
     #[serde(default)]
     gift_balance: Option<Value>,
-    /// Committed by in-flight requests.
+    /// Unfrozen cash credit.
     #[serde(default)]
     cash_balance: Option<Value>,
+    /// Committed by in-flight requests; still counted inside `total_available`
+    /// but not spendable.
     #[serde(default)]
     frozen_balance: Option<Value>,
 }
@@ -88,8 +93,8 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
 
     let mut raw = value.clone();
     if let Some(object) = raw.as_object_mut() {
-        // Frozen credit is invisible in `total_available` but explains why
-        // `is_available` can be false while a balance is still reported.
+        // The frozen portion is not broken out of `total_available` but explains
+        // why `is_available` can be false while a balance is still reported.
         if let Some(frozen) = info.frozen_balance.as_ref().and_then(as_amount) {
             object.insert("llm_stats_frozen_balance".to_string(), Value::from(frozen));
         }
@@ -105,6 +110,11 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
 
     Ok(NormalizedSnapshot {
         unit: currency_to_unit(&info.currency)?,
+        // Documented mapping, but `total_available` is the *gross* balance: it
+        // still contains `frozen_balance`, which in-flight requests have
+        // committed and which cannot be spent. So this is an upper bound on
+        // what is spendable, not the spendable amount; the frozen part is
+        // exposed separately as `raw_json.llm_stats_frozen_balance`.
         remaining: Some(total_available),
         limit_total: None,
         used: None,
@@ -121,11 +131,15 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
 }
 
 /// `CNY` is the only documented currency; an unknown code stays visible as an
-/// error instead of being mislabelled as one of the two known units.
+/// error instead of being mislabelled as one of the two known units, and a
+/// missing code is an error too rather than an assumed `CNY`.
 fn currency_to_unit(raw: &str) -> Result<Unit, ProviderError> {
     match raw.trim().to_ascii_uppercase().as_str() {
-        "" | "CNY" => Ok(Unit::Cny),
+        "CNY" => Ok(Unit::Cny),
         "USD" => Ok(Unit::Usd),
+        "" => Err(ProviderError::InvalidResponse(
+            "mimo balance payload had no currency field; refusing to assume CNY".to_string(),
+        )),
         other => Err(ProviderError::InvalidResponse(format!(
             "unsupported MiMo balance currency {other:?}"
         ))),
@@ -219,6 +233,15 @@ mod tests {
         let value = json!({
             "balance_infos": [{ "currency": "EUR", "total_available": "1.00" }]
         });
+        assert!(matches!(
+            normalize(&value),
+            Err(ProviderError::InvalidResponse(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_a_missing_currency() {
+        let value = json!({ "balance_infos": [{ "total_available": "1.00" }] });
         assert!(matches!(
             normalize(&value),
             Err(ProviderError::InvalidResponse(_))

@@ -1,4 +1,4 @@
-# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode
+# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini
 
 > **Status:** Kimi PAYG, Xiaomi MiMo PAYG and MiniMax (balance + Token Plan) are
 > implemented (`server/src/providers/*.rs`, provider ids `kimi`, `mimo`,
@@ -6,7 +6,7 @@
 > `server/tests/fixtures/` are **documented samples, not live captures** — no key
 > for these providers exists on this machine, so re-verify against a real
 > response before trusting a new field.
-> **Research date:** 2026-12-08.
+> **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6).
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
 > (`ProviderKind`, `Unit`, `NormalizedSnapshot`, `QuotaWindow`).
@@ -32,8 +32,11 @@
 | MiniMax | Token Plan | `GET https://api.minimax.io/v1/token_plan/remains` | Bearer | 5h + weekly request counts | **Implemented** (community shape) | done |
 | OpenCode | Go (subscription) | `GET https://opencode.ai/zen/go/v1/usage` | Bearer | rolling + weekly + monthly % | **Community** | low |
 | OpenCode | Zen (credits) | console only | **session cookie** | USD balance | **Unverified / no API** | defer |
+| Google | Gemini (AI Studio API key) | **no public API** | Bearer `AIza…` | nothing — Google confirmed | **Deferred** (no API) | n/a |
+| Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
+| Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) / `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | OAuth (Antigravity client) | `groups[]` weekly + 5h | **Community** (unstable, Dec 2026) — **defer** | high |
 
-**Key architectural takeaway:** four of these providers expose the same
+**Key architectural takeaway:** five of these providers expose the same
 "short session + longer weekly/monthly window" shape as the Ollama legacy plan.
 The existing `QuotaWindow` list, `visible_windows()` dedupe and `is_warning`
 across windows in `server/src/routes/api.rs` already model this correctly — no
@@ -247,8 +250,12 @@ the primary metric; keep the rest as windows. Never derive remaining from
   ```
 - **Notes:**
   - All amounts are **strings with 2 decimals** (same trap as DeepSeek).
-  - `is_available` is computed as `total_available - frozen_balance > 0`.
-  - `currency` is returned per entry — do not hardcode CNY.
+  - `is_available` is computed as `total_available - frozen_balance > 0`, so
+    `total_available` is the **gross** figure: it still contains
+    `frozen_balance` (cash + gift, frozen included). It is not the spendable
+    amount whenever `frozen_balance > 0`.
+  - `currency` is returned per entry — do not hardcode CNY, and a **missing**
+    currency is an error, not an implicit CNY.
   - `balance_infos` is an array but currently has exactly one element.
 
 ### 3.2 Token Plan — Unverified (bearer path)
@@ -278,9 +285,10 @@ the primary metric; keep the rest as windows. Never derive remaining from
 
 ### 3.3 Mapping
 
-PAYG → `unit = Usd`/`Cny` from `currency`, `remaining = total_available`,
-`secondary_balance = gift_balance` (`secondary_label = "gift"`); expose
-`cash_balance` / `frozen_balance` in `raw_json` only. Token Plan → one
+PAYG → `unit = Usd`/`Cny` from `currency`, `remaining = total_available` (the
+**gross** balance, frozen included), `secondary_balance = gift_balance`
+(`secondary_label = "gift_balance"`); expose `cash_balance` / `frozen_balance`
+in `raw_json` only. Token Plan → one
 `QuotaWindow { unit: Tokens, used, limit_total, remaining, reset_at: None }`
 with a ~30-day period implied by the name, not by the payload.
 
@@ -411,14 +419,227 @@ cookie auth mode is ever added; otherwise **defer**.
 
 ---
 
-## 6. Cross-cutting design notes
+## 6. Google Gemini — mostly deferred
 
-### 6.1 Units and shapes already covered
+Three credential types, three different answers. Only the middle one exposes a
+usable quota endpoint, and it does not cover the credential most users hold.
+**No live success capture yet** (research date **2026-12-13**; only the AI
+Studio key rejection was probed, §7.7) — the OAuth paths need a real refresh
+token, so the shapes below are documented samples from the reference
+implementations.
+
+### 6.1 AI Studio API key (`AIza…`) — no API
+
+- **Google has confirmed there is no public endpoint** for reading remaining
+  quota on an AI Studio API key: the question came from community user
+  `hyehwa`, and Google's `Sai_Deepika_K` answered that no public API, OAuth
+  scope or rate-limit response header exists (AI Studio forum, 2026-12-01). The
+  follow-up asking for a read-only usage widget got no new detail and **no
+  ETA** — the answer only restated that no such API exists.
+- The only runtime signal is `429 RESOURCE_EXHAUSTED` with `ErrorInfo` metadata
+  inside `error.details[]` — and only **after** the quota is already spent.
+- The same answer rules out a rate-limit response header, with **no free/paid
+  split**, so a generic header scraper yields nothing.
+- **Conclusion: dead end for `llm-stats`.** A user would paste a key and get an
+  empty card that can only ever render zeros or a stale `429`. Do not ship it.
+
+### 6.2 Gemini CLI OAuth path (Workspace / Standard / Enterprise) — Community, verified by 3+ tools
+
+This is the `cloudcode-pa` backend of the official Gemini CLI. It works **only**
+for Workspace / Standard / Enterprise seats: consumer Free/Pro/Ultra accounts
+were sunset on **2026-06-18** (`code-assist-individuals` deprecation notice).
+Standard and Enterprise are on a **separate** deprecation schedule
+(`codeassist/sunset`) — existing subscriptions stay supported until the end of
+the contract, with auto-renewal until 2027-01-31 (annual) / 2027-12-31
+(monthly) — so both tiers still answer today.
+
+- **Step 1 — tier lookup (best effort):**
+  `POST https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist`
+  Used for the plan/tier display (`currentTier.id`) and, in some clients, to
+  read `cloudaicompanionProject`. `Win-CodexBar` calls it **first**, but treats
+  a failure as non-fatal: it only logs a warning and continues to
+  `retrieveUserQuota`, so the widely repeated "500 without `loadCodeAssist`"
+  claim is not reliable.
+- **Step 2 — quota:**
+  `POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota`
+  `Win-CodexBar` sends the body `{}` and does **not** use the project returned by
+  `loadCodeAssist`; `gemini-cli` sends
+  `{"project": "<cloudaicompanionProject>"}` after its own `loadCodeAssist`.
+  Which body the backend actually requires is unverified.
+- **Project provisioning:** when `loadCodeAssist` returns no
+  `cloudaicompanionProject`, `gemini-cli` calls `onboardUser` (a long-running
+  operation) and uses the returned project id. That is account setup, not part
+  of the quota read, and `Win-CodexBar` skips it.
+- **Auth:** OAuth **refresh token**, exchanged at
+  `POST https://oauth2.googleapis.com/token` with `grant_type=refresh_token`
+  and the **public installed-app client** published in the
+  `@google/gemini-cli-core` npm package:
+  - `client_id`: `681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com`
+  - `client_secret`: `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`
+- **Response:**
+  ```json
+  {
+    "buckets": [
+      {
+        "modelId": "gemini-2.5-pro",
+        "remainingFraction": 0.4,
+        "resetTime": "2026-06-14T00:00:00Z"
+      },
+      {
+        "modelId": "gemini-2.5-flash",
+        "remainingFraction": 0.9,
+        "resetTime": "2026-06-14T00:00:00Z"
+      }
+    ]
+  }
+  ```
+- **Notes / traps:**
+  - `remainingFraction` is a **0.0–1.0 FRACTION REMAINING**, not a used count.
+    Do **not** reuse the Z.ai `percentage` parser (0–100, **used**).
+  - Multiple buckets for one `modelId` are normal (per-feature / per-tier
+    pools). Take the **lowest** `remainingFraction` for that model, not the
+    first or the sum.
+  - `remainingAmount` (string) is optional and frequently **absent when
+    `remainingFraction` is `1.0`** — known bug `gemini-cli#27363`. Never make it
+    required, and never derive a count from a missing one.
+  - `gemini-cli` sends `x-activity-request-id: <random 8-char base36>` and
+    `User-Agent: GeminiCLI/0.57.0/...`; `Win-CodexBar` sends only
+    `Authorization` + `Content-Type` and still gets a payload. Treat the extras
+    as recommended (they may only influence throttling), not as a hard
+    requirement, until a capture proves otherwise.
+  - The OAuth client is **public but not ours** — Google can rotate or revoke
+    it. Surface a failed refresh as `ProviderError::ReauthRequired` (its message
+    asks for re-auth) or `InvalidResponse`, never as a silent zero.
+  - Reference implementations: `usage-monitor-cli` (Rust, ~1000 LOC),
+    `Win-CodexBar` (Rust), `CodexBar` (Swift).
+
+### 6.3 Antigravity CLI (consumer replacement) — Community, unstable, defer
+
+After the consumer sunset, personal accounts moved to Antigravity. There are two
+ways in: the officially documented `agy usage` command and the private HTTP
+endpoint it calls. The command itself is **Documented**; the endpoint is
+**Community**.
+
+#### Official CLI path (`agy usage --json`, documented since v1.5.22)
+
+This is the supported, script-oriented path and the one to implement **if** the
+provider ever ships. It fits the existing Qwen `bl` adapter shape: run an
+allowlisted CLI with a JSON output flag and parse the result, instead of
+re-implementing OAuth.
+
+- **Command:** `agy usage --json`, or `agy usage --output-format json` /
+  `stream-json`, are the documented machine-readable forms; plain `agy usage`
+  prints one tab-separated row per limit. In every form it produces the same
+  output as `agy -p "/usage"`.
+- **Payload:** one row per **model group** × window. On a **paid** tier every
+  group gets a **weekly** and a **five-hour** limit, and the models in a group
+  share them; the free `Antigravity Starter` tier returns **weekly buckets
+  only**, so the 5h window is optional and its absence is not an error. A row
+  carries the group, the limit name, how much is left (a percentage or a count)
+  and the reset time.
+- **Sample (real text output, 2026-12-13, `agy` 1.5.27):**
+  ```text
+  Gemini Models           Weekly Limit Remaining     81%   2026-12-13T05:29:58Z
+  Gemini Models           Five Hour Limit Remaining  100%  2026-12-10T06:11:18Z
+  Claude and GPT models   Weekly Limit Remaining     97%   2026-12-10T23:10:04Z
+  Claude and GPT models   Five Hour Limit Remaining  100%
+  ```
+  The text form leaves `reset_time` off an unused (100%) window; that is an
+  output quirk, not an error.
+- **JSON envelope:** `command.data.groups[]`, captured live from
+  `agy -p "/usage" --output-format json` on `agy` 1.3.1 (CodexBar #3789). Each
+  bucket carries `remaining_fraction` (`0.0–1.0` **remaining**), `status`,
+  `window` (`"weekly"` / `"5h"`) and `reset_time`. Unlike the text form,
+  `reset_time` is present for **every** bucket in JSON, including one that is
+  still unused at 100%: it is optional only in the text output, but keep the
+  parser tolerant of a missing one anyway so a payload change cannot break the
+  card.
+  The parser must check `status` before accepting a bucket and read the window
+  kind from `window`, **not** from the human-readable `name`; an unknown
+  `window` value is an error, not a zero.
+- **Mapping:** `unit = Percent`, `remaining = remaining_fraction * 100`, one
+  `QuotaWindow` per group/window (`"Weekly"`, `"Session (5h)"`), primary = the
+  lowest remaining across groups. Same "short session + longer weekly window"
+  shape as Ollama, so no schema change.
+- **Consumer credentials only:** `agy usage` "isn't available when you sign in
+  with a Gemini API key" (official docs) — an API-key user has to use the AI
+  Studio pages, which is the §6.1 dead end. Same credential wall as the HTTP
+  path below.
+
+#### Private HTTP endpoint (what `agy` calls)
+
+- **Endpoint:**
+  `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`
+- **Auth:** OAuth with the **Antigravity client** credentials, not the Gemini
+  CLI ones.
+- **Payload:** `groups[]`, each holding `buckets[]` — the same **weekly** and
+  **5h** windows `agy usage` prints, with the same tier caveat: a free
+  `Antigravity Starter` account returns weekly buckets only.
+
+#### Why it is still deferred (Dec 2026)
+
+- The **five-hour bucket is not universal**: an account on the free
+  `Antigravity Starter` tier only gets the **weekly** buckets, while paid tiers
+  return both weekly and 5h (CodexBar #3789). A parser must therefore treat the
+  5h window as optional per group and must not read a missing 5h bucket as
+  either an error or "no quota left".
+- `agy` is a **closed-source Go binary**, so the client credentials cannot be
+  audited the way the Gemini CLI ones can. The stored token is read by
+  `agy-cli-usage` from the **OS keychain** (macOS) or a plain **token file**
+  (headless Linux) — not an encrypted blob bound to the client — but it is
+  still a per-host interactive-login artifact that a server-side poller has no
+  legitimate way to obtain.
+- Every path needs an **Antigravity consumer account with the CLI signed in on
+  the same host**; there is no API-key mode, so the provider would still be
+  unusable for the credentials most `llm-stats` users hold.
+- **Verdict: still defer.** The official `agy usage --json` command removes the
+  "undocumented endpoint" objection, not the closed-source / consumer-account
+  ones. When it does ship, implement the CLI path (mirroring `qwen.rs`: an
+  allowlisted executable, no arbitrary arguments, a short timeout) rather than
+  the private endpoint.
+
+### 6.4 Cloud Monitoring / Billing / Quotas — wrong primitive
+
+| API | Why it does not answer "how much is left" |
+|---|---|
+| Cloud Monitoring | returns request **counts**, not remaining quota; no AI Studio metric provides the remainder |
+| Cloud Billing | has no prepaid-balance concept for AI Studio; reports spend, not consumption |
+| Cloud Quotas | returns the quota **ceiling** (limit), not current usage — promising but incomplete |
+
+### 6.5 Mapping (if it is ever implemented)
+
+| Cloud Code field | `NormalizedSnapshot` |
+|---|---|
+| per-model `remainingFraction` (lowest per `modelId`) | `QuotaWindow` per tier (`Pro` / `Flash` / `Flash Lite`), `unit = Percent`, `used = (1.0 - fraction) * 100`, `remaining = fraction * 100`, `reset_at = resetTime` |
+| primary metric | `unit = Percent`, `remaining` of the tightest tier |
+| `loadCodeAssist.currentTier.id` | `raw_json.llm_stats_plan` |
+
+The shape is a clean fit — percent windows with RFC3339 resets, exactly like the
+Ollama legacy plan. **The blocker is credentials, not the schema.**
+
+### 6.6 Why it is deferred
+
+1. The most common Gemini credential — an AI Studio API key (`AIza…`) — has
+   **no quota API** at all.
+2. The Gemini CLI OAuth path only serves **Workspace / Standard / Enterprise**
+   seats; consumer accounts were sunset in June 2026. Standard and Enterprise
+   are on a later schedule but still answer today.
+3. Its consumer replacement (Antigravity CLI) is **unstable** as of Dec 2026,
+   and its portable path (`agy usage --json`) needs the closed-source CLI signed
+   in with a consumer account — there is no API-key mode.
+4. If it is ever implemented, `usage-monitor-cli`'s `gemini.rs` is the best
+   reference: roughly **2–3 days** of work, OAuth mode included.
+
+---
+
+## 7. Cross-cutting design notes
+
+### 7.1 Units and shapes already covered
 
 `Unit::{Usd, Cny, Credits, Tokens, Percent}` and `QuotaWindow` cover every case
 above. No database or API schema change is required.
 
-### 6.2 Credentials
+### 7.2 Credentials
 
 Every API-key surface fits the existing encrypted `accounts.secret` column.
 `config_json` needs:
@@ -432,6 +653,11 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | Xiaomi MiMo Token Plan | would need a host choice; blocked on a live capture |
 | MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
 | OpenCode Go | `product: "go"` (Zen would need a separate `cookie` auth mode) |
+| Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
+
+The Gemini OAuth surfaces need an explicit **refresh-token** auth mode: the
+`accounts.secret` column stores the refresh token, not an API key, and the
+access token is derived per poll.
 
 **No `base_url` override for any provider.** `config_json` is writable through
 the dashboard with any API credential, so a configurable host would let a
@@ -439,13 +665,13 @@ compromised or malicious dashboard write point the adapter at an attacker-contro
 server and exfiltrate the `Authorization` header. Regions are a fixed allowlist
 instead.
 
-### 6.3 Stability signalling
+### 7.3 Stability signalling
 
 Add a per-provider `source` marker (`documented` / `community`) and surface it
 in the dashboard card, e.g. "unofficial endpoint". Otherwise the first schema
 change at Z.ai/Kimi/MiniMax reads as *our* bug.
 
-### 6.4 Error handling
+### 7.4 Error handling
 
 Reuse the Ollama pattern: a secondary/optional call must never hide a valid
 primary reading; park its error in `raw_json` (e.g. `usage_error`) and log with
@@ -453,13 +679,16 @@ primary reading; park its error in `raw_json` (e.g. `usage_error`) and log with
 (`code != 0` / `base_resp.status_code != 0` on HTTP 200) and must map to
 `ProviderError::InvalidResponse`, not `Ok`.
 
-### 6.5 Polling
+### 7.5 Polling
 
-All endpoints are cheap single GETs. Keep the existing 5–15 minute default; no
-provider above requires more frequent polling. Do not poll on every menu bar
-refresh — the server's poller remains the only writer.
+Most endpoints are cheap single GETs. The Google rows are the exception:
+`retrieveUserQuota` is a POST that may need a `loadCodeAssist` lookup or an
+OAuth refresh, and the Antigravity CLI path spawns a process. Budget those
+accordingly. Keep the existing 5–15 minute default; no provider above requires
+more frequent polling. Do not poll on every menu bar refresh — the server's
+poller remains the only writer.
 
-### 6.6 Verification before implementation
+### 7.6 Verification before implementation
 
 Every "Community"/"Unverified" row needs one captured response before the
 adapter is written. Procedure:
@@ -471,7 +700,7 @@ adapter is written. Procedure:
 4. Record the capture date in this file; add a test that fails loudly if the
    top-level envelope changes shape.
 
-### 6.7 Live probe log (2026-12-08, no valid keys)
+### 7.7 Live probe log (2026-12-08, no valid keys)
 
 Every host above was reached with a deliberately fake key from this machine to
 confirm the path, the auth scheme and the error envelope. These are **live
@@ -488,9 +717,17 @@ samples.
 | `api.z.ai/api/monitor/usage/quota/limit` | **200** | `{"code":401,"msg":"token expired or incorrect","success":false}` | The `code` / `success` envelope is confirmed live. A Z.ai adapter **must** treat HTTP 200 with `success: false` as an error; relying on the status code alone would store a bogus reading. |
 | `opencode.ai/zen/go/v1/usage` | 401 | `{"type":"error","error":{"type":"AuthError","message":"Unauthorized"}}` | Anthropic-style error envelope; the endpoint is live and Bearer-authenticated. |
 
+**Gemini: only the AI Studio key surface was probed (2026-12-08).** A fake
+`AIza…` key sent to `generativelanguage.googleapis.com` is rejected with
+**HTTP 400** (`API_KEY_INVALID`) before any quota logic runs, so there is no
+`429`/`401` quota envelope to learn from — not a "not probed" gap, just nothing
+to capture. Both `cloudcode-pa` surfaces were **not** probed: they need a real
+OAuth refresh token and there is none on this machine. Treat §6 as documented
+samples until a token is available.
+
 ---
 
-## 7. Suggested order
+## 8. Suggested order
 
 1. **Kimi PAYG balance** — ✅ done (`server/src/providers/kimi.rs`).
 2. **Xiaomi MiMo PAYG** — ✅ done (`server/src/providers/mimo.rs`).
@@ -501,10 +738,14 @@ samples.
    defensive parsing plus per-region fixtures.
 6. **OpenCode Zen** — defer until `/zen/v1/balance` exists, or add an explicit
    cookie auth mode.
+7. **Google Gemini CLI** — deferred; the AI Studio key has no quota API and the
+   OAuth path covers only Workspace / Standard / Enterprise. Wait for the
+   Antigravity CLI (`agy usage --json`) to stabilise or for a public Google
+   quota API.
 
 ---
 
-## 8. Open questions
+## 9. Open questions
 
 - Kimi: currency on `.ai` vs `.cn` — determined by account region or host?
   Needs a live probe on both.
@@ -522,10 +763,14 @@ samples.
   return `1004`?
 - OpenCode: is `/zen/go/v1/usage` stable enough to expose, or should we wait
   for the official `/zen/v1/balance`?
+- Gemini: does Google plan a public quota API for AI Studio keys? (no signal
+  that it does)
+- Gemini: when will the Antigravity CLI endpoints be stable, and will Google
+  publish the OAuth client credentials?
 
 ---
 
-## 9. Sources
+## 10. Sources
 
 - Kimi balance: <https://platform.kimi.ai/docs/api/balance>
 - Kimi usage: `MoonshotAI/kimi-cli` (`ui/shell/usage.py`, `auth/platforms.py`)
@@ -539,3 +784,17 @@ samples.
 - MiniMax field bug: <https://github.com/MiniMax-AI/MiniMax-M2/issues/99>
 - OpenCode: <https://raw.githubusercontent.com/steipete/CodexBar/main/docs/opencode.md>
 - OpenCode Zen request: <https://github.com/anomalyco/opencode/issues/10448>
+- Gemini — Google staff confirmation (no AI Studio quota API), answered by `Sai_Deepika_K` to `hyehwa`: <https://discuss.ai.google.dev/t/official-way-to-check-own-usage-limits-gemini-subscription-ai-studio-api-key-for-a-read-only-widget/206986>
+- Gemini — OAuth client: <https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/code_assist/oauth2.ts>
+- Gemini — `usage-monitor-cli` provider: <https://docs.rs/usage-monitor-cli/latest/src/usage_monitor_cli/provider/gemini.rs.html>
+- Gemini — `Win-CodexBar`: <https://github.com/nesszer/Win-CodexBar/blob/main/rust/src/providers/gemini/api.rs>
+- Gemini — consumer sunset: <https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals>
+- Gemini — Standard / Enterprise sunset schedule: <https://docs.cloud.google.com/gemini/docs/codeassist/sunset>
+- Gemini — `remainingAmount` bug: <https://github.com/google-gemini/gemini-cli/issues/27363>
+- Gemini — Cloud Quotas API: <https://cloud.google.com/docs/quotas/reference/rest>
+- Antigravity — official `/usage` docs (`agy usage`, `--json`, v1.5.22+): <https://antigravity.google/docs/cli/commands/usage/>
+- Antigravity — CLI reference (`agy usage` subcommand): <https://antigravity.google/docs/cli/reference/>
+- Antigravity — observed `agy usage` output and group behaviour: <https://ponymux.com/guides/antigravity-cli-usage-limits>
+- Antigravity — `agy-cli-usage` (independent reader, native JSON migration notes): <https://github.com/abruption/agy-cli-usage>
+- Antigravity — `CodexBar` quota report: <https://github.com/steipete/CodexBar/issues/3789>
+- Antigravity — `usagenow` tracker: <https://github.com/usagenow/usagenow>
