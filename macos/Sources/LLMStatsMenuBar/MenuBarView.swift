@@ -565,6 +565,8 @@ struct MenuBarView: View {
             return .pink
         case "zai":
             return Color(red: 0x16 / 255.0, green: 0xA3 / 255.0, blue: 0x4A / 255.0)
+        case "opencode_go":
+            return Color(red: 0xF4 / 255.0, green: 0x3F / 255.0, blue: 0x5E / 255.0)
         default:
             return .gray
         }

@@ -192,6 +192,8 @@ enum MenuBarBadge {
             return "MM"
         case "zai":
             return "Z"
+        case "opencode_go":
+            return "OC"
         default:
             return "•"
         }

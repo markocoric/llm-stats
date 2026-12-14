@@ -30,7 +30,7 @@
 | Xiaomi | MiMo Token Plan | `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` | Bearer | monthly tokens `used/limit` | **Unverified** | low |
 | MiniMax | PAYG | `GET https://api.minimax.io/account/query_balance` | Bearer `sk-api-*` | available / cash / voucher / owed | **Implemented** (community shape) | done |
 | MiniMax | Token Plan | `GET https://api.minimax.io/v1/token_plan/remains` | Bearer | 5h + weekly request counts | **Implemented** (community shape) | done |
-| OpenCode | Go (subscription) | `GET https://opencode.ai/zen/go/v1/usage` | Bearer | rolling + weekly + monthly % | **Community** | low |
+| OpenCode | Go (subscription) | `GET https://opencode.ai/zen/go/v1/usage` | Bearer | rolling + weekly + monthly % | **Implemented** (community shape) | done |
 | OpenCode | Zen (credits) | console only | **session cookie** | USD balance | **Unverified / no API** | defer |
 | Google | Gemini (AI Studio API key) | **no public API** | Bearer `AIza…` | nothing — Google confirmed | **Deferred** (no API) | n/a |
 | Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
@@ -398,6 +398,34 @@ Two unrelated surfaces. Only one is usable with an API key.
 
 ### 5.1 OpenCode Go (subscription) — Community, API key works
 
+> **Implementation:** `server/src/providers/opencode_go.rs` (provider id
+> `opencode_go`, aliases `opencode-go` / `opencode` / `zen_go` / `opencodego`).
+> No `base_url` override and no region: `config_json` is writable with any API
+> credential, so a configurable host would leak the Bearer secret to an
+> attacker-controlled server. **No live capture exists yet**, so the parser is
+> defensive: the meters are found under `rolling`/`rollingUsage`/`rolling_usage`
+> (same for weekly/monthly) inside `root`, `data`, `usage` or `data.usage`, and
+> percents/resets are read from a list of key aliases, from numbers or numeric
+> strings. `success: false` inside HTTP 200 maps to
+> `ProviderError::InvalidResponse`; a payload without a single usable meter is
+> an error rather than a "0%" reading. The raw payload is kept with
+> `llm_stats_product: "go"`.
+>
+> The **direction** of `percent` / `usagePercent` is unconfirmed: those names
+> read as *used*, so `percent` is treated as used (`remaining = 100 - percent`)
+> unless an explicit *remaining* field (`remainingPercent`, `remaining_percent`,
+> `remaining`, `availablePercent`) is present. A live capture can flip the
+> fallback in `percent_pair` alone; the
+> `percent_is_treated_as_used_until_live_capture_confirms` test pins the current
+> assumption.
+>
+> Resets are relative seconds, so `normalize` stores `reset_at = now +
+> resetInSec` as `llm_stats_reset_at` next to each meter in the raw payload.
+> `quota_windows` only reads that absolute value, which keeps window rendering
+> deterministic for a stored snapshot. Primary metric = the rolling (5h) meter,
+> falling back to weekly and then monthly; the other meters become
+> `QuotaWindow`s labeled `Session (5h)` / `Weekly` / `Monthly`.
+
 - **Endpoint:** `GET https://opencode.ai/zen/go/v1/usage`
 - **Auth:** `Authorization: Bearer <OPENCODE_API_KEY>` (also the key stored by
   the OpenCode CLI login)
@@ -666,7 +694,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | Xiaomi MiMo PAYG | none needed (currency comes from the payload) — **implemented** |
 | Xiaomi MiMo Token Plan | would need a host choice; blocked on a live capture |
 | MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
-| OpenCode Go | `product: "go"` (Zen would need a separate `cookie` auth mode) |
+| OpenCode Go | none needed — **implemented**; no host or region, the key comes from the OpenCode CLI login (Zen would need a separate `cookie` auth mode) |
 | Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
 
 The Gemini OAuth surfaces need an explicit **refresh-token** auth mode: the
@@ -714,6 +742,12 @@ adapter is written. Procedure:
 4. Record the capture date in this file; add a test that fails loudly if the
    top-level envelope changes shape.
 
+**OpenCode Go is the documented exception:** it shipped without a capture
+(2026-12-14) because only an active subscription can produce a success payload.
+The parser reads a fixed list of key aliases, keeps the raw payload and treats
+missing meters as an error instead of a zero reading, so a live capture only
+needs to confirm the direction of `percent` (§5.1).
+
 ### 7.7 Live probe log (2026-12-08, no valid keys)
 
 Every host above was reached with a deliberately fake key from this machine to
@@ -748,7 +782,9 @@ samples until a token is available.
 3. **MiniMax** — ✅ done (`server/src/providers/minimax.rs`, both branches).
 4. **Z.ai Coding Plan** — ✅ done (`server/src/providers/zai.rs`).
 5. **Kimi For Coding** / **OpenCode Go** — multi-window, but shapes vary;
-   defensive parsing plus per-region fixtures.
+   defensive parsing plus per-region fixtures. **OpenCode Go** ✅ done
+   (`server/src/providers/opencode_go.rs`, community shape, no live capture);
+   Kimi For Coding is still research only.
 6. **OpenCode Zen** — defer until `/zen/v1/balance` exists, or add an explicit
    cookie auth mode.
 7. **Google Gemini CLI** — deferred; the AI Studio key has no quota API and the
@@ -775,7 +811,11 @@ samples until a token is available.
 - MiniMax: does an OAuth access token work on the CN surface where Bearer keys
   return `1004`?
 - OpenCode: is `/zen/go/v1/usage` stable enough to expose, or should we wait
-  for the official `/zen/v1/balance`?
+  for the official `/zen/v1/balance`? (OpenCode Go is now implemented against
+  the community shape — see §5.1 — but stability is still unconfirmed.)
+- OpenCode Go: is `percent` / `usagePercent` the **used** or the **remaining**
+  share? The adapter assumes *used* until a live capture confirms it; flipping
+  the fallback in `percent_pair` is a one-line change.
 - Gemini: does Google plan a public quota API for AI Studio keys? (no signal
   that it does)
 - Gemini: when will the Antigravity CLI endpoints be stable, and will Google

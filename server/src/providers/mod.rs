@@ -8,6 +8,7 @@ pub mod kimi;
 pub mod mimo;
 pub mod minimax;
 pub mod ollama;
+pub mod opencode_go;
 pub mod qwen;
 pub mod zai;
 
@@ -29,6 +30,7 @@ pub enum ProviderKind {
     MiMo,
     MiniMax,
     Zai,
+    OpenCodeGo,
 }
 
 impl ProviderKind {
@@ -41,6 +43,7 @@ impl ProviderKind {
             Self::MiMo => "mimo",
             Self::MiniMax => "minimax",
             Self::Zai => "zai",
+            Self::OpenCodeGo => "opencode_go",
         }
     }
 
@@ -55,6 +58,7 @@ impl ProviderKind {
             Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
+            Self::OpenCodeGo => Unit::Percent,
         }
     }
 }
@@ -77,6 +81,9 @@ impl FromStr for ProviderKind {
             "mimo" | "xiaomi_mimo" => Ok(Self::MiMo),
             "minimax" => Ok(Self::MiniMax),
             "zai" | "z_ai" | "zhipu" | "glm" | "bigmodel" | "zai_coding_plan" => Ok(Self::Zai),
+            "opencode_go" | "opencode-go" | "opencode" | "zen_go" | "opencodego" => {
+                Ok(Self::OpenCodeGo)
+            }
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -185,6 +192,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         // Only the Token Plan surface has windows; the balance payload has none.
         ProviderKind::MiniMax => minimax::quota_windows(&value),
         ProviderKind::Zai => zai::quota_windows(&value),
+        ProviderKind::OpenCodeGo => opencode_go::quota_windows(&value),
         // Prepaid balances: no reset windows.
         ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
     }
@@ -204,6 +212,7 @@ pub async fn fetch(
         ProviderKind::MiMo => mimo::fetch(client, secret).await,
         ProviderKind::MiniMax => minimax::fetch(client, secret, config).await,
         ProviderKind::Zai => zai::fetch(client, secret, config).await,
+        ProviderKind::OpenCodeGo => opencode_go::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -679,6 +688,7 @@ mod tests {
             ProviderKind::MiMo,
             ProviderKind::MiniMax,
             ProviderKind::Zai,
+            ProviderKind::OpenCodeGo,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
         }
@@ -698,6 +708,19 @@ mod tests {
         );
         assert_eq!(ProviderKind::from_str("zai"), Ok(ProviderKind::Zai));
         assert_eq!(ProviderKind::from_str("zhipu"), Ok(ProviderKind::Zai));
+        for alias in [
+            "opencode_go",
+            "opencode-go",
+            "opencode",
+            "zen_go",
+            "OpenCodeGo",
+        ] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::OpenCodeGo),
+                "{alias}"
+            );
+        }
     }
 
     #[test]
