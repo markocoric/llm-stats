@@ -419,14 +419,21 @@ fn normalize_rfc3339(raw: &str) -> Option<String> {
         })
 }
 
-/// Drops windows that are indistinguishable (label, remaining and reset), which
-/// can happen when both `usage` and a `usages.limit_week` block are present.
+/// Drops windows that are indistinguishable (label, unit, remaining and reset),
+/// which can happen when both `usage` and a `usages.limit_week` block are
+/// present. `remaining` is compared with a tolerance because the two sources
+/// can differ by an ulp after their percentage conversions.
 fn dedupe(windows: Vec<QuotaWindow>) -> Vec<QuotaWindow> {
     let mut unique: Vec<QuotaWindow> = Vec::with_capacity(windows.len());
     for window in windows {
         let duplicate = unique.iter().any(|seen| {
             seen.label == window.label
-                && seen.remaining == window.remaining
+                && seen.unit == window.unit
+                && match (seen.remaining, window.remaining) {
+                    (Some(left), Some(right)) => (left - right).abs() < 1e-6,
+                    (None, None) => true,
+                    _ => false,
+                }
                 && seen.reset_at == window.reset_at
         });
         if !duplicate {
@@ -738,6 +745,25 @@ mod tests {
         assert_close(weekly.used, 50.0);
         assert_close(weekly.remaining, 50.0);
         assert_eq!(weekly.reset_at.as_deref(), Some("2026-09-28T00:00:00Z"));
+    }
+
+    #[test]
+    fn dedupe_tolerates_float_noise() {
+        let window = |remaining: f64| QuotaWindow {
+            label: "Weekly".to_string(),
+            unit: Unit::Percent,
+            remaining: Some(remaining),
+            limit_total: Some(100.0),
+            used: Some(100.0 - remaining),
+            reset_at: Some("2026-09-28T00:00:00Z".to_string()),
+        };
+
+        let deduped = dedupe(vec![window(50.0), window(50.0 + 1e-9)]);
+        assert_eq!(deduped.len(), 1);
+
+        // A difference above the tolerance is a genuinely distinct window.
+        let distinct = dedupe(vec![window(50.0), window(50.1)]);
+        assert_eq!(distinct.len(), 2);
     }
 
     #[test]

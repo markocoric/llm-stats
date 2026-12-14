@@ -18,8 +18,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 
 use super::{
-    as_amount, get_json, safe_div, safe_sub, sanitize_error_text, NormalizedSnapshot,
-    ProviderError, QuotaWindow, Unit,
+    as_amount, clamp_percent, get_json, safe_div, safe_sub, sanitize_error_text,
+    NormalizedSnapshot, ProviderError, QuotaWindow, Unit,
 };
 
 /// International surface.
@@ -160,8 +160,9 @@ fn check_business_error(value: &Value) -> Result<(), ProviderError> {
     let code = value.get("code").and_then(as_integer);
 
     // Exhausted plan: 1308 = 5h/weekly limit, 1310 = weekly/monthly limit.
+    // The quota is spent, not the request rate, so this is not `RateLimited`.
     if matches!(code, Some(1308) | Some(1310)) {
-        return Err(ProviderError::RateLimited);
+        return Err(ProviderError::QuotaExhausted);
     }
 
     let success = value.get("success").and_then(Value::as_bool);
@@ -178,11 +179,17 @@ fn check_business_error(value: &Value) -> Result<(), ProviderError> {
     )))
 }
 
+/// One `data.limits[]` entry: the raw type drives unit and primary selection,
+/// `percentage` is a fallback when the counts are absent, and the `QuotaWindow`
+/// carries the display fields.
+struct ZaiWindow {
+    raw_type: String,
+    percentage: Option<f64>,
+    window: QuotaWindow,
+}
+
 /// Extracts every limit window with its raw type.
-///
-/// The raw type drives the unit and the primary-window selection, while the
-/// `QuotaWindow` only carries the display fields.
-fn limit_windows(value: &Value) -> Vec<(String, QuotaWindow)> {
+fn limit_windows(value: &Value) -> Vec<ZaiWindow> {
     let limits = match value.pointer("/data/limits").and_then(Value::as_array) {
         Some(limits) => limits,
         None => return Vec::new(),
@@ -191,13 +198,27 @@ fn limit_windows(value: &Value) -> Vec<(String, QuotaWindow)> {
     limits.iter().filter_map(limit_to_window).collect()
 }
 
-fn limit_to_window(limit: &Value) -> Option<(String, QuotaWindow)> {
-    let raw_type = limit
+fn limit_to_window(limit: &Value) -> Option<ZaiWindow> {
+    let mut raw_type = limit
         .get("rawType")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim()
         .to_ascii_uppercase();
+
+    // Some payloads put the enum value in `type` instead of `rawType`. Only the
+    // known spellings qualify, because `type` normally holds a human label.
+    if raw_type.is_empty() {
+        if let Some(text) = limit.get("type").and_then(Value::as_str) {
+            let candidate = text.trim().to_ascii_uppercase();
+            if matches!(
+                candidate.as_str(),
+                "TOKENS_LIMIT" | "CREDIT_LIMIT" | "TIME_LIMIT"
+            ) {
+                raw_type = candidate;
+            }
+        }
+    }
 
     // `type` is already a human label ("5h Token"); `unit` / `number` describe
     // the window duration and must not be turned into one.
@@ -232,9 +253,10 @@ fn limit_to_window(limit: &Value) -> Option<(String, QuotaWindow)> {
         safe_sub(usage, remaining)
     });
 
-    Some((
+    Some(ZaiWindow {
         raw_type,
-        QuotaWindow {
+        percentage: limit.get("percentage").and_then(as_amount),
+        window: QuotaWindow {
             label,
             unit,
             remaining,
@@ -245,37 +267,55 @@ fn limit_to_window(limit: &Value) -> Option<(String, QuotaWindow)> {
                 .and_then(as_millis)
                 .and_then(ms_to_rfc3339),
         },
-    ))
+    })
 }
 
-/// Picks the tightest token window, falling back to a credit or time window.
-fn primary_window(windows: &[(String, QuotaWindow)]) -> Option<&QuotaWindow> {
+/// Picks the tightest token window, falling back to a percentage-only token
+/// window and then to a credit or time window.
+fn primary_window(windows: &[ZaiWindow]) -> Option<QuotaWindow> {
     let tightest_tokens = windows
         .iter()
-        .filter_map(|(raw_type, window)| {
-            if raw_type != "TOKENS_LIMIT" || window.unit != Unit::Tokens {
+        .filter_map(|entry| {
+            if entry.raw_type != "TOKENS_LIMIT" || entry.window.unit != Unit::Tokens {
                 return None;
             }
-            let total = window.limit_total?;
-            let remaining = window.remaining?;
+            let total = entry.window.limit_total?;
+            let remaining = entry.window.remaining?;
             if total <= 0.0 {
                 return None;
             }
             let ratio = safe_div(remaining, total)?;
-            Some((ratio, window))
+            Some((ratio, &entry.window))
         })
         .min_by(|(left, _), (right, _)| left.total_cmp(right))
-        .map(|(_, window)| window);
+        .map(|(_, window)| window.clone());
 
     if tightest_tokens.is_some() {
         return tightest_tokens;
     }
 
+    // Fallback: a token window that only carries the *used* percentage.
+    if let Some(entry) = windows
+        .iter()
+        .find(|entry| entry.raw_type == "TOKENS_LIMIT" && entry.percentage.is_some())
+    {
+        let used = clamp_percent(entry.percentage?)?;
+        let remaining = safe_sub(100.0, used).and_then(clamp_percent)?;
+        return Some(QuotaWindow {
+            label: entry.window.label.clone(),
+            unit: Unit::Percent,
+            remaining: Some(remaining),
+            limit_total: Some(100.0),
+            used: Some(used),
+            reset_at: entry.window.reset_at.clone(),
+        });
+    }
+
     ["CREDIT_LIMIT", "TIME_LIMIT"].iter().find_map(|raw_type| {
         windows
             .iter()
-            .find(|(kind, window)| kind == raw_type && has_usable_numbers(window))
-            .map(|(_, window)| window)
+            .find(|entry| entry.raw_type == *raw_type && has_usable_numbers(&entry.window))
+            .map(|entry| entry.window.clone())
     })
 }
 
@@ -286,7 +326,7 @@ fn has_usable_numbers(window: &QuotaWindow) -> bool {
 pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
     limit_windows(raw)
         .into_iter()
-        .map(|(_, window)| window)
+        .map(|entry| entry.window)
         .collect()
 }
 
@@ -376,13 +416,12 @@ mod tests {
     }
 
     #[test]
-    fn exhausted_quota_codes_map_to_rate_limited() {
+    fn exhausted_quota_codes_report_the_plan_as_spent() {
         for code in [1308, 1310] {
             let value = json!({ "code": code, "msg": "quota exhausted", "success": false });
-            assert!(matches!(
-                normalize(&value, Region::Intl),
-                Err(ProviderError::RateLimited)
-            ));
+            let error = normalize(&value, Region::Intl).expect_err("must fail");
+            assert!(matches!(error, ProviderError::QuotaExhausted));
+            assert!(error.to_string().contains("quota exhausted"));
         }
     }
 
@@ -427,6 +466,61 @@ mod tests {
         assert_eq!(snapshot.remaining, Some(75.0));
         assert_eq!(snapshot.used, Some(25.0));
         assert_eq!(snapshot.reset_at, None);
+    }
+
+    #[test]
+    fn type_field_supplies_the_raw_type_when_it_is_absent() {
+        // Payloads observed in the wild may carry the enum in `type` and omit
+        // `rawType`; without the fallback the window would not be selectable.
+        let value = json!({
+            "code": 200,
+            "success": true,
+            "data": {
+                "limits": [{
+                    "type": "TOKENS_LIMIT",
+                    "usage": 100,
+                    "currentValue": 25
+                }]
+            }
+        });
+        let snapshot = normalize(&value, Region::Intl).expect("type fallback");
+        assert_eq!(snapshot.unit, Unit::Tokens);
+        assert_eq!(snapshot.remaining, Some(75.0));
+        assert_eq!(snapshot.used, Some(25.0));
+    }
+
+    #[test]
+    fn a_non_enum_type_does_not_become_a_raw_type() {
+        let value = json!({
+            "code": 200,
+            "success": true,
+            "data": { "limits": [{ "type": "5h Token" }] }
+        });
+        // No usable raw type and no numbers: still an error, not a guess.
+        assert!(matches!(
+            normalize(&value, Region::Intl),
+            Err(ProviderError::InvalidResponse(_))
+        ));
+    }
+
+    #[test]
+    fn percentage_only_token_window_falls_back_to_percent() {
+        let value = json!({
+            "code": 200,
+            "success": true,
+            "data": {
+                "limits": [{
+                    "type": "5h Token",
+                    "rawType": "TOKENS_LIMIT",
+                    "percentage": 25
+                }]
+            }
+        });
+        let snapshot = normalize(&value, Region::Intl).expect("percentage fallback");
+        assert_eq!(snapshot.unit, Unit::Percent);
+        assert_eq!(snapshot.remaining, Some(75.0));
+        assert_eq!(snapshot.limit_total, Some(100.0));
+        assert_eq!(snapshot.used, Some(25.0));
     }
 
     #[test]

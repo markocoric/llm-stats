@@ -135,11 +135,14 @@ fn normalize(value: &Value, product: Product) -> Result<NormalizedSnapshot, Prov
         .and_then(as_integer)
     {
         if code != 0 {
-            let message = value
-                .get("base_resp")
-                .and_then(|resp| resp.get("status_msg"))
-                .and_then(Value::as_str)
-                .unwrap_or("no status_msg");
+            let message = super::sanitize_error_text(
+                value
+                    .get("base_resp")
+                    .and_then(|resp| resp.get("status_msg"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("no status_msg"),
+                200,
+            );
             return Err(ProviderError::InvalidResponse(format!(
                 "minimax {} returned status_code {code}: {message}",
                 product.as_str()

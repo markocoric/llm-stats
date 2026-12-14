@@ -32,6 +32,7 @@ pub enum ProviderKind {
     MiMo,
     MiniMax,
     Zai,
+    #[serde(rename = "opencode_go")]
     OpenCodeGo,
 }
 
@@ -140,6 +141,8 @@ pub enum ProviderError {
     Unauthorized,
     #[error("provider rate limited the request (HTTP 429)")]
     RateLimited,
+    #[error("provider quota exhausted (plan limit reached)")]
+    QuotaExhausted,
     #[error("provider returned HTTP {status}: {body}")]
     HttpStatus { status: u16, body: String },
     #[error("invalid provider response: {0}")]
@@ -303,9 +306,10 @@ pub(crate) fn truncate_chars(raw: &str, max_chars: usize) -> String {
 /// timestamps and short values are kept. Redacting every long word (the old
 /// behaviour) turned a useful stack trace into `os.[REDACTED]()`.
 pub(crate) fn sanitize_error_text(raw: &str, max_chars: usize) -> String {
-    let truncated = truncate_chars(raw, max_chars);
-    let deidentified = redact_home_paths(&truncated);
-    redact_secret_runs(&redact_network_addresses(&deidentified))
+    // Redact first, truncate last: a credential straddling the cut would
+    // otherwise leave a prefix shorter than the redaction threshold.
+    let redacted = redact_secret_runs(&redact_network_addresses(&redact_home_paths(raw)));
+    truncate_chars(&redacted, max_chars)
 }
 
 /// Path prefixes whose next segment is a home-directory username, in the
@@ -747,6 +751,20 @@ mod tests {
     }
 
     #[test]
+    fn provider_kind_serializes_opencode_go_as_one_word() {
+        // `rename_all = "snake_case"` would produce `open_code_go`, which does
+        // not match `as_str`, the DB rows or the API contract.
+        assert_eq!(
+            serde_json::to_string(&ProviderKind::OpenCodeGo).expect("serialize"),
+            "\"opencode_go\""
+        );
+        assert_eq!(
+            serde_json::from_str::<ProviderKind>("\"opencode_go\"").expect("deserialize"),
+            ProviderKind::OpenCodeGo
+        );
+    }
+
+    #[test]
     fn truncation_is_unicode_safe() {
         let raw = "ćčšđžćčšđž";
         let truncated = truncate_chars(raw, 3);
@@ -930,6 +948,17 @@ mod tests {
     fn sanitization_keeps_short_numeric_codes() {
         let raw = "provider exited with status 12345678";
         assert_eq!(sanitize_error_text(raw, 300), raw);
+    }
+
+    #[test]
+    fn sanitization_redacts_before_truncating() {
+        // A credential that straddles the character cut must still be redacted.
+        // Truncating first would leave `abcdef012345` (12 characters), below the
+        // 16-character secret-run threshold, and the prefix would survive.
+        let raw = "bad key abcdef0123456789abcdef end";
+        let sanitized = sanitize_error_text(raw, 20);
+        assert!(!sanitized.contains("abcdef"), "{sanitized}");
+        assert!(sanitized.contains("[REDACTED]"), "{sanitized}");
     }
 
     #[test]

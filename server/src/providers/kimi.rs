@@ -119,8 +119,12 @@ pub async fn fetch(
 ///
 /// Pure so the payload handling stays testable without a network.
 fn normalize(value: &Value, region: Region) -> Result<NormalizedSnapshot, ProviderError> {
-    let envelope = BalanceEnvelope::deserialize(value)
-        .map_err(|error| ProviderError::InvalidResponse(format!("kimi balance: {error}")))?;
+    let envelope = BalanceEnvelope::deserialize(value).map_err(|error| {
+        ProviderError::InvalidResponse(format!(
+            "kimi balance: {}",
+            super::sanitize_error_text(&error.to_string(), 200)
+        ))
+    })?;
 
     // A non-zero `code` is an application-level failure inside an HTTP 200.
     if let Some(code) = envelope.code.as_ref().and_then(as_integer) {
@@ -283,6 +287,22 @@ mod tests {
             normalize(&value, Region::Intl),
             Err(ProviderError::InvalidResponse(_))
         ));
+    }
+
+    #[test]
+    fn deserialization_errors_do_not_echo_secrets() {
+        let value = json!({
+            "code": 0,
+            "data": "9f8e7d6c5b4a39281706f5e4d3c2b1a0"
+        });
+        let message = normalize(&value, Region::Intl)
+            .expect_err("wrong shape")
+            .to_string();
+        assert!(
+            !message.contains("9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+            "{message}"
+        );
+        assert!(message.contains("[REDACTED]"), "{message}");
     }
 
     #[test]

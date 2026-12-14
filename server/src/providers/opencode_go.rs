@@ -270,9 +270,17 @@ fn find_meter(value: &Value, kind: MeterKind) -> Option<Meter> {
 fn percent_pair(meter: &Value) -> Option<(f64, f64)> {
     for key in REMAINING_KEYS {
         if let Some(value) = meter.get(key).and_then(as_amount) {
-            let remaining = clamp_percent(value)?;
-            let used = safe_sub(100.0, remaining).and_then(clamp_percent)?;
-            return Some((used, remaining));
+            // `remaining` is only a percentage when it plausibly is one. A
+            // meter with a `limit`/`total` sibling counts units instead, so a
+            // value above 100 there is a count (for example 8750 of 10000).
+            let has_limit = ["limit", "total", "limit_total"]
+                .iter()
+                .any(|limit_key| meter.get(*limit_key).is_some());
+            if !has_limit || value <= 100.0 {
+                let remaining = clamp_percent(value)?;
+                let used = safe_sub(100.0, remaining).and_then(clamp_percent)?;
+                return Some((used, remaining));
+            }
         }
     }
 
@@ -382,6 +390,18 @@ mod tests {
         let snapshot = normalize(&value, fixed_now()).expect("single meter");
         assert_eq!(snapshot.used, Some(1.0));
         assert_eq!(snapshot.remaining, Some(99.0));
+    }
+
+    #[test]
+    fn remaining_counts_are_not_mistaken_for_percentages() {
+        // `remaining` here is a count (8750 of 10000), not 8750 %. The percent
+        // field must win, otherwise 100 % left / 0 % used is reported.
+        let value = json!({
+            "usage": { "rolling": { "percent": 12.5, "remaining": 8750, "limit": 10000 } }
+        });
+        let snapshot = normalize(&value, fixed_now()).expect("counts and percent");
+        assert_eq!(snapshot.used, Some(12.5));
+        assert_eq!(snapshot.remaining, Some(87.5));
     }
 
     #[test]

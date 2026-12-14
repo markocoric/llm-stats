@@ -71,8 +71,12 @@ pub async fn fetch(
 ///
 /// Pure so the payload handling stays testable without a network.
 fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
-    let response = BalanceResponse::deserialize(value)
-        .map_err(|error| ProviderError::InvalidResponse(format!("mimo balance: {error}")))?;
+    let response = BalanceResponse::deserialize(value).map_err(|error| {
+        ProviderError::InvalidResponse(format!(
+            "mimo balance: {}",
+            super::sanitize_error_text(&error.to_string(), 200)
+        ))
+    })?;
 
     // The API returns an array but currently reports a single currency per key.
     let info = response.balance_infos.first().ok_or_else(|| {
@@ -208,6 +212,17 @@ mod tests {
             normalize(&value),
             Err(ProviderError::InvalidResponse(_))
         ));
+    }
+
+    #[test]
+    fn deserialization_errors_do_not_echo_secrets() {
+        let value = json!({ "is_available": "9f8e7d6c5b4a39281706f5e4d3c2b1a0" });
+        let message = normalize(&value).expect_err("wrong shape").to_string();
+        assert!(
+            !message.contains("9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+            "{message}"
+        );
+        assert!(message.contains("[REDACTED]"), "{message}");
     }
 
     #[test]

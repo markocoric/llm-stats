@@ -339,8 +339,12 @@ struct TokenPlanUsage {
 }
 
 fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
-    let usage = TokenPlanUsage::deserialize(value)
-        .map_err(|error| ProviderError::InvalidResponse(format!("qwen token plan: {error}")))?;
+    let usage = TokenPlanUsage::deserialize(value).map_err(|error| {
+        ProviderError::InvalidResponse(format!(
+            "qwen token plan: {}",
+            super::sanitize_error_text(&error.to_string(), 200)
+        ))
+    })?;
 
     if usage.has_quota_data == Some(false) {
         return Err(ProviderError::Unavailable(
@@ -723,6 +727,19 @@ mod tests {
             normalize(&raw),
             Err(ProviderError::Unavailable(_))
         ));
+    }
+
+    #[test]
+    fn deserialization_errors_do_not_echo_secrets() {
+        let raw: Value =
+            serde_json::from_str(r#"{"per1MonthPercentage": "9f8e7d6c5b4a39281706f5e4d3c2b1a0"}"#)
+                .expect("valid JSON");
+        let message = normalize(&raw).expect_err("wrong shape").to_string();
+        assert!(
+            !message.contains("9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+            "{message}"
+        );
+        assert!(message.contains("[REDACTED]"), "{message}");
     }
 
     #[test]

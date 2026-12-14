@@ -47,8 +47,12 @@ fn normalize(value: &Value, has_secret: bool) -> Result<NormalizedSnapshot, Prov
         ));
     }
 
-    let balance = DeepSeekBalance::deserialize(value)
-        .map_err(|error| ProviderError::InvalidResponse(format!("deepseek balance: {error}")))?;
+    let balance = DeepSeekBalance::deserialize(value).map_err(|error| {
+        ProviderError::InvalidResponse(format!(
+            "deepseek balance: {}",
+            super::sanitize_error_text(&error.to_string(), 200)
+        ))
+    })?;
 
     let info = balance
         .balance_infos
@@ -105,13 +109,17 @@ pub(crate) fn parse_money(raw: &str) -> Result<f64, ProviderError> {
 
     if cleaned.is_empty() {
         return Err(ProviderError::InvalidResponse(format!(
-            "balance {raw:?} is not numeric"
+            "balance {:?} is not numeric",
+            super::sanitize_error_text(raw, 50)
         )));
     }
 
-    let value: f64 = cleaned
-        .parse()
-        .map_err(|_| ProviderError::InvalidResponse(format!("balance {raw:?} is not numeric")))?;
+    let value: f64 = cleaned.parse().map_err(|_| {
+        ProviderError::InvalidResponse(format!(
+            "balance {:?} is not numeric",
+            super::sanitize_error_text(raw, 50)
+        ))
+    })?;
     if !value.is_finite() {
         return Err(ProviderError::InvalidResponse(
             "balance was not a finite number".to_string(),
@@ -177,6 +185,30 @@ mod tests {
         assert_eq!(parse_money("$12.30").expect("numeric"), 12.30);
         assert!(parse_money("n/a").is_err());
         assert!(parse_money("").is_err());
+    }
+
+    #[test]
+    fn parse_money_errors_do_not_echo_secrets() {
+        let message = parse_money("abcdef0123456789abcdef--")
+            .expect_err("not numeric")
+            .to_string();
+        assert!(!message.contains("abcdef0123456789abcdef"), "{message}");
+        assert!(message.contains("[REDACTED]"), "{message}");
+    }
+
+    #[test]
+    fn deserialization_errors_do_not_echo_secrets() {
+        let value: Value =
+            serde_json::from_str(r#"{"is_available": "9f8e7d6c5b4a39281706f5e4d3c2b1a0"}"#)
+                .expect("valid JSON");
+        let message = normalize(&value, true)
+            .expect_err("wrong shape")
+            .to_string();
+        assert!(
+            !message.contains("9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+            "{message}"
+        );
+        assert!(message.contains("[REDACTED]"), "{message}");
     }
 
     #[test]

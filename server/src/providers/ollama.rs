@@ -126,8 +126,12 @@ fn normalize(
     balance_value: &Value,
     usage: Option<&UsageResponse>,
 ) -> Result<NormalizedSnapshot, ProviderError> {
-    let balance = BalanceResponse::deserialize(balance_value)
-        .map_err(|error| ProviderError::InvalidResponse(format!("ollama balance: {error}")))?;
+    let balance = BalanceResponse::deserialize(balance_value).map_err(|error| {
+        ProviderError::InvalidResponse(format!(
+            "ollama balance: {}",
+            super::sanitize_error_text(&error.to_string(), 200)
+        ))
+    })?;
 
     let purchased = balance
         .purchased
@@ -304,6 +308,19 @@ mod tests {
             normalize(&raw, None),
             Err(ProviderError::InvalidResponse(_))
         ));
+    }
+
+    #[test]
+    fn deserialization_errors_do_not_echo_secrets() {
+        let raw = value(
+            r#"{"included": {}, "purchased": {"balance_usd": "9f8e7d6c5b4a39281706f5e4d3c2b1a0"}}"#,
+        );
+        let message = normalize(&raw, None).expect_err("wrong shape").to_string();
+        assert!(
+            !message.contains("9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+            "{message}"
+        );
+        assert!(message.contains("[REDACTED]"), "{message}");
     }
 
     #[test]
