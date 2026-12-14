@@ -500,7 +500,7 @@ private fun versionName(): String =
     BuildConfig.VERSION_NAME.takeIf { it.isNotBlank() } ?: "unknown"
 
 /** Kept as a constant so the displayed text and the intent cannot drift apart. */
-private const val SOURCE_URL = "https://github.com/mcoric/llm-stats"
+private const val SOURCE_URL = "https://github.com/markocoric/llm-stats"
 
 private fun openSource(context: Context) {
     // No browser installed is a legitimate device state; a preference row must
