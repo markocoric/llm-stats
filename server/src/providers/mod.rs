@@ -257,14 +257,21 @@ pub(crate) fn truncate_chars(raw: &str, max_chars: usize) -> String {
 
 /// Prepares provider error text for storage, logs and API output.
 ///
-/// Two deliberately narrow redactions are applied, in this order:
+/// Three deliberately narrow redactions are applied, in this order:
 ///
-/// 1. Network addresses (IPv4, IPv6 and hardware/MAC addresses) become
+/// 1. The username segment of a home path (`/Users/alice/...`,
+///    `/home/alice/...`, `C:\Users\alice\...`) becomes `[REDACTED]`, because a
+///    CLI often echoes the full path of the file it failed to read. The prefix
+///    and the rest of the path are kept, so the message stays diagnosable.
+/// 2. Network addresses (IPv4, IPv6 and hardware/MAC addresses) become
 ///    `[REDACTED]`, because a failing provider or CLI can echo the host's own
 ///    addresses. A `host:port` suffix is redacted together with the host.
-/// 2. Credential-shaped alphanumeric runs (API keys, tokens, long numeric IDs)
+/// 3. Credential-shaped alphanumeric runs (API keys, tokens, long numeric IDs)
 ///    become `[REDACTED]`, so a hostile or misconfigured provider cannot leak a
 ///    secret through an error message.
+///
+/// Home paths are handled before addresses so a path that also carries an
+/// address never leaves the username behind.
 ///
 /// Everything else survives, because it is what makes an error diagnosable:
 /// words, camelCase identifiers such as `os.networkInterfaces()`, hostnames,
@@ -272,7 +279,72 @@ pub(crate) fn truncate_chars(raw: &str, max_chars: usize) -> String {
 /// behaviour) turned a useful stack trace into `os.[REDACTED]()`.
 pub(crate) fn sanitize_error_text(raw: &str, max_chars: usize) -> String {
     let truncated = truncate_chars(raw, max_chars);
-    redact_secret_runs(&redact_network_addresses(&truncated))
+    let deidentified = redact_home_paths(&truncated);
+    redact_secret_runs(&redact_network_addresses(&deidentified))
+}
+
+/// Path prefixes whose next segment is a home-directory username, in the
+/// spelling providers and CLIs actually emit.
+const HOME_PATH_PREFIXES: [&str; 4] = ["/users/", "/home/", "c:\\users\\", "c:/users/"];
+
+/// Replaces the username segment of home paths with `[REDACTED]`.
+///
+/// Only the username is dropped: `/Users/alice/x` becomes `/Users/[REDACTED]/x`,
+/// so the shape of the path stays diagnosable. Prefixes are matched
+/// case-insensitively because Windows paths are, and a username may hold
+/// non-ASCII characters, so the scan works on characters rather than bytes.
+/// An empty username (`/Users//x`) is left untouched.
+fn redact_home_paths(raw: &str) -> String {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut out = String::with_capacity(raw.len());
+    let mut index = 0;
+    while index < chars.len() {
+        match home_prefix_len_at(&chars, index) {
+            Some(prefix_len) => {
+                let username_start = index + prefix_len;
+                let username_end = chars
+                    .get(username_start..)
+                    .and_then(|rest| rest.iter().position(|ch| ends_username_segment(*ch)))
+                    .map_or(chars.len(), |offset| username_start + offset);
+                if let Some(prefix) = chars.get(index..username_start) {
+                    out.extend(prefix.iter());
+                }
+                if username_end > username_start {
+                    out.push_str("[REDACTED]");
+                }
+                index = username_end;
+            }
+            None => {
+                if let Some(ch) = chars.get(index) {
+                    out.push(*ch);
+                }
+                index += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Length in characters of a home path prefix starting at `start`, if any.
+fn home_prefix_len_at(chars: &[char], start: usize) -> Option<usize> {
+    HOME_PATH_PREFIXES
+        .iter()
+        .find(|prefix| starts_with_ignore_ascii_case(chars, start, prefix))
+        .map(|prefix| prefix.chars().count())
+}
+
+/// Returns true when `chars` holds `prefix` from `start`, ignoring ASCII case.
+fn starts_with_ignore_ascii_case(chars: &[char], start: usize, prefix: &str) -> bool {
+    prefix.chars().enumerate().all(|(offset, expected)| {
+        chars
+            .get(start + offset)
+            .is_some_and(|actual| actual.eq_ignore_ascii_case(&expected))
+    })
+}
+
+/// Terminators of a username segment: either path separator or whitespace.
+fn ends_username_segment(ch: char) -> bool {
+    matches!(ch, '/' | '\\') || ch.is_whitespace()
 }
 
 /// Longest candidate address validated at a single position. Covers an IPv6
@@ -652,6 +724,83 @@ mod tests {
     fn sanitization_keeps_hostnames_timestamps_and_versions() {
         let raw = "2026-12-13T10:00:00Z request to api.deepseek.com v1.2.3 timed out";
         assert_eq!(sanitize_error_text(raw, 300), raw);
+    }
+
+    #[test]
+    fn sanitization_redacts_macos_home_username() {
+        let raw = "failed to read /Users/markocoric/.config/llm-stats/server.env";
+        let sanitized = sanitize_error_text(raw, 300);
+        assert!(
+            sanitized.contains("/Users/[REDACTED]/.config/llm-stats/server.env"),
+            "{sanitized}"
+        );
+        assert!(sanitized.contains("failed to read"));
+        assert!(!sanitized.contains("markocoric"));
+    }
+
+    #[test]
+    fn sanitization_redacts_linux_home_username() {
+        let raw = "cannot open /home/alice/project/config.toml";
+        let sanitized = sanitize_error_text(raw, 300);
+        assert!(sanitized.contains("/home/[REDACTED]/project/config.toml"));
+        assert!(sanitized.contains("cannot open"));
+        assert!(!sanitized.contains("alice"));
+    }
+
+    #[test]
+    fn sanitization_redacts_windows_home_username() {
+        for (raw, expected) in [
+            (
+                r"C:\Users\bob\AppData\Local",
+                r"C:\Users\[REDACTED]\AppData\Local",
+            ),
+            ("C:/Users/bob/AppData", "C:/Users/[REDACTED]/AppData"),
+        ] {
+            let sanitized = sanitize_error_text(raw, 300);
+            assert_eq!(sanitized, expected);
+            assert!(!sanitized.contains("bob"), "{raw} leaked the username");
+        }
+    }
+
+    #[test]
+    fn sanitization_redacts_home_username_case_insensitively() {
+        for raw in [
+            "/USERS/Name/x",
+            "C:/USERS/Name",
+            r"c:\users\Name",
+            "/Home/Name",
+        ] {
+            let sanitized = sanitize_error_text(raw, 300);
+            assert!(sanitized.contains("[REDACTED]"), "{raw} was not redacted");
+            assert!(!sanitized.contains("Name"), "{raw} leaked the username");
+        }
+    }
+
+    #[test]
+    fn sanitization_redacts_home_username_only() {
+        assert_eq!(
+            sanitize_error_text("/home/ćčš/project", 300),
+            "/home/[REDACTED]/project"
+        );
+        // A username that runs to the end of the text is redacted too.
+        assert_eq!(
+            sanitize_error_text("/Users/markocoric", 300),
+            "/Users/[REDACTED]"
+        );
+        // An empty username segment has nothing to hide.
+        assert_eq!(sanitize_error_text("/Users//x", 300), "/Users//x");
+        // A space terminates the segment and stays in place.
+        assert_eq!(
+            sanitize_error_text("/home/alice is gone", 300),
+            "/home/[REDACTED] is gone"
+        );
+    }
+
+    #[test]
+    fn sanitization_keeps_hostnames_and_tilde_paths() {
+        for raw in ["api.deepseek.com timed out", "see ~/notes.txt"] {
+            assert_eq!(sanitize_error_text(raw, 300), raw);
+        }
     }
 
     #[test]
