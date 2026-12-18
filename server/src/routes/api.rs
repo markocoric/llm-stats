@@ -175,7 +175,17 @@ fn visible_windows(provider: &str, snapshot: &Snapshot) -> Vec<QuotaWindow> {
     };
 
     let mut windows = crate::providers::quota_windows(kind, &snapshot.raw_json);
-    windows.retain(|window| !matches_primary(window, snapshot));
+    // The primary metric is derived from one of the provider windows. Remove
+    // only that single match: when two distinct windows happen to report the
+    // same remaining value and reset time (for example Ollama's session and
+    // weekly both at 100% without reset metadata), filtering every match would
+    // hide the weekly window too.
+    if let Some(index) = windows
+        .iter()
+        .position(|window| matches_primary(window, snapshot))
+    {
+        windows.remove(index);
+    }
     windows
 }
 
@@ -645,4 +655,74 @@ fn config_to_string(value: Option<Value>) -> Result<String, ApiError> {
     serde_json::to_string(&value).map_err(|error| {
         ApiError::Internal(anyhow::anyhow!("config_json serialization failed: {error}"))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn snapshot(raw: Value, remaining: f64, reset_at: Option<&str>) -> Snapshot {
+        Snapshot {
+            id: 1,
+            account_id: "account".to_string(),
+            fetched_at: "2026-12-08T09:00:00Z".to_string(),
+            status: "ok".to_string(),
+            error_message: None,
+            unit: "PERCENT".to_string(),
+            remaining: Some(remaining),
+            limit_total: Some(100.0),
+            used: None,
+            secondary_balance: None,
+            secondary_label: None,
+            reset_at: reset_at.map(str::to_string),
+            usage_24h_usd: None,
+            usage_24h_tokens: None,
+            raw_json: raw.to_string(),
+        }
+    }
+
+    #[test]
+    fn visible_windows_drops_only_the_primary_session_window() {
+        let raw = json!({
+            "balance": {
+                "included": {
+                    "session": {
+                        "remaining_percent": 75.0,
+                        "resets_at": "2026-12-08T15:00:00Z"
+                    },
+                    "weekly": {
+                        "remaining_percent": 40.0,
+                        "resets_at": "2026-12-14T00:00:00Z"
+                    }
+                }
+            }
+        });
+        let snapshot = snapshot(raw, 75.0, Some("2026-12-08T15:00:00Z"));
+
+        let windows = visible_windows("ollama", &snapshot);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].label, "Weekly");
+        assert_eq!(windows[0].remaining, Some(40.0));
+    }
+
+    #[test]
+    fn visible_windows_keeps_weekly_when_it_matches_the_primary_values() {
+        // Both windows at 100% and without reset metadata (fresh period): the
+        // session window is the primary, but the weekly window must survive.
+        let raw = json!({
+            "balance": {
+                "included": {
+                    "session": { "remaining_percent": 100.0 },
+                    "weekly": { "remaining_percent": 100.0 }
+                }
+            }
+        });
+        let snapshot = snapshot(raw, 100.0, None);
+
+        let windows = visible_windows("ollama", &snapshot);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].label, "Weekly");
+        assert_eq!(windows[0].remaining, Some(100.0));
+    }
 }

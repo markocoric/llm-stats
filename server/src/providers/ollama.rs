@@ -221,10 +221,16 @@ pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
     let balance_value = raw.get("balance").unwrap_or(raw);
     let balance = match BalanceResponse::deserialize(balance_value) {
         Ok(balance) => balance,
-        Err(_) => return Vec::new(),
+        Err(_) => {
+            tracing::debug!(
+                provider = "ollama",
+                "quota_windows: balance payload was not usable"
+            );
+            return Vec::new();
+        }
     };
 
-    match &balance.included {
+    let windows = match &balance.included {
         Included::Standard(_) => Vec::new(),
         Included::Legacy(legacy) => {
             let mut windows = Vec::new();
@@ -240,7 +246,23 @@ pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
             }
             windows
         }
+    };
+
+    tracing::debug!(
+        provider = "ollama",
+        windows_count = windows.len(),
+        "quota_windows called"
+    );
+    for window in &windows {
+        tracing::debug!(
+            provider = "ollama",
+            label = %window.label,
+            remaining = ?window.remaining,
+            reset_at = ?window.reset_at,
+            "quota window"
+        );
     }
+    windows
 }
 
 fn legacy_window(label: &str, window: &LegacyWindow) -> Option<QuotaWindow> {
