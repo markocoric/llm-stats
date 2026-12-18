@@ -148,7 +148,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Provider icons")
-                        Text("From gokuscraper/ai-icons (MIT License)")
+                        Text("From devicons.io (MIT License)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -254,7 +254,7 @@ struct SettingsView: View {
     }
 
     private func openProviderIcons() {
-        guard let url = URL(string: "https://github.com/gokuscraper/ai-icons") else { return }
+        guard let url = URL(string: "https://devicons.io") else { return }
         NSWorkspace.shared.open(url)
     }
 }

@@ -96,9 +96,11 @@ Use a stable Developer ID signature for distribution.
 ## Provider icons
 
 Provider glyphs in the popover are monochrome SVGs from
-[gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons) (MIT License),
-bundled under `Sources/LLMStatsMenuBar/Resources/Icons/`. The originals and the
-license notice live in `assets/icons/` at the repository root.
+[devicons.io](https://devicons.io) (MIT License), bundled under
+`Sources/LLMStatsMenuBar/Resources/Icons/`. The Xiaomi MiMo glyph remains from
+[gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons) (MIT License).
+The originals and the license notice live in `assets/icons/` at the repository
+root.
 `ProviderCatalog.icon(for:)` maps providers to asset names and returns `nil` for
 unknown providers, which keep the accent dot fallback. `bundle.sh` copies the
 SwiftPM resource bundle into `LLM Stats.app/Contents/Resources/`.
@@ -149,5 +151,5 @@ macos/
     ├── MenuBarView.swift      # Full click popover UI
     ├── ProviderIconView.swift # Provider SVG loader + tinted view
     ├── SettingsView.swift     # Settings form
-    └── Resources/Icons/       # Provider SVGs (gokuscraper/ai-icons, MIT)
+    └── Resources/Icons/       # Provider SVGs (devicons.io, MIT)
 ```

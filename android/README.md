@@ -171,9 +171,10 @@ uses localized formatting.
 ## Provider icons
 
 Provider glyphs in the status screen are monochrome vector drawables converted
-from [gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons) (MIT
-License). The original SVGs and the license notice live in `assets/icons/` at
-the repository root; the Android copies are `res/drawable/ic_<provider>.xml`.
+from [devicons.io](https://devicons.io) (MIT License). The Xiaomi MiMo glyph
+remains from [gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons)
+(MIT License). The original SVGs and the license notice live in `assets/icons/`
+at the repository root; the Android copies are `res/drawable/ic_<provider>.xml`.
 `ProviderCatalog.iconRes` maps providers to drawables and returns `null` for
 unknown providers, which fall back to the accent dot.
 

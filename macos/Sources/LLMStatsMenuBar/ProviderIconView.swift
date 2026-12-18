@@ -32,7 +32,7 @@ enum ProviderIconLoader {
     }
 }
 
-/// Renderer for the provider glyphs from gokuscraper/ai-icons (MIT License).
+/// Renderer for the provider glyphs from devicons.io (MIT License).
 /// Unknown providers keep the accent dot used by the web dashboard.
 struct ProviderIconView: View {
     let provider: String

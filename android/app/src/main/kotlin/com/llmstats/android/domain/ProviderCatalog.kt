@@ -58,7 +58,7 @@ object ProviderCatalog {
     }
 
     /**
-     * Provider icon drawable converted from gokuscraper/ai-icons (MIT).
+     * Provider icon drawable converted from devicons.io (MIT).
      * Returns `null` for unknown providers so callers can fall back to a dot or
      * a short code.
      */

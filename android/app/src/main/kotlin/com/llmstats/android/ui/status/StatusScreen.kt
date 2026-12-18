@@ -183,7 +183,7 @@ private fun ProviderHeader(provider: String, count: Int) {
 }
 
 /**
- * Provider glyph from gokuscraper/ai-icons, tinted with the provider accent.
+ * Provider glyph from devicons.io, tinted with the provider accent.
  * Unknown providers keep the dashboard's accent dot fallback.
  */
 @Composable

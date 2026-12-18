@@ -130,7 +130,7 @@ enum ProviderCatalog {
         }
     }
 
-    /// Asset name under Resources/Icons, converted from gokuscraper/ai-icons (MIT).
+    /// Asset name under Resources/Icons, converted from devicons.io (MIT).
     /// `nil` lets callers fall back to the accent dot or a short code.
     static func icon(for provider: String) -> String? {
         switch provider {

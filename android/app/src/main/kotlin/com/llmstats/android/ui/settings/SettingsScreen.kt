@@ -253,7 +253,7 @@ fun SettingsScreen(
             PreferenceRow(
                 icon = Icons.Filled.Info,
                 title = "Provider icons",
-                summary = "From gokuscraper/ai-icons (MIT License)",
+                summary = "From devicons.io (MIT License)",
                 onClick = { openProviderIcons(context) },
             )
         }
@@ -510,7 +510,7 @@ private fun versionName(): String =
 /** Kept as a constant so the displayed text and the intent cannot drift apart. */
 private const val SOURCE_URL = "https://github.com/markocoric/llm-stats"
 
-private const val PROVIDER_ICONS_URL = "https://github.com/gokuscraper/ai-icons"
+private const val PROVIDER_ICONS_URL = "https://devicons.io"
 
 private fun openSource(context: Context) {
     openUrl(context, SOURCE_URL)

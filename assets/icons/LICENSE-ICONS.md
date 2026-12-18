@@ -1,8 +1,8 @@
 # Provider Icons
 
-Provider icons are from [gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons), licensed under the [MIT License](https://opensource.org/licenses/MIT).
+Provider icons are from [devicons.io](https://devicons.io) (GitHub: [vorillaz/devicons](https://github.com/vorillaz/devicons)), licensed under the [MIT License](https://opensource.org/licenses/MIT).
 
-Copyright (c) 2024 gokuscraper
+Copyright (c) 2024 vorillaz
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
