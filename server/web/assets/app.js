@@ -20,6 +20,7 @@
     zai: { label: 'Z.ai', accent: '#16a34a' },
     kimi_coding: { label: 'Kimi For Coding', accent: '#4f46e5' },
     opencode_go: { label: 'OpenCode Go', accent: '#f43f5e' },
+    mistral: { label: 'Mistral', accent: '#ff8205' },
   };
 
   const state = {
@@ -946,6 +947,8 @@
         'Kimi for Coding subscription (sk-kimi-… key). Uses /coding/v1/usages; PAYG Kimi is a separate account/provider.',
       opencode_go:
         'API key from the OpenCode CLI login (OpenCode Go subscription). Zen credits are a separate surface with no API key and are not tracked here.',
+      mistral:
+        'Mistral API key from console.mistral.ai/api-keys. Requires see_org_inference_usage permission.',
     };
     $('#account-provider-hint').textContent = hints[provider] || '';
   }

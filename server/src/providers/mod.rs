@@ -8,6 +8,7 @@ pub mod kimi;
 pub mod kimi_coding;
 pub mod mimo;
 pub mod minimax;
+pub mod mistral;
 pub mod ollama;
 pub mod opencode_go;
 pub mod qwen;
@@ -31,6 +32,7 @@ pub enum ProviderKind {
     KimiCoding,
     MiMo,
     MiniMax,
+    Mistral,
     Zai,
     #[serde(rename = "opencode_go")]
     OpenCodeGo,
@@ -46,6 +48,7 @@ impl ProviderKind {
             Self::KimiCoding => "kimi_coding",
             Self::MiMo => "mimo",
             Self::MiniMax => "minimax",
+            Self::Mistral => "mistral",
             Self::Zai => "zai",
             Self::OpenCodeGo => "opencode_go",
         }
@@ -58,7 +61,7 @@ impl ProviderKind {
     /// this is only the placeholder for error rows.
     pub fn default_unit(self) -> Unit {
         match self {
-            Self::Ollama | Self::DeepSeek | Self::Kimi | Self::MiniMax => Unit::Usd,
+            Self::Ollama | Self::DeepSeek | Self::Kimi | Self::MiniMax | Self::Mistral => Unit::Usd,
             Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
@@ -88,6 +91,7 @@ impl FromStr for ProviderKind {
             }
             "mimo" | "xiaomi_mimo" => Ok(Self::MiMo),
             "minimax" => Ok(Self::MiniMax),
+            "mistral" | "mistral_ai" => Ok(Self::Mistral),
             "zai" | "z_ai" | "zhipu" | "glm" | "bigmodel" | "zai_coding_plan" => Ok(Self::Zai),
             "opencode_go" | "opencode-go" | "opencode" | "zen_go" | "opencodego" => {
                 Ok(Self::OpenCodeGo)
@@ -201,6 +205,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::QwenTokenPlan => qwen::quota_windows(&value),
         // Only the Token Plan surface has windows; the balance payload has none.
         ProviderKind::MiniMax => minimax::quota_windows(&value),
+        ProviderKind::Mistral => mistral::quota_windows(&value),
         ProviderKind::Zai => zai::quota_windows(&value),
         ProviderKind::OpenCodeGo => opencode_go::quota_windows(&value),
         ProviderKind::KimiCoding => kimi_coding::quota_windows(&value),
@@ -223,6 +228,7 @@ pub async fn fetch(
         ProviderKind::KimiCoding => kimi_coding::fetch(client, secret, config).await,
         ProviderKind::MiMo => mimo::fetch(client, secret).await,
         ProviderKind::MiniMax => minimax::fetch(client, secret, config).await,
+        ProviderKind::Mistral => mistral::fetch(client, secret, config).await,
         ProviderKind::Zai => zai::fetch(client, secret, config).await,
         ProviderKind::OpenCodeGo => opencode_go::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
@@ -238,12 +244,32 @@ pub(crate) async fn get_json(
     get_json_with(client, url, |request| request.bearer_auth(secret)).await
 }
 
+/// Same as [`get_json`], but keeps HTTP 403 as `HttpStatus` instead of
+/// collapsing it into `Unauthorized`, so an adapter can attach a
+/// provider-specific permission hint.
+pub(crate) async fn get_json_keep_forbidden(
+    client: &reqwest::Client,
+    url: &str,
+    secret: &str,
+) -> Result<Value, ProviderError> {
+    request_json(client, url, |request| request.bearer_auth(secret), false).await
+}
+
 /// Same as [`get_json`], but the caller supplies the authorization header
 /// because some providers document a non-`Bearer` scheme.
 pub(crate) async fn get_json_with(
     client: &reqwest::Client,
     url: &str,
     authorize: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+) -> Result<Value, ProviderError> {
+    request_json(client, url, authorize, true).await
+}
+
+async fn request_json(
+    client: &reqwest::Client,
+    url: &str,
+    authorize: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    forbidden_is_unauthorized: bool,
 ) -> Result<Value, ProviderError> {
     let response = authorize(client.get(url))
         .header(reqwest::header::ACCEPT, "application/json")
@@ -253,8 +279,13 @@ pub(crate) async fn get_json_with(
     let status = response.status();
     let body = response.text().await?;
 
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+    if status == reqwest::StatusCode::UNAUTHORIZED
+        || (forbidden_is_unauthorized && status == reqwest::StatusCode::FORBIDDEN)
+    {
         return Err(ProviderError::Unauthorized);
+    }
+    if status == reqwest::StatusCode::PAYMENT_REQUIRED {
+        return Err(ProviderError::QuotaExhausted);
     }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(ProviderError::RateLimited);
@@ -700,6 +731,7 @@ mod tests {
             ProviderKind::Kimi,
             ProviderKind::MiMo,
             ProviderKind::MiniMax,
+            ProviderKind::Mistral,
             ProviderKind::Zai,
             ProviderKind::OpenCodeGo,
             ProviderKind::KimiCoding,
@@ -722,6 +754,11 @@ mod tests {
         );
         assert_eq!(ProviderKind::from_str("zai"), Ok(ProviderKind::Zai));
         assert_eq!(ProviderKind::from_str("zhipu"), Ok(ProviderKind::Zai));
+        assert_eq!(ProviderKind::from_str("mistral"), Ok(ProviderKind::Mistral));
+        assert_eq!(
+            ProviderKind::from_str("mistral_ai"),
+            Ok(ProviderKind::Mistral)
+        );
         for alias in [
             "kimi_coding",
             "kimi-coding",

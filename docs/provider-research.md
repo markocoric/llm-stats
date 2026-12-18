@@ -1,13 +1,14 @@
-# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini
+# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral
 
 > **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo PAYG, MiniMax (balance +
-> Token Plan), Z.ai GLM Coding Plan and OpenCode Go are implemented
+> Token Plan), Z.ai GLM Coding Plan, OpenCode Go and Mistral are implemented
 > (`server/src/providers/*.rs`, provider ids `kimi`, `kimi_coding`, `mimo`,
-> `minimax`, `zai`, `opencode_go`); the rest is research only. The fixtures in
-> `server/tests/fixtures/` are **documented samples, not live captures** — no key
-> for these providers exists on this machine, so re-verify against a real
-> response before trusting a new field.
-> **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6).
+> `minimax`, `zai`, `opencode_go`, `mistral`); the rest is research only. The
+> fixtures in `server/tests/fixtures/` are **documented samples, not live
+> captures** — no key for these providers exists on this machine, so re-verify
+> against a real response before trusting a new field. The Mistral budget sample
+> (§11) is a live capture.
+> **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6; Mistral addendum: 2026-12-18, §11).
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
 > (`ProviderKind`, `Unit`, `NormalizedSnapshot`, `QuotaWindow`).
@@ -33,6 +34,7 @@
 | MiniMax | Token Plan | `GET https://api.minimax.io/v1/token_plan/remains` | Bearer | 5h + weekly request counts | **Implemented** (community shape) | done |
 | OpenCode | Go (subscription) | `GET https://opencode.ai/zen/go/v1/usage` | Bearer | rolling + weekly + monthly % | **Implemented** (community shape) | done |
 | OpenCode | Zen (credits) | console only | **session cookie** | USD balance | **Unverified / no API** | defer |
+| Mistral | API budget + Vibe Code | `GET https://api.mistral.ai/v1/billing/budget` (+ `/v1/billing/subscription`) | Bearer | USD budget, `windows[].used` | **Implemented** (live capture) | done |
 | Google | Gemini (AI Studio API key) | **no public API** | Bearer `AIza…` | nothing — Google confirmed | **Deferred** (no API) | n/a |
 | Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
 | Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) / `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | OAuth (Antigravity client) | `groups[]` weekly + 5h | **Community** (unstable, Dec 2026) — **defer** | high |
@@ -705,6 +707,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | Xiaomi MiMo Token Plan | would need a host choice; blocked on a live capture |
 | MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
 | OpenCode Go | none needed — **implemented**; no host or region, the key comes from the OpenCode CLI login (Zen would need a separate `cookie` auth mode) |
+| Mistral | none needed — **implemented**; fixed `api.mistral.ai` host, no `base_url` override |
 | Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
 
 The Gemini OAuth surfaces need an explicit **refresh-token** auth mode: the
@@ -802,6 +805,10 @@ samples until a token is available.
    OAuth path covers only Workspace / Standard / Enterprise. Wait for the
    Antigravity CLI (`agy usage --json`) to stabilise or for a public Google
    quota API.
+8. **Mistral** — ✅ done (`server/src/providers/mistral.rs`, live capture of
+   `/v1/billing/budget`; USD primary from `api_budget`, `vibe_budget` exposed
+   as "Vibe Code monthly", `/v1/billing/subscription` adds
+   `llm_stats_plan_name`).
 
 ---
 
@@ -864,3 +871,86 @@ samples until a token is available.
 - Antigravity — `agy-cli-usage` (independent reader, native JSON migration notes): <https://github.com/abruption/agy-cli-usage>
 - Antigravity — `CodexBar` quota report: <https://github.com/steipete/CodexBar/issues/3789>
 - Antigravity — `usagenow` tracker: <https://github.com/usagenow/usagenow>
+
+---
+
+## 11. Mistral — live capture, implemented
+
+> **Implementation:** `server/src/providers/mistral.rs` (provider id `mistral`,
+> alias `mistral_ai`). There is deliberately **no** `base_url` override: both
+> billing paths are fixed on `api.mistral.ai` so a dashboard-writable config
+> cannot leak the Bearer key.
+
+- **Endpoints:**
+  - `GET https://api.mistral.ai/v1/billing/budget` — monthly budgets.
+  - `GET https://api.mistral.ai/v1/billing/subscription` — plan name.
+- **Auth:** `Authorization: Bearer <MISTRAL_API_KEY>`
+- **Budget response (live sample, 2026-12-18):**
+  ```json
+  {
+    "vibe_budget": {
+      "usage_percentage": 0.0,
+      "initial_budget": 300.0,
+      "currency": "USD",
+      "reset_at": "2027-01-18T00:00:00Z",
+      "payg_enabled": false,
+      "windows": [
+        {
+          "name": "month",
+          "counts_for": "customer",
+          "amount": 300.0,
+          "used": 0.0,
+          "usage_percentage": 0.0,
+          "resets_at": "2027-01-18T00:00:00Z"
+        }
+      ]
+    },
+    "api_budget": {
+      "usage_percentage": 1.4472115333333333,
+      "initial_budget": 30.0,
+      "currency": "USD",
+      "reset_at": "2027-01-18T00:00:00Z",
+      "payg_enabled": false,
+      "windows": [
+        {
+          "name": "month",
+          "counts_for": "customer",
+          "amount": 30.0,
+          "used": 0.43416346,
+          "usage_percentage": 1.4472115333333333,
+          "resets_at": "2027-01-18T00:00:00Z"
+        }
+      ]
+    },
+    "merged": false,
+    "usage_percentage": 1.4472115333333333,
+    "initial_budget": 30.0,
+    "currency": "USD",
+    "reset_at": "2027-01-18T00:00:00Z"
+  }
+  ```
+- **Subscription response (live sample):**
+  ```json
+  {
+    "plan_name": "INDIVIDUAL",
+    "payg_enabled": false,
+    "vibe_payg_enabled": false,
+    "enterprise": false
+  }
+  ```
+- **Mapping:**
+  - Currency is **USD** (never EUR), so the primary unit is `Unit::Usd`.
+  - Primary is `api_budget`: `limit_total = initial_budget`,
+    `used = windows[0].used` (authoritative), `remaining = initial_budget - used`,
+    `reset_at = api_budget.reset_at`. `usage_percentage * initial_budget / 100`
+    is a fallback only when `windows[].used` is missing.
+  - `vibe_budget` becomes the `"Vibe Code monthly"` window when its
+    `initial_budget` or `used` is greater than zero.
+  - Each `api_budget.windows[]` entry becomes a USD window named from `name`
+    (`month` → "Monthly", `week` → "Weekly", `5h` → "Session (5h)").
+  - `plan_name` from the subscription endpoint is stored as
+    `raw_json.llm_stats_plan_name`; a subscription failure is non-fatal and is
+    recorded as `raw_json.subscription_error`.
+- **Error handling:** HTTP `402` maps to `ProviderError::QuotaExhausted`; HTTP
+  `403` maps to `ProviderError::Config("Mistral API key lacks
+  see_org_inference_usage permission")`.

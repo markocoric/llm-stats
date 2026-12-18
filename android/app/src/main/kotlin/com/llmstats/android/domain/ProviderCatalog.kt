@@ -20,6 +20,7 @@ object ProviderCatalog {
         "zai",
         "kimi_coding",
         "opencode_go",
+        "mistral",
     )
 
     fun title(provider: String): String = when (provider) {
@@ -32,6 +33,7 @@ object ProviderCatalog {
         "zai" -> "Z.ai"
         "kimi_coding" -> "Kimi For Coding"
         "opencode_go" -> "OpenCode Go"
+        "mistral" -> "Mistral"
         else -> provider
     }
 
@@ -49,6 +51,7 @@ object ProviderCatalog {
         "zai" -> "Z"
         "kimi_coding" -> "KC"
         "opencode_go" -> "OC"
+        "mistral" -> "M"
         else -> "•"
     }
 
@@ -63,6 +66,7 @@ object ProviderCatalog {
         "zai" -> 0xFF16A34A.toInt()
         "kimi_coding" -> 0xFF4F46E5.toInt()
         "opencode_go" -> 0xFFF43F5E.toInt()
+        "mistral" -> 0xFFFF8205.toInt()
         else -> 0xFF64748B.toInt()
     }
 

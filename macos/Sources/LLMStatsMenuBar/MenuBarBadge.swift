@@ -196,6 +196,8 @@ enum MenuBarBadge {
             return "KC"
         case "opencode_go":
             return "OC"
+        case "mistral":
+            return "M"
         default:
             return "•"
         }

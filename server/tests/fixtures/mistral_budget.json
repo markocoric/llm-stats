@@ -1,0 +1,41 @@
+{
+  "vibe_budget": {
+    "usage_percentage": 0.0,
+    "initial_budget": 300.0,
+    "currency": "USD",
+    "reset_at": "2027-01-18T00:00:00Z",
+    "payg_enabled": false,
+    "windows": [
+      {
+        "name": "month",
+        "counts_for": "customer",
+        "amount": 300.0,
+        "used": 0.0,
+        "usage_percentage": 0.0,
+        "resets_at": "2027-01-18T00:00:00Z"
+      }
+    ]
+  },
+  "api_budget": {
+    "usage_percentage": 1.4472115333333333,
+    "initial_budget": 30.0,
+    "currency": "USD",
+    "reset_at": "2027-01-18T00:00:00Z",
+    "payg_enabled": false,
+    "windows": [
+      {
+        "name": "month",
+        "counts_for": "customer",
+        "amount": 30.0,
+        "used": 0.43416346,
+        "usage_percentage": 1.4472115333333333,
+        "resets_at": "2027-01-18T00:00:00Z"
+      }
+    ]
+  },
+  "merged": false,
+  "usage_percentage": 1.4472115333333333,
+  "initial_budget": 30.0,
+  "currency": "USD",
+  "reset_at": "2027-01-18T00:00:00Z"
+}
