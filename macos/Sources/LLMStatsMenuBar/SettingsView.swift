@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -141,6 +142,20 @@ struct SettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle")
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Provider icons")
+                        Text("From gokuscraper/ai-icons (MIT License)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { openProviderIcons() }
             }
         }
         .formStyle(.grouped)
@@ -236,5 +251,10 @@ struct SettingsView: View {
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? "0.1.0"
+    }
+
+    private func openProviderIcons() {
+        guard let url = URL(string: "https://github.com/gokuscraper/ai-icons") else { return }
+        NSWorkspace.shared.open(url)
     }
 }

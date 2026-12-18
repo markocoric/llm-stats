@@ -93,6 +93,16 @@ The app is ad-hoc signed by the bundle script. Rebuilding changes the
 signature, so macOS may ask for Keychain access again during development.
 Use a stable Developer ID signature for distribution.
 
+## Provider icons
+
+Provider glyphs in the popover are monochrome SVGs from
+[gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons) (MIT License),
+bundled under `Sources/LLMStatsMenuBar/Resources/Icons/`. The originals and the
+license notice live in `assets/icons/` at the repository root.
+`ProviderCatalog.icon(for:)` maps providers to asset names and returns `nil` for
+unknown providers, which keep the accent dot fallback. `bundle.sh` copies the
+SwiftPM resource bundle into `LLM Stats.app/Contents/Resources/`.
+
 ## Development overrides
 
 Environment variables override stored settings for the current process. They
@@ -137,5 +147,7 @@ macos/
     ├── Formatting.swift       # Currency/percent/date formatting
     ├── StatusViewModel.swift  # @Observable polling and state
     ├── MenuBarView.swift      # Full click popover UI
-    └── SettingsView.swift     # Settings form
+    ├── ProviderIconView.swift # Provider SVG loader + tinted view
+    ├── SettingsView.swift     # Settings form
+    └── Resources/Icons/       # Provider SVGs (gokuscraper/ai-icons, MIT)
 ```

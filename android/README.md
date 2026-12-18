@@ -168,6 +168,15 @@ would produce `7,56 US$` on a `sr-RS` phone and `$7.56` on an `en-US` Mac, which
 makes the number unverifiable and its width unpredictable. The in-app list still
 uses localized formatting.
 
+## Provider icons
+
+Provider glyphs in the status screen are monochrome vector drawables converted
+from [gokuscraper/ai-icons](https://github.com/gokuscraper/ai-icons) (MIT
+License). The original SVGs and the license notice live in `assets/icons/` at
+the repository root; the Android copies are `res/drawable/ic_<provider>.xml`.
+`ProviderCatalog.iconRes` maps providers to drawables and returns `null` for
+unknown providers, which fall back to the accent dot.
+
 ## Sync model
 
 WorkManager, no foreground service:

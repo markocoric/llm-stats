@@ -22,6 +22,13 @@ cp "$BIN_DIR/LLMStatsMenuBar" "$APP/Contents/MacOS/LLMStatsMenuBar"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
+# SwiftPM emits target resources as a sibling bundle; Bundle.module looks for it
+# in the main bundle's Resources directory at runtime.
+for bundle in "$BIN_DIR"/*.bundle; do
+    [ -d "$bundle" ] || continue
+    cp -R "$bundle" "$APP/Contents/Resources/"
+done
+
 # Ad-hoc signing lets Keychain and SMAppService behave consistently on the
 # local machine. Replace with a Developer ID identity for distribution.
 codesign --force --sign - "$APP" >/dev/null 2>&1 || \

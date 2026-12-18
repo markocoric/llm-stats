@@ -249,6 +249,14 @@ fun SettingsScreen(
                 onClick = { openSource(context) },
             )
         }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "Provider icons",
+                summary = "From gokuscraper/ai-icons (MIT License)",
+                onClick = { openProviderIcons(context) },
+            )
+        }
         item { Spacer(modifier = Modifier.height(32.dp)) }
     }
 
@@ -502,10 +510,20 @@ private fun versionName(): String =
 /** Kept as a constant so the displayed text and the intent cannot drift apart. */
 private const val SOURCE_URL = "https://github.com/markocoric/llm-stats"
 
+private const val PROVIDER_ICONS_URL = "https://github.com/gokuscraper/ai-icons"
+
 private fun openSource(context: Context) {
+    openUrl(context, SOURCE_URL)
+}
+
+private fun openProviderIcons(context: Context) {
+    openUrl(context, PROVIDER_ICONS_URL)
+}
+
+private fun openUrl(context: Context, url: String) {
     // No browser installed is a legitimate device state; a preference row must
     // never crash the screen.
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) }
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
 private fun openNotificationSettings(context: Context) {

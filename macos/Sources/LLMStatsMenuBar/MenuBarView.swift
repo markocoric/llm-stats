@@ -194,9 +194,11 @@ struct MenuBarView: View {
     private func providerSection(_ group: ProviderGroup, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(providerColor(group.id))
-                    .frame(width: 7, height: 7)
+                ProviderIconView(
+                    provider: group.id,
+                    color: providerColor(group.id),
+                    size: 14
+                )
                 Text(group.title)
                     .font(.caption.weight(.semibold))
                 Text("\(group.accounts.count)")

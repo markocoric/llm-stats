@@ -129,6 +129,33 @@ enum ProviderCatalog {
             return provider
         }
     }
+
+    /// Asset name under Resources/Icons, converted from gokuscraper/ai-icons (MIT).
+    /// `nil` lets callers fall back to the accent dot or a short code.
+    static func icon(for provider: String) -> String? {
+        switch provider {
+        case "ollama":
+            return "ollama"
+        case "deepseek":
+            return "deepseek"
+        case "qwen_token_plan":
+            return "qwen"
+        case "kimi", "kimi_coding":
+            return "kimi"
+        case "mimo":
+            return "xiaomimimo"
+        case "minimax":
+            return "minimax"
+        case "zai":
+            return "zai"
+        case "opencode_go":
+            return "opencode"
+        case "mistral":
+            return "mistral"
+        default:
+            return nil
+        }
+    }
 }
 
 extension AccountSummary {

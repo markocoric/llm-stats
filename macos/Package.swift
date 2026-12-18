@@ -12,7 +12,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "LLMStatsMenuBar",
-            path: "Sources/LLMStatsMenuBar"
+            path: "Sources/LLMStatsMenuBar",
+            resources: [
+                .copy("Resources/Icons")
+            ]
         ),
         .testTarget(
             name: "LLMStatsMenuBarTests",

@@ -1,5 +1,6 @@
 package com.llmstats.android.ui.status
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,9 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.SettingsStore
@@ -153,11 +157,11 @@ private fun ProviderHeader(provider: String, count: Int) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 6.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(9.dp)
-                .clip(DotShape)
-                .background(accent),
+        ProviderIcon(
+            provider = provider,
+            accent = accent,
+            size = 16.dp,
+            contentDescription = null,
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -174,6 +178,35 @@ private fun ProviderHeader(provider: String, count: Int) {
                 .clip(RoundedCornerShape(50))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/**
+ * Provider glyph from gokuscraper/ai-icons, tinted with the provider accent.
+ * Unknown providers keep the dashboard's accent dot fallback.
+ */
+@Composable
+private fun ProviderIcon(
+    provider: String,
+    accent: Color,
+    size: Dp,
+    contentDescription: String?,
+) {
+    val iconRes = ProviderCatalog.iconRes(provider)
+    if (iconRes != null) {
+        Image(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            colorFilter = ColorFilter.tint(accent),
+            modifier = Modifier.size(size),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(DotShape)
+                .background(accent),
         )
     }
 }
@@ -275,11 +308,11 @@ private fun AccountCard(
                     .padding(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(DotShape)
-                            .background(accent),
+                    ProviderIcon(
+                        provider = account.provider,
+                        accent = accent,
+                        size = 14.dp,
+                        contentDescription = ProviderCatalog.title(account.provider),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {

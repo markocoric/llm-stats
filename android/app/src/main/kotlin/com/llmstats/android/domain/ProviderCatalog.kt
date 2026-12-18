@@ -1,5 +1,7 @@
 package com.llmstats.android.domain
 
+import com.llmstats.android.R
+
 /**
  * Provider metadata shared by the badge, the status screen and the notification.
  *
@@ -53,6 +55,24 @@ object ProviderCatalog {
         "opencode_go" -> "OC"
         "mistral" -> "M"
         else -> "•"
+    }
+
+    /**
+     * Provider icon drawable converted from gokuscraper/ai-icons (MIT).
+     * Returns `null` for unknown providers so callers can fall back to a dot or
+     * a short code.
+     */
+    fun iconRes(provider: String): Int? = when (provider) {
+        "ollama" -> R.drawable.ic_ollama
+        "deepseek" -> R.drawable.ic_deepseek
+        "qwen_token_plan" -> R.drawable.ic_qwen
+        "kimi", "kimi_coding" -> R.drawable.ic_kimi
+        "mimo" -> R.drawable.ic_xiaomimimo
+        "minimax" -> R.drawable.ic_minimax
+        "zai" -> R.drawable.ic_zai
+        "opencode_go" -> R.drawable.ic_opencode
+        "mistral" -> R.drawable.ic_mistral
+        else -> null
     }
 
     /** ARGB accents, matching the dashboard CSS and the SwiftUI palette. */
