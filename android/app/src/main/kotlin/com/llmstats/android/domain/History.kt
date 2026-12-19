@@ -1,6 +1,13 @@
 package com.llmstats.android.domain
 
 import kotlin.math.abs
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * The only three ranges the server's `range_to_days` accepts
@@ -115,4 +122,86 @@ fun HistoryResponse.toChartData(): HistoryChartData? {
         firstAt = ordered.first().fetchedAt,
         lastAt = ordered.last().fetchedAt,
     )
+}
+
+/**
+ * Secondary chart for Mistral's Vibe Code budget.
+ *
+ * Mistral exposes two independent monthly budgets (`api_budget` and
+ * `vibe_budget`); the primary chart follows `api_budget` while this one plots
+ * `vibe_budget` when the payload has it. The budget is read from `raw_json`
+ * when present, with a fallback to the server's `Vibe Code monthly` window so
+ * history points that omit `raw_json` still render the second chart.
+ *
+ * Returns `null` when no snapshot in the range carries a usable Vibe budget,
+ * which is the case for every other provider. Snapshots without the reading
+ * keep their x-slot as a gap so the two charts stay time-aligned.
+ */
+fun HistoryResponse.toVibeChartData(): HistoryChartData? {
+    val ordered = points.sortedBy { it.fetchedAt }
+    val withVibe = ordered.map { point ->
+        point.copy(
+            unit = VIBE_UNIT,
+            remaining = point.vibeRemaining(),
+        )
+    }
+    return HistoryResponse(
+        accountId = accountId,
+        range = range,
+        points = withVibe,
+    ).toChartData()
+}
+
+private const val VIBE_UNIT = "USD"
+
+private fun Snapshot.vibeRemaining(): Double? {
+    val raw = rawJson.asObject()
+        ?.get("vibe_budget")
+        ?.let(::vibeBudgetRemaining)
+    if (raw != null) return raw
+
+    return windows
+        .firstOrNull { it.label.contains("vibe", ignoreCase = true) }
+        ?.remaining
+        ?.takeIf { it.isFinite() }
+}
+
+private fun vibeBudgetRemaining(budget: JsonElement): Double? {
+    val objectValue = budget as? JsonObject ?: return null
+    val windows = objectValue["windows"] as? JsonArray
+
+    val initial = objectValue.doubleOrNull("initial_budget")
+        ?: (windows?.firstOrNull() as? JsonObject)?.doubleOrNull("amount")
+    val usedFromWindows = windows
+        ?.asSequence()
+        ?.mapNotNull { (it as? JsonObject)?.doubleOrNull("used") }
+        ?.firstOrNull()
+    val used = usedFromWindows ?: if (initial != null) {
+        objectValue.doubleOrNull("usage_percentage")?.let { percentage -> initial * percentage / 100.0 }
+    } else {
+        null
+    }
+
+    if (initial == null || used == null) return null
+    return (initial - used).takeIf { it.isFinite() }
+}
+
+private fun JsonObject.doubleOrNull(key: String): Double? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+
+private fun JsonElement?.asObject(): JsonObject? = when (this) {
+    is JsonObject -> this
+    is JsonPrimitive -> if (isString) {
+        try {
+            Json.parseToJsonElement(content) as? JsonObject
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    } else {
+        null
+    }
+
+    else -> null
 }

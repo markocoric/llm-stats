@@ -1,5 +1,7 @@
 package com.llmstats.android.domain
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -173,5 +175,119 @@ class HistoryChartDataTest {
         val tokens = Format.axisValue(1_500_000.0, "TOKENS")
         assertTrue("large counts must be abbreviated, got $tokens", tokens.endsWith("M"))
         assertEquals(Format.UNKNOWN, Format.axisValue(Double.NaN, "USD"))
+    }
+
+    @Test
+    fun vibeChartReadsBudgetFromRawJson() {
+        val raw = Json.parseToJsonElement(
+            """
+            {
+              "vibe_budget": {
+                "initial_budget": 300.0,
+                "usage_percentage": 10.0,
+                "windows": [
+                  { "amount": 300.0, "used": 45.0 }
+                ]
+              }
+            }
+            """.trimIndent(),
+        ) as JsonObject
+        val chart = response(
+            Snapshot(
+                fetchedAt = "2026-12-09T07:00:00Z",
+                status = "ok",
+                unit = "USD",
+                remaining = 29.0,
+                rawJson = raw,
+            ),
+        ).toVibeChartData()!!
+
+        assertEquals(1, chart.okCount)
+        assertEquals(255.0, chart.latestValue!!, 0.0001)
+        assertEquals("USD", chart.unit)
+    }
+
+    @Test
+    fun vibeChartFallsBackToUsagePercentageWithoutWindowUsed() {
+        val raw = Json.parseToJsonElement(
+            """{"vibe_budget":{"initial_budget":200.0,"usage_percentage":25.0}}""",
+        ) as JsonObject
+        val chart = response(
+            Snapshot(
+                fetchedAt = "2026-12-09T07:00:00Z",
+                status = "ok",
+                unit = "USD",
+                remaining = 1.0,
+                rawJson = raw,
+            ),
+        ).toVibeChartData()!!
+
+        assertEquals(150.0, chart.latestValue!!, 0.0001)
+    }
+
+    @Test
+    fun vibeChartFallsBackToVibeWindowWhenRawJsonIsAbsent() {
+        val chart = response(
+            Snapshot(
+                fetchedAt = "2026-12-09T07:00:00Z",
+                status = "ok",
+                unit = "USD",
+                remaining = 29.0,
+                windows = listOf(
+                    QuotaWindow(
+                        label = "Vibe Code monthly",
+                        unit = "USD",
+                        remaining = 250.0,
+                    ),
+                ),
+            ),
+        ).toVibeChartData()!!
+
+        assertEquals(250.0, chart.latestValue!!, 0.0001)
+    }
+
+    @Test
+    fun vibeChartKeepsGapsTimeAlignedWithPrimary() {
+        val raw = Json.parseToJsonElement(
+            """{"vibe_budget":{"initial_budget":300.0,"windows":[{"used":30.0}]}}""",
+        ) as JsonObject
+        val chart = response(
+            Snapshot(
+                fetchedAt = "2026-12-09T07:00:00Z",
+                status = "ok",
+                unit = "USD",
+                remaining = 29.0,
+                rawJson = raw,
+            ),
+            Snapshot(
+                fetchedAt = "2026-12-09T08:00:00Z",
+                status = "ok",
+                unit = "USD",
+                remaining = 28.0,
+            ),
+            Snapshot(
+                fetchedAt = "2026-12-09T09:00:00Z",
+                status = "ok",
+                unit = "USD",
+                remaining = 27.0,
+                rawJson = raw,
+            ),
+        ).toVibeChartData()!!
+
+        assertEquals(3, chart.points.size)
+        assertEquals(2, chart.okCount)
+        assertEquals(0f, chart.points[0].x, 0.0001f)
+        assertNull(chart.points[1].remaining)
+        assertEquals(1f, chart.points[2].x, 0.0001f)
+    }
+
+    @Test
+    fun vibeChartIsNullForProvidersWithoutVibeBudget() {
+        assertNull(
+            response(
+                point("2026-12-09T07:00:00Z", unit = "USD", remaining = 10.0),
+                point("2026-12-09T08:00:00Z", unit = "USD", remaining = 9.0),
+            ).toVibeChartData(),
+        )
     }
 }

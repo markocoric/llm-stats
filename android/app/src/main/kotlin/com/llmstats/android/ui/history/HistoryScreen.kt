@@ -33,12 +33,16 @@ import com.llmstats.android.domain.HistoryChartData
 import com.llmstats.android.domain.HistoryRange
 import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.toChartData
+import com.llmstats.android.domain.toVibeChartData
 import com.llmstats.android.theme.DashboardColors
 
 /** What the history screen renders; kept separate from the network outcome. */
 private sealed interface HistoryViewState {
     data object Loading : HistoryViewState
-    data class Ready(val chart: HistoryChartData) : HistoryViewState
+    data class Ready(
+        val chart: HistoryChartData,
+        val vibeChart: HistoryChartData? = null,
+    ) : HistoryViewState
     data object Empty : HistoryViewState
     data class Error(val message: String) : HistoryViewState
 }
@@ -126,6 +130,15 @@ fun HistoryScreen(
 
             is HistoryViewState.Ready -> {
                 val chart = current.chart
+                val vibeChart = current.vibeChart
+                if (vibeChart != null) {
+                    Text(
+                        text = "API Budget",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = accent,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 Text(
                     text = Format.value(chart.latestValue, chart.unit),
                     style = MaterialTheme.typography.headlineMedium,
@@ -143,6 +156,20 @@ fun HistoryScreen(
                     accent = accent,
                     modifier = Modifier.fillMaxWidth().height(220.dp),
                 )
+                if (vibeChart != null) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Text(
+                        text = "Vibe Code Budget",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = accent,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HistoryChart(
+                        data = vibeChart,
+                        accent = accent.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                    )
+                }
             }
 
             HistoryViewState.Empty -> ChartPlaceholder {
@@ -174,8 +201,9 @@ private fun ChartPlaceholder(content: @Composable () -> Unit) {
 
 private fun ApiClient.HistoryOutcome.toViewState(): HistoryViewState = when (this) {
     is ApiClient.HistoryOutcome.Success ->
-        history.toChartData()?.let { HistoryViewState.Ready(it) }
-            ?: HistoryViewState.Empty
+        history.toChartData()?.let { chart ->
+            HistoryViewState.Ready(chart, history.toVibeChartData())
+        } ?: HistoryViewState.Empty
 
     ApiClient.HistoryOutcome.Unauthorized ->
         HistoryViewState.Error("Access token rejected. Update it in Settings.")

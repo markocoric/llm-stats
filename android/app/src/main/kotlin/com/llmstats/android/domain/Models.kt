@@ -2,6 +2,7 @@ package com.llmstats.android.domain
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Mirrors the server contract of `GET /api/v1/summary`.
@@ -46,6 +47,7 @@ data class Snapshot(
     @SerialName("usage_24h_usd") val usage24hUsd: Double? = null,
     @SerialName("usage_24h_tokens") val usage24hTokens: Long? = null,
     val windows: List<QuotaWindow> = emptyList(),
+    @SerialName("raw_json") val rawJson: JsonElement? = null,
 ) {
     val isOK: Boolean get() = status == "ok"
 }
