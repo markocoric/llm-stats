@@ -49,6 +49,7 @@ import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
+import com.llmstats.android.domain.QuotaWindow
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.planLabel
 import com.llmstats.android.domain.warningSubject
@@ -349,7 +350,7 @@ private fun AccountCard(
                 }
 
                 PrimaryLine(snapshot, accent, warning)
-                WindowLines(snapshot)
+                WindowLines(snapshot, accent, warning)
                 SecondaryLine(snapshot)
                 ResetLine(snapshot)
                 if (warning) {
@@ -430,17 +431,23 @@ private fun ProgressBar(snapshot: Snapshot, accent: Color, warning: Boolean) {
 }
 
 @Composable
-private fun WindowLines(snapshot: Snapshot) {
+private fun WindowLines(snapshot: Snapshot, accent: Color, warning: Boolean) {
     if (snapshot.windows.isEmpty()) return
     Column(modifier = Modifier.padding(top = 6.dp)) {
         for (window in snapshot.windows) {
             val value = window.remaining?.let { Format.value(it, window.unit) } ?: "—"
             val reset = window.resetAt?.let { Format.reset(it) }?.takeIf { it != "reset unknown" }
+            val total = window.limitTotal
+
             Text(
                 text = buildString {
                     append(window.label)
                     append(": ")
                     append(value)
+                    if (total != null) {
+                        append(" / ")
+                        append(Format.value(total, window.unit))
+                    }
                     if (reset != null) {
                         append("  ·  ")
                         append(reset)
@@ -448,7 +455,38 @@ private fun WindowLines(snapshot: Snapshot) {
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
+
+            WindowProgressBar(window, accent, warning)
         }
+    }
+}
+
+@Composable
+private fun WindowProgressBar(window: QuotaWindow, accent: Color, warning: Boolean) {
+    val total = window.limitTotal?.takeIf { it.isFinite() && it > 0 } ?: return
+    val remaining = window.remaining?.takeIf { it.isFinite() } ?: return
+    val fraction = (remaining / total).toFloat().coerceIn(0f, 1f)
+    val barColor = if (warning) dashboardWarnColor() else accent
+
+    Box(
+        modifier = Modifier
+            .padding(top = 4.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(DashboardColors.trackColor(isSystemInDarkTheme())),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(barColor.copy(alpha = 0.78f), barColor),
+                    ),
+                ),
+        )
     }
 }
 
