@@ -16,7 +16,7 @@ use crate::db::accounts::{self, Account, AccountChanges, NewAccount};
 use crate::db::snapshots::{self, Bucket, Snapshot};
 use crate::error::ApiError;
 use crate::poller::{RefreshAllOutcome, RefreshOutcome};
-use crate::providers::{safe_add, safe_sub, ProviderKind, QuotaWindow};
+use crate::providers::{safe_add, safe_sub, ModelUsage, ProviderKind, QuotaWindow};
 use crate::state::{self, AppState};
 use crate::VERSION;
 
@@ -137,12 +137,17 @@ pub struct SnapshotView {
     pub usage_24h_tokens: Option<i64>,
     /// Additional provider quota windows (e.g. Ollama legacy session + weekly).
     pub windows: Vec<QuotaWindow>,
+    /// Per-model (or per-tool) usage when the provider exposes a breakdown.
+    pub model_usage: Vec<ModelUsage>,
 }
 
 impl SnapshotView {
     fn for_provider(snapshot: &Snapshot, provider: &str) -> Self {
         let mut view = Self::from(snapshot);
         view.windows = visible_windows(provider, snapshot);
+        view.model_usage = ProviderKind::from_str(provider)
+            .map(|kind| crate::providers::model_usage(kind, &snapshot.raw_json))
+            .unwrap_or_default();
         view
     }
 }
@@ -163,6 +168,7 @@ impl From<&Snapshot> for SnapshotView {
             usage_24h_usd: snapshot.usage_24h_usd,
             usage_24h_tokens: snapshot.usage_24h_tokens,
             windows: Vec::new(),
+            model_usage: Vec::new(),
         }
     }
 }
@@ -680,6 +686,24 @@ mod tests {
             usage_24h_tokens: None,
             raw_json: raw.to_string(),
         }
+    }
+
+    #[test]
+    fn snapshot_view_exposes_model_usage_for_supported_providers() {
+        let raw = json!({
+            "model_remains": [{
+                "model_name": "MiniMax-M2.7",
+                "current_interval_remaining_percent": 25.0
+            }]
+        });
+        let snapshot = snapshot(raw, 25.0, None);
+        let view = SnapshotView::for_provider(&snapshot, "minimax");
+        assert_eq!(view.model_usage.len(), 1);
+        assert_eq!(view.model_usage[0].model_name, "MiniMax-M2.7");
+        assert!((view.model_usage[0].usage - 75.0).abs() < 1e-6);
+
+        let ollama_view = SnapshotView::for_provider(&snapshot, "ollama");
+        assert!(ollama_view.model_usage.is_empty());
     }
 
     #[test]

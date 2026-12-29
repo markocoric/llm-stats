@@ -190,6 +190,36 @@ pub struct QuotaWindow {
     pub reset_at: Option<String>,
 }
 
+/// Provider-reported consumption for a single model or tool.
+///
+/// This is derived from the stored raw payload at read time, so providers that
+/// do not expose per-model data simply return an empty list.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelUsage {
+    pub model_name: String,
+    pub usage: f64,
+    pub unit: Unit,
+}
+
+/// Extracts per-model (or per-tool) usage from a stored raw provider payload.
+///
+/// Failures are intentionally non-fatal: an unusable payload yields no
+/// breakdown instead of failing the whole summary.
+pub fn model_usage(kind: ProviderKind, raw_json: &str) -> Vec<ModelUsage> {
+    let value: Value = match serde_json::from_str(raw_json) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+
+    match kind {
+        // `model_remains[]` has one entry per rate-limited model.
+        ProviderKind::MiniMax => minimax::model_usage(&value),
+        // Z.ai's `usageDetails[]` reports per-MCP-tool consumption.
+        ProviderKind::Zai => zai::model_usage(&value),
+        _ => Vec::new(),
+    }
+}
+
 /// Extracts every quota window from a stored raw provider payload.
 ///
 /// Failures are intentionally non-fatal: the primary snapshot remains usable

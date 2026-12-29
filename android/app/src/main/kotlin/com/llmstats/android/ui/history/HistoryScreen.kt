@@ -71,6 +71,7 @@ fun HistoryScreen(
 ) {
     var range by remember(account.id) { mutableStateOf(HistoryRange.DEFAULT) }
     var showUsage by remember(account.id) { mutableStateOf(false) }
+    var showModels by remember(account.id) { mutableStateOf(false) }
     var viewState by remember(account.id) {
         mutableStateOf<HistoryViewState>(HistoryViewState.Loading)
     }
@@ -104,30 +105,54 @@ fun HistoryScreen(
         )
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (option in HistoryRange.entries) {
-                FilterChip(
-                    selected = option == range,
-                    onClick = { range = option },
-                    label = { Text(option.query) },
-                )
+        if (!showModels) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (option in HistoryRange.entries) {
+                    FilterChip(
+                        selected = option == range,
+                        onClick = { range = option },
+                        label = { Text(option.query) },
+                    )
+                }
             }
+            Spacer(modifier = Modifier.height(8.dp))
         }
-        Spacer(modifier = Modifier.height(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = !showUsage,
-                onClick = { showUsage = false },
+                selected = !showUsage && !showModels,
+                onClick = {
+                    showUsage = false
+                    showModels = false
+                },
                 label = { Text("Remaining") },
             )
             FilterChip(
                 selected = showUsage,
-                onClick = { showUsage = true },
+                onClick = {
+                    showUsage = true
+                    showModels = false
+                },
                 label = { Text("Usage") },
+            )
+            FilterChip(
+                selected = showModels,
+                onClick = {
+                    showUsage = false
+                    showModels = true
+                },
+                label = { Text("Models") },
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (showModels) {
+            ModelBreakdownSection(
+                modelUsage = account.latest?.modelUsage.orEmpty(),
+                accent = accent,
+            )
+            return@Column
+        }
 
         Text(
             text = when (val current = viewState) {

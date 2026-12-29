@@ -47,10 +47,25 @@ data class Snapshot(
     @SerialName("usage_24h_usd") val usage24hUsd: Double? = null,
     @SerialName("usage_24h_tokens") val usage24hTokens: Long? = null,
     val windows: List<QuotaWindow> = emptyList(),
+    @SerialName("model_usage") val modelUsage: List<ModelUsage> = emptyList(),
     @SerialName("raw_json") val rawJson: JsonElement? = null,
 ) {
     val isOK: Boolean get() = status == "ok"
 }
+
+/**
+ * Consumption for one model or tool within a provider.
+ *
+ * The unit is whatever the server reports for that breakdown (`PERCENT`,
+ * `TOKENS`, `CREDITS`), so the UI never guesses whether a number is money or
+ * tokens.
+ */
+@Serializable
+data class ModelUsage(
+    @SerialName("model_name") val modelName: String = "",
+    val usage: Double = 0.0,
+    val unit: String = "",
+)
 
 @Serializable
 data class QuotaWindow(

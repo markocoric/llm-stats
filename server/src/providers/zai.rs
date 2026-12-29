@@ -14,12 +14,14 @@
 //! are present they are authoritative and `percentage` is not used to derive
 //! `remaining`.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 
 use super::{
-    as_amount, clamp_percent, get_json, safe_div, safe_sub, sanitize_error_text,
-    NormalizedSnapshot, ProviderError, QuotaWindow, Unit,
+    as_amount, clamp_percent, get_json, safe_add, safe_div, safe_sub, sanitize_error_text,
+    ModelUsage, NormalizedSnapshot, ProviderError, QuotaWindow, Unit,
 };
 
 /// International surface.
@@ -330,6 +332,69 @@ pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
         .collect()
 }
 
+/// Per-tool usage from the `data.limits[].usageDetails[]` breakdown.
+///
+/// `TIME_LIMIT` windows (MCP usage) count credits, everything else counts
+/// tokens. Entries with the same `modelCode` are summed, and the result is
+/// sorted from most to least used.
+pub(crate) fn model_usage(raw: &Value) -> Vec<ModelUsage> {
+    let Some(limits) = raw.pointer("/data/limits").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    let mut totals: BTreeMap<String, (f64, Unit)> = BTreeMap::new();
+    for limit in limits {
+        let raw_type = limit
+            .get("rawType")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_ascii_uppercase();
+        let unit = if raw_type == "TIME_LIMIT" {
+            Unit::Credits
+        } else {
+            Unit::Tokens
+        };
+
+        let Some(details) = limit.get("usageDetails").and_then(Value::as_array) else {
+            continue;
+        };
+        for detail in details {
+            let Some(name) = detail
+                .get("modelCode")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            let Some(usage) = detail
+                .get("usage")
+                .and_then(as_amount)
+                .filter(|usage| *usage >= 0.0)
+            else {
+                continue;
+            };
+
+            let entry = totals.entry(name.to_string()).or_insert((0.0, unit));
+            if let Some(sum) = safe_add(entry.0, usage) {
+                entry.0 = sum;
+            }
+        }
+    }
+
+    let mut usage: Vec<ModelUsage> = totals
+        .into_iter()
+        .map(|(model_name, (usage, unit))| ModelUsage {
+            model_name,
+            usage,
+            unit,
+        })
+        .collect();
+    usage.sort_by(|left, right| right.usage.total_cmp(&left.usage));
+    usage
+}
+
 /// Timestamps on this API are epoch milliseconds; a value in seconds would land
 /// in 1970, so reject anything that is not plausibly milliseconds.
 fn as_millis(value: &Value) -> Option<i64> {
@@ -613,5 +678,40 @@ mod tests {
             ms_to_rfc3339(1712956800000).as_deref(),
             Some("2024-04-12T21:20:00Z")
         );
+    }
+
+    #[test]
+    fn model_usage_reads_usage_details_and_aggregates_by_code() {
+        let value = json!({
+            "code": 200,
+            "success": true,
+            "data": {
+                "limits": [{
+                    "type": "MCP usage(1 Month)",
+                    "rawType": "TIME_LIMIT",
+                    "usage": 1000,
+                    "currentValue": 42,
+                    "usageDetails": [
+                        { "modelCode": "search-prime", "usage": 20 },
+                        { "modelCode": "search-prime", "usage": 5 },
+                        { "modelCode": "other-tool", "usage": 12 },
+                        { "modelCode": "", "usage": 3 }
+                    ]
+                }]
+            }
+        });
+        let usage = model_usage(&value);
+        assert_eq!(usage.len(), 2);
+        assert_eq!(usage[0].model_name, "search-prime");
+        assert_eq!(usage[0].unit, Unit::Credits);
+        assert!((usage[0].usage - 25.0).abs() < 1e-6);
+        assert_eq!(usage[1].model_name, "other-tool");
+        assert!((usage[1].usage - 12.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn model_usage_is_empty_without_usage_details() {
+        let value = json!({ "data": { "limits": [{ "rawType": "TOKENS_LIMIT" }] } });
+        assert!(model_usage(&value).is_empty());
     }
 }

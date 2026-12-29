@@ -15,8 +15,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 
 use super::{
-    as_amount, clamp_percent, get_json, safe_div, safe_sub, NormalizedSnapshot, ProviderError,
-    QuotaWindow, Unit,
+    as_amount, clamp_percent, get_json, safe_div, safe_sub, ModelUsage, NormalizedSnapshot,
+    ProviderError, QuotaWindow, Unit,
 };
 
 /// International surface.
@@ -327,6 +327,67 @@ pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
     token_plan_windows(raw)
 }
 
+/// Per-model usage derived from the Token Plan `model_remains[]` entries.
+///
+/// The reported figure is the used percentage of each model's session (5h)
+/// window, falling back to the weekly window when the session counters are
+/// absent. Sorted from most to least used so the chart reads directly.
+pub(crate) fn model_usage(value: &Value) -> Vec<ModelUsage> {
+    let Some(models) = value.get("model_remains").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    let mut usage = Vec::new();
+    for model in models {
+        let Some(name) = model
+            .get("model_name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        else {
+            continue;
+        };
+
+        let used = percent_window(
+            name,
+            model
+                .get("current_interval_remaining_percent")
+                .and_then(as_amount),
+            model
+                .get("current_interval_total_count")
+                .and_then(as_amount),
+            model
+                .get("current_interval_usage_count")
+                .and_then(as_amount),
+            None,
+        )
+        .and_then(|window| window.used)
+        .or_else(|| {
+            percent_window(
+                name,
+                model
+                    .get("current_weekly_remaining_percent")
+                    .and_then(as_amount),
+                model.get("current_weekly_total_count").and_then(as_amount),
+                model.get("current_weekly_usage_count").and_then(as_amount),
+                None,
+            )
+            .and_then(|window| window.used)
+        });
+
+        if let Some(used) = used {
+            usage.push(ModelUsage {
+                model_name: name.to_string(),
+                usage: used,
+                unit: Unit::Percent,
+            });
+        }
+    }
+
+    usage.sort_by(|left, right| right.usage.total_cmp(&left.usage));
+    usage
+}
+
 /// Timestamps on this API are epoch milliseconds; a value in seconds would land
 /// in 1970, so reject anything that is not plausibly milliseconds.
 fn as_millis(value: &Value) -> Option<i64> {
@@ -530,5 +591,48 @@ mod tests {
             ms_to_rfc3339(1712956800000).as_deref(),
             Some("2024-04-12T21:20:00Z")
         );
+    }
+
+    #[test]
+    fn model_usage_reads_used_percent_per_model() {
+        let value = json!({
+            "model_remains": [
+                {
+                    "model_name": "MiniMax-M2.7",
+                    "current_interval_total_count": 200,
+                    "current_interval_usage_count": 13,
+                    "current_interval_remaining_percent": 6.5
+                },
+                {
+                    "model_name": "MiniMax-M1",
+                    "current_interval_remaining_percent": 40.0
+                }
+            ]
+        });
+        let usage = model_usage(&value);
+        assert_eq!(usage.len(), 2);
+        assert_eq!(usage[0].model_name, "MiniMax-M2.7");
+        assert_eq!(usage[0].unit, Unit::Percent);
+        assert!((usage[0].usage - 93.5).abs() < 1e-6);
+        assert_eq!(usage[1].model_name, "MiniMax-M1");
+        assert!((usage[1].usage - 60.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn model_usage_falls_back_to_weekly_and_skips_unusable_entries() {
+        let value = json!({
+            "model_remains": [
+                {
+                    "model_name": "MiniMax-M2.7",
+                    "current_weekly_remaining_percent": 77.5
+                },
+                { "model_name": "" },
+                { "current_interval_remaining_percent": 50.0 }
+            ]
+        });
+        let usage = model_usage(&value);
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0].model_name, "MiniMax-M2.7");
+        assert!((usage[0].usage - 22.5).abs() < 1e-6);
     }
 }
