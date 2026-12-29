@@ -103,17 +103,48 @@ object Badge {
 
         for (code in listOf("USD", "CNY")) {
             var total = 0.0
+            val windowValues = mutableListOf<String>()
+
             for (account in accounts) {
                 val snapshot = account.latest ?: continue
                 if (!snapshot.isOK || snapshot.unit != code) continue
                 val remaining = snapshot.remaining ?: continue
                 if (!remaining.isFinite()) continue
                 total += remaining
+
+                // Collect USD windows (e.g., Mistral vibe_budget)
+                for (window in snapshot.windows) {
+                    if (window.unit != code) continue
+                    val windowRemaining = window.remaining ?: continue
+                    if (!windowRemaining.isFinite() || windowRemaining <= 0) continue
+                    // Skip if this window matches primary (dedup)
+                    if (representsPrimary(windowRemaining, window.resetAt, snapshot)) continue
+                    val shortLabel = shortenWindowLabel(window.label)
+                    windowValues.add("$shortLabel: ${Format.compactCurrency(windowRemaining, code)}")
+                }
             }
-            if (total.isFinite() && total > 0) return Format.compactCurrency(total, code)
+
+            if (total.isFinite() && total > 0) {
+                val primaryText = Format.compactCurrency(total, code)
+                return if (windowValues.isNotEmpty()) {
+                    "$primaryText$SEPARATOR${windowValues.joinToString(SEPARATOR)}"
+                } else {
+                    primaryText
+                }
+            }
         }
 
         return null
+    }
+
+    /** Shorten window labels for badge display (width-limited). */
+    private fun shortenWindowLabel(label: String): String = when {
+        label.contains("Vibe", ignoreCase = true) -> "Vibe"
+        label.contains("API", ignoreCase = true) -> "API"
+        label.contains("Session", ignoreCase = true) -> "Session"
+        label.contains("Weekly", ignoreCase = true) -> "Weekly"
+        label.contains("Monthly", ignoreCase = true) -> "Monthly"
+        else -> label.take(10) // Truncate long labels
     }
 
     /**

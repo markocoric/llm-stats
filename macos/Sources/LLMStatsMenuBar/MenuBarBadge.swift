@@ -85,6 +85,8 @@ enum MenuBarBadge {
 
         for code in ["USD", "CNY"] {
             var total = 0.0
+            var windowValues: [String] = []
+
             for account in accounts {
                 guard
                     let latest = account.latest,
@@ -96,13 +98,39 @@ enum MenuBarBadge {
                     continue
                 }
                 total += remaining
+
+                // Collect USD windows (e.g., Mistral vibe_budget)
+                for window in latest.windows where window.unit == code {
+                    guard let windowRemaining = window.remaining,
+                          windowRemaining.isFinite,
+                          windowRemaining > 0 else { continue }
+                    // Skip if this window matches primary (dedup)
+                    if representsPrimary(windowRemaining, resetAt: window.resetAt, in: latest) { continue }
+                    let shortLabel = shortenWindowLabel(window.label)
+                    windowValues.append("\(shortLabel): \(Format.compactCurrency(windowRemaining, code: code))")
+                }
             }
+
             if total.isFinite, total > 0 {
-                return Format.compactCurrency(total, code: code)
+                let primaryText = Format.compactCurrency(total, code: code)
+                if !windowValues.isEmpty {
+                    return "\(primaryText) · \(windowValues.joined(separator: " · "))"
+                }
+                return primaryText
             }
         }
 
         return nil
+    }
+
+    /// Shorten window labels for badge display (width-limited).
+    private static func shortenWindowLabel(_ label: String) -> String {
+        if label.localizedCaseInsensitiveContains("Vibe") { return "Vibe" }
+        if label.localizedCaseInsensitiveContains("API") { return "API" }
+        if label.localizedCaseInsensitiveContains("Session") { return "Session" }
+        if label.localizedCaseInsensitiveContains("Weekly") { return "Weekly" }
+        if label.localizedCaseInsensitiveContains("Monthly") { return "Monthly" }
+        return String(label.prefix(10))
     }
 
     /// Badge for one account.
