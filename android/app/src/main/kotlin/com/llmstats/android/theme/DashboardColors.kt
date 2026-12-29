@@ -1,6 +1,5 @@
 package com.llmstats.android.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -96,4 +95,4 @@ object DashboardColors {
 
 /** Convenience accessor for composables. */
 @Composable
-fun dashboardWarnColor(): Color = DashboardColors.warnColor(isSystemInDarkTheme())
+fun dashboardWarnColor(): Color = DashboardColors.warnColor(LocalDarkTheme.current)

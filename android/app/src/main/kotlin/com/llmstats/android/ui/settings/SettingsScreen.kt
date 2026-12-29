@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +44,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.llmstats.android.BuildConfig
+import com.llmstats.android.data.ExportManager
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.summaryOrNull
@@ -56,8 +61,10 @@ import com.llmstats.android.domain.Badge
 import com.llmstats.android.domain.BadgeMode
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
+import com.llmstats.android.domain.ThemeMode
 import com.llmstats.android.notify.QuotaNotifier
 import com.llmstats.android.sync.SyncScheduler
+import kotlinx.coroutines.launch
 
 private enum class PrefDialog { BadgeMode, Provider, Account, Interval }
 
@@ -87,6 +94,40 @@ fun SettingsScreen(
     val current by settings.state.collectAsState()
     val summary = state.summaryOrNull
     var dialog by remember { mutableStateOf<PrefDialog?>(null) }
+    val scope = rememberCoroutineScope()
+    val exportManager = remember(context) {
+        ExportManager(context.applicationContext, settings, repository)
+    }
+    val exportJson = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    exportManager.exportToJSON().readBytes()
+                }.onSuccess { bytes ->
+                    writeExport(context, uri, bytes, "JSON")
+                }.onFailure { error ->
+                    toast(context, "Export failed: ${error.message ?: "unknown error"}")
+                }
+            }
+        }
+    }
+    val exportCsv = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    exportManager.exportToCSV().readBytes()
+                }.onSuccess { bytes ->
+                    writeExport(context, uri, bytes, "CSV")
+                }.onFailure { error ->
+                    toast(context, "Export failed: ${error.message ?: "unknown error"}")
+                }
+            }
+        }
+    }
 
     val mode = BadgeMode.fromStorageKey(current.badgeMode)
     val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -129,6 +170,31 @@ fun SettingsScreen(
             }
         }
         item { BadgePreviewCard(badge = previewBadge(mode, current, summary)) }
+
+        item { SectionHeader("Appearance") }
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                ),
+            ) {
+                Column {
+                    for (option in ThemeMode.entries) {
+                        ThemeChoiceRow(
+                            mode = option,
+                            selected = current.themeMode,
+                            onSelect = { picked ->
+                                settings.update { it.copy(themeMode = picked) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
 
         item { SectionHeader("Sync") }
         item {
@@ -218,6 +284,27 @@ fun SettingsScreen(
                     onClick = { openBatterySettings(context) },
                 )
             }
+        }
+
+        item { SectionHeader("Data") }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "Export to JSON",
+                summary = "Accounts, latest snapshots, alert rules and budgets",
+                onClick = { exportJson.launch("llm-stats-export.json") },
+            )
+        }
+        item {
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "Export to CSV",
+                summary = "Spreadsheet-friendly export of the same data",
+                onClick = { exportCsv.launch("llm-stats-export.csv") },
+            )
+        }
+        item {
+            InfoText("Exports never include the access token, which stays in the Android Keystore.")
         }
 
         item { SectionHeader("Connection") }
@@ -501,6 +588,38 @@ private fun SingleChoiceDialog(
     )
 }
 
+@Composable
+private fun ThemeChoiceRow(
+    mode: ThemeMode,
+    selected: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect(mode) }
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(
+            selected = mode == selected,
+            onClick = { onSelect(mode) },
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = mode.title,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+private val ThemeMode.title: String
+    get() = when (this) {
+        ThemeMode.SYSTEM -> "System"
+        ThemeMode.LIGHT -> "Light"
+        ThemeMode.DARK -> "Dark"
+    }
+
 private fun previewBadge(
     mode: BadgeMode,
     current: SettingsStore.Settings,
@@ -539,6 +658,21 @@ private fun openSource(context: Context) {
 
 private fun openProviderIcons(context: Context) {
     openUrl(context, PROVIDER_ICONS_URL)
+}
+
+private fun writeExport(context: Context, uri: Uri, bytes: ByteArray, label: String) {
+    runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            ?: error("Could not open destination")
+    }.onSuccess {
+        toast(context, "$label export saved")
+    }.onFailure { error ->
+        toast(context, "Export failed: ${error.message ?: "unknown error"}")
+    }
+}
+
+private fun toast(context: Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
 private fun openUrl(context: Context, url: String) {

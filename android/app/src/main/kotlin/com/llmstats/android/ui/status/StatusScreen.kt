@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +53,7 @@ import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.planLabel
 import com.llmstats.android.domain.warningSubject
 import com.llmstats.android.theme.DashboardColors
+import com.llmstats.android.theme.LocalDarkTheme
 import com.llmstats.android.theme.dashboardWarnColor
 
 private val CardShape = RoundedCornerShape(16.dp)
@@ -234,7 +234,7 @@ private fun Banner(state: RenderState, onRetry: () -> Unit) {
             .padding(bottom = 10.dp),
         shape = CardShape,
         colors = CardDefaults.cardColors(
-            containerColor = DashboardColors.cardColor(isSystemInDarkTheme()),
+            containerColor = DashboardColors.cardColor(LocalDarkTheme.current),
         ),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -257,7 +257,7 @@ private fun AccountCard(
     onAccountClick: (AccountSummary) -> Unit,
 ) {
     val snapshot = account.latest
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalDarkTheme.current
     val accent = DashboardColors.providerColor(account.provider)
     val warning = account.isWarning
     val error = snapshot != null && !snapshot.isOK
@@ -414,7 +414,7 @@ private fun ProgressBar(snapshot: Snapshot, accent: Color, warning: Boolean) {
             .fillMaxWidth()
             .height(6.dp)
             .clip(RoundedCornerShape(3.dp))
-            .background(DashboardColors.trackColor(isSystemInDarkTheme())),
+            .background(DashboardColors.trackColor(LocalDarkTheme.current)),
     ) {
         Box(
             modifier = Modifier
@@ -474,7 +474,7 @@ private fun WindowProgressBar(window: QuotaWindow, accent: Color, warning: Boole
             .fillMaxWidth()
             .height(4.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(DashboardColors.trackColor(isSystemInDarkTheme())),
+            .background(DashboardColors.trackColor(LocalDarkTheme.current)),
     ) {
         Box(
             modifier = Modifier

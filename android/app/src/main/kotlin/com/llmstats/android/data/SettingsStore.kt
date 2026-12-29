@@ -3,6 +3,7 @@ package com.llmstats.android.data
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.BadgeMode
 import com.llmstats.android.domain.BudgetConfig
+import com.llmstats.android.domain.ThemeMode
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,8 @@ class SettingsStore(
     data class Settings(
         val serverUrl: String = "",
         val badgeMode: String = BadgeMode.TOTAL.storageKey,
+        /** Colour scheme preference; see [ThemeMode]. */
+        val themeMode: ThemeMode = ThemeMode.SYSTEM,
         val preferredProvider: String = "",
         val preferredAccountId: String = "",
         val intervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,

@@ -6,9 +6,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import com.llmstats.android.BuildConfig
 import com.llmstats.android.domain.BadgeMode
+import com.llmstats.android.domain.ThemeMode
 import com.llmstats.android.container
 import com.llmstats.android.sync.SyncScheduler
 import com.llmstats.android.theme.LlmStatsTheme
@@ -33,7 +37,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val currentNavigation = navigation.value
-            LlmStatsTheme {
+            val settingsState by applicationContext.container.settings.state.collectAsState()
+            val darkTheme = when (settingsState.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            LlmStatsTheme(darkTheme = darkTheme) {
                 AppRoot(
                     repository = applicationContext.container.repository,
                     settings = applicationContext.container.settings,
