@@ -171,10 +171,30 @@ object Badge {
 
         val remaining = snapshot.remaining ?: return null
         if (!remaining.isFinite()) return null
-        return when (snapshot.unit.uppercase()) {
-            "USD", "CNY" -> Format.compactCurrency(remaining, snapshot.unit.uppercase())
-            else -> Format.value(remaining, snapshot.unit)
+
+        val unit = snapshot.unit.uppercase()
+        val primaryText = when (unit) {
+            "USD", "CNY" -> Format.compactCurrency(remaining, unit)
+            else -> Format.value(remaining, unit)
         }
+
+        // For currency accounts, also show windows (e.g., Mistral vibe_budget)
+        if (unit == "USD" || unit == "CNY") {
+            val windowValues = mutableListOf<String>()
+            for (window in snapshot.windows) {
+                if (window.unit != unit) continue
+                val windowRemaining = window.remaining ?: continue
+                if (!windowRemaining.isFinite()) continue
+                if (representsPrimary(windowRemaining, window.resetAt, snapshot)) continue
+                val shortLabel = shortenWindowLabel(window.label)
+                windowValues.add("$shortLabel: ${Format.compactCurrency(windowRemaining, unit)}")
+            }
+            if (windowValues.isNotEmpty()) {
+                return "$primaryText$SEPARATOR${windowValues.joinToString(SEPARATOR)}"
+            }
+        }
+
+        return primaryText
     }
 
     /**

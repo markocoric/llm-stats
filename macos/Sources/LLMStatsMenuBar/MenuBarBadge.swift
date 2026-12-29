@@ -152,12 +152,30 @@ enum MenuBarBadge {
         }
 
         guard let remaining = latest.remaining, remaining.isFinite else { return nil }
-        switch latest.unit.uppercased() {
+        let unit = latest.unit.uppercased()
+        let primaryText: String
+        switch unit {
         case "USD", "CNY":
-            return Format.compactCurrency(remaining, code: latest.unit.uppercased())
+            primaryText = Format.compactCurrency(remaining, code: unit)
         default:
-            return Format.value(remaining, unit: latest.unit)
+            primaryText = Format.value(remaining, unit: latest.unit)
         }
+
+        // For currency accounts, also show windows (e.g., Mistral vibe_budget)
+        if unit == "USD" || unit == "CNY" {
+            var windowValues: [String] = []
+            for window in latest.windows where window.unit == unit {
+                guard let windowRemaining = window.remaining, windowRemaining.isFinite else { continue }
+                if representsPrimary(windowRemaining, resetAt: window.resetAt, in: latest) { continue }
+                let shortLabel = shortenWindowLabel(window.label)
+                windowValues.append("\(shortLabel): \(Format.compactCurrency(windowRemaining, code: unit))")
+            }
+            if !windowValues.isEmpty {
+                return "\(primaryText) · \(windowValues.joined(separator: " · "))"
+            }
+        }
+
+        return primaryText
     }
 
     /// Remaining percentages in display order: the primary metric (the short
