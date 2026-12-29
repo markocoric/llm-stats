@@ -50,6 +50,7 @@ class SyncWorker(
                     context = applicationContext,
                     summary = state.summary,
                     rules = container.settings.current.alertRules,
+                    budgets = container.settings.current.budgets,
                 )
                 for (rule in triggered) container.settings.updateAlertRule(rule)
             }

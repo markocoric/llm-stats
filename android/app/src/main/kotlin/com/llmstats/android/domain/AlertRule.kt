@@ -32,4 +32,10 @@ enum class AlertType {
 
     /** Recurring summary at most once per 7 days. */
     WEEKLY_SUMMARY,
+
+    /**
+     * Provider spend reached its [BudgetConfig.amount]. Evaluated by
+     * [com.llmstats.android.notify.BudgetChecker], not the quota rule path.
+     */
+    BUDGET_EXCEEDED,
 }

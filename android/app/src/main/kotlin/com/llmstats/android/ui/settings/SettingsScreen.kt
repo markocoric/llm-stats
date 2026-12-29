@@ -80,6 +80,7 @@ fun SettingsScreen(
     settings: SettingsStore,
     onReconfigure: () -> Unit,
     onOpenAlerts: () -> Unit,
+    onOpenBudgets: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by repository.state.collectAsState()
@@ -163,6 +164,16 @@ fun SettingsScreen(
                 title = "Smart alerts",
                 summary = if (active == 0) "No rules configured" else "$active active rules",
                 onClick = onOpenAlerts,
+            )
+        }
+        item { SectionHeader("Budgets") }
+        item {
+            val activeBudgets = current.budgets.size
+            PreferenceRow(
+                icon = Icons.Filled.Info,
+                title = "Monthly budgets",
+                summary = if (activeBudgets == 0) "No budgets configured" else "$activeBudgets configured",
+                onClick = onOpenBudgets,
             )
         }
         item {

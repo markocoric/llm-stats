@@ -102,7 +102,11 @@ private fun AccountAlertSection(
 ) {
     val current by settings.state.collectAsState()
     var expanded by remember(accountId) { mutableStateOf(false) }
-    val ruleCount = current.alertRules.count { it.accountId == accountId && it.enabled }
+    // Budget alerts are managed from the Budgets screen, so they are not counted
+    // among the alert presets shown here.
+    val ruleCount = current.alertRules.count {
+        it.accountId == accountId && it.enabled && it.type != AlertType.BUDGET_EXCEEDED
+    }
 
     ListItem(
         modifier = Modifier
@@ -194,10 +198,10 @@ private fun AlertRuleRow(
 }
 
 internal fun alertRuleId(accountId: String, type: AlertType, threshold: Double): String =
-    if (type == AlertType.PERCENT_THRESHOLD) {
-        "$accountId:percent:${threshold.toInt()}"
-    } else {
-        "$accountId:${type.name.lowercase(Locale.ROOT)}"
+    when (type) {
+        AlertType.PERCENT_THRESHOLD -> "$accountId:percent:${threshold.toInt()}"
+        AlertType.BUDGET_EXCEEDED -> "$accountId:budget:${threshold.toInt()}"
+        else -> "$accountId:${type.name.lowercase(Locale.ROOT)}"
     }
 
 internal fun isRuleEnabled(

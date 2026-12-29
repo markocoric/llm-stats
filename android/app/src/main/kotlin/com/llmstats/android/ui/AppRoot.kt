@@ -35,6 +35,7 @@ import com.llmstats.android.data.TokenStore
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.ui.history.HistoryScreen
 import com.llmstats.android.ui.settings.AlertRulesScreen
+import com.llmstats.android.ui.settings.BudgetScreen
 import com.llmstats.android.ui.settings.SettingsScreen
 import com.llmstats.android.ui.setup.SetupScreen
 import com.llmstats.android.ui.status.StatusScreen
@@ -124,6 +125,11 @@ fun AppRoot(
                     title = { Text("Smart alerts") },
                     navigationIcon = backIcon,
                 )
+
+                Screen.Budgets -> TopAppBar(
+                    title = { Text("Budgets") },
+                    navigationIcon = backIcon,
+                )
             }
         },
     ) { padding ->
@@ -144,9 +150,16 @@ fun AppRoot(
                 settings = settings,
                 onReconfigure = { backStack = backStack.push(Screen.Setup) },
                 onOpenAlerts = { backStack = backStack.push(Screen.AlertRules) },
+                onOpenBudgets = { backStack = backStack.push(Screen.Budgets) },
             )
 
             Screen.AlertRules -> AlertRulesScreen(
+                modifier = Modifier.padding(padding),
+                repository = repository,
+                settings = settings,
+            )
+
+            Screen.Budgets -> BudgetScreen(
                 modifier = Modifier.padding(padding),
                 repository = repository,
                 settings = settings,

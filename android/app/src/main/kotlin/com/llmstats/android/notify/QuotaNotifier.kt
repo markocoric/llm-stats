@@ -22,6 +22,7 @@ import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.Badge
+import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.Snapshot
@@ -150,9 +151,13 @@ object QuotaNotifier {
         context: Context,
         summary: Summary,
         rules: List<AlertRule>,
+        budgets: List<BudgetConfig> = emptyList(),
         now: Long = System.currentTimeMillis(),
     ): List<AlertRule> {
         if (!Channels.canPost(context)) return emptyList()
+        if (budgets.isNotEmpty()) {
+            BudgetChecker.notifyExceeded(context, summary, budgets)
+        }
         val triggered = triggeredAlerts(summary, rules, now)
         if (triggered.isEmpty()) return emptyList()
 
@@ -211,6 +216,10 @@ object QuotaNotifier {
             AlertType.DAILY_SUMMARY -> elapsed >= DAY_MILLIS
 
             AlertType.WEEKLY_SUMMARY -> elapsed >= WEEK_MILLIS
+
+            // Budgets are evaluated by BudgetChecker, which needs the budget
+            // amount; the quota path must not fire them.
+            AlertType.BUDGET_EXCEEDED -> false
         }
     }
 

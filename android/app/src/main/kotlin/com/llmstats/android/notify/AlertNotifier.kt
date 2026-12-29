@@ -139,6 +139,46 @@ object AlertNotifier {
      * the same alerts channel and permission guard.
      */
     fun postRuleAlert(context: Context, account: AccountSummary, rule: AlertRule) {
+        val provider = ProviderCatalog.title(account.provider)
+        val title = account.label.ifBlank { provider }
+        postAlertNotification(
+            context = context,
+            id = ruleNotificationId(rule),
+            account = account,
+            provider = account.provider,
+            title = title,
+            body = alertBody(account, rule),
+        )
+    }
+
+    /**
+     * Posts a notification for an exceeded budget, using the same alerts
+     * channel, permission guard and stable-id replacement as quota rules.
+     */
+    fun postBudgetAlert(context: Context, account: AccountSummary?, alert: BudgetAlert) {
+        val provider = ProviderCatalog.title(alert.provider)
+        val title = account?.label?.ifBlank { provider } ?: provider
+        val body = "$provider budget exceeded: " +
+            "${Format.value(alert.spent, alert.currency)} / " +
+            Format.value(alert.budget, alert.currency)
+        postAlertNotification(
+            context = context,
+            id = 4000 + (alert.provider.hashCode() and 0x3FFF),
+            account = account,
+            provider = alert.provider,
+            title = title,
+            body = body,
+        )
+    }
+
+    private fun postAlertNotification(
+        context: Context,
+        id: Int,
+        account: AccountSummary?,
+        provider: String,
+        title: String,
+        body: String,
+    ) {
         if (ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS,
@@ -148,16 +188,12 @@ object AlertNotifier {
         }
 
         val manager = NotificationManagerCompat.from(context)
-        val provider = ProviderCatalog.title(account.provider)
-        val title = account.label.ifBlank { provider }
-        val body = alertBody(account, rule)
-
         val contentIntent = PendingIntent.getActivity(
             context,
-            ruleNotificationId(rule),
+            id,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_ACCOUNT_ID, account.id)
+                if (account != null) putExtra(MainActivity.EXTRA_ACCOUNT_ID, account.id)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -169,12 +205,12 @@ object AlertNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setColor(ProviderCatalog.accent(account.provider))
+            .setColor(ProviderCatalog.accent(provider))
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .build()
 
-        runCatching { manager.notify(ruleNotificationId(rule), notification) }
+        runCatching { manager.notify(id, notification) }
     }
 
     private fun alertBody(account: AccountSummary, rule: AlertRule): String {
@@ -189,6 +225,7 @@ object AlertNotifier {
                 "$provider — daily summary: ${Format.value(remaining, unit)} remaining"
             AlertType.WEEKLY_SUMMARY ->
                 "$provider — weekly summary: ${Format.value(remaining, unit)} remaining"
+            AlertType.BUDGET_EXCEEDED -> "$provider — budget exceeded"
         }
     }
 }

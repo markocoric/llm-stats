@@ -2,6 +2,7 @@ package com.llmstats.android.data
 
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.BadgeMode
+import com.llmstats.android.domain.BudgetConfig
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,8 @@ class SettingsStore(
         val appliedIntervalMinutes: Int = 0,
         /** Smart alert rules, one flat list keyed by [AlertRule.accountId]. */
         val alertRules: List<AlertRule> = emptyList(),
+        /** Per-provider spending budgets, one entry per configured provider. */
+        val budgets: List<BudgetConfig> = emptyList(),
     )
 
     val mode: BadgeMode get() = BadgeMode.fromStorageKey(current.badgeMode)
@@ -100,6 +103,27 @@ class SettingsStore(
         update { settings ->
             settings.copy(
                 alertRules = settings.alertRules.map { if (it.id == rule.id) rule else it },
+            )
+        }
+    }
+
+    fun addBudget(budget: BudgetConfig) {
+        update { settings ->
+            if (settings.budgets.any { it.id == budget.id }) settings
+            else settings.copy(budgets = settings.budgets + budget)
+        }
+    }
+
+    fun removeBudget(budgetId: String) {
+        update { settings ->
+            settings.copy(budgets = settings.budgets.filterNot { it.id == budgetId })
+        }
+    }
+
+    fun updateBudget(budget: BudgetConfig) {
+        update { settings ->
+            settings.copy(
+                budgets = settings.budgets.map { if (it.id == budget.id) budget else it },
             )
         }
     }
