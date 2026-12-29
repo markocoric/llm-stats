@@ -32,7 +32,10 @@ import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.HistoryChartData
 import com.llmstats.android.domain.HistoryRange
 import com.llmstats.android.domain.ProviderCatalog
+import com.llmstats.android.domain.UsageChartData
 import com.llmstats.android.domain.toChartData
+import com.llmstats.android.domain.toHistoryChartData
+import com.llmstats.android.domain.toUsageChartData
 import com.llmstats.android.domain.toVibeChartData
 import com.llmstats.android.theme.DashboardColors
 
@@ -42,6 +45,7 @@ private sealed interface HistoryViewState {
     data class Ready(
         val chart: HistoryChartData,
         val vibeChart: HistoryChartData? = null,
+        val usageChart: UsageChartData? = null,
     ) : HistoryViewState
     data object Empty : HistoryViewState
     data class Error(val message: String) : HistoryViewState
@@ -66,6 +70,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     var range by remember(account.id) { mutableStateOf(HistoryRange.DEFAULT) }
+    var showUsage by remember(account.id) { mutableStateOf(false) }
     var viewState by remember(account.id) {
         mutableStateOf<HistoryViewState>(HistoryViewState.Loading)
     }
@@ -108,6 +113,20 @@ fun HistoryScreen(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !showUsage,
+                onClick = { showUsage = false },
+                label = { Text("Remaining") },
+            )
+            FilterChip(
+                selected = showUsage,
+                onClick = { showUsage = true },
+                label = { Text("Usage") },
+            )
+        }
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
@@ -130,7 +149,20 @@ fun HistoryScreen(
 
             is HistoryViewState.Ready -> {
                 val chart = current.chart
+                val usageChart = current.usageChart
                 val vibeChart = current.vibeChart
+                val usageSelected = showUsage && usageChart != null
+                if (showUsage && usageChart == null) {
+                    ChartPlaceholder {
+                        Text(
+                            text = "No usage readings in this range yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    return@Column
+                }
+                val primary = if (usageSelected) usageChart!!.toHistoryChartData() else chart
                 if (vibeChart != null) {
                     Text(
                         text = "API Budget",
@@ -140,21 +172,26 @@ fun HistoryScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 Text(
-                    text = Format.value(chart.latestValue, chart.unit),
+                    text = Format.value(primary.latestValue, primary.unit),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = accent,
                 )
                 Text(
-                    text = "remaining · latest reading",
+                    text = if (usageSelected) "used · latest reading" else "remaining · latest reading",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (usageSelected && usageChart != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    UsageStats(usage = usageChart, accent = accent)
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 HistoryChart(
-                    data = chart,
+                    data = primary,
                     accent = accent,
                     modifier = Modifier.fillMaxWidth().height(220.dp),
+                    valueLabel = if (usageSelected) "used" else "remaining",
                 )
                 if (vibeChart != null) {
                     Spacer(modifier = Modifier.height(24.dp))
@@ -192,6 +229,49 @@ fun HistoryScreen(
 }
 
 @Composable
+private fun UsageStats(usage: UsageChartData, accent: androidx.compose.ui.graphics.Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        StatRow(
+            label = "Total Used",
+            value = Format.value(usage.totalUsed, usage.unit),
+            accent = accent,
+        )
+        StatRow(
+            label = "Burn Rate",
+            value = Format.rate(usage.avgDailyUsage, usage.unit),
+            accent = accent,
+        )
+        usage.daysUntilExhaustion?.let { days ->
+            StatRow(
+                label = "Days Left",
+                value = Format.daysRemaining(days),
+                accent = accent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String, accent: androidx.compose.ui.graphics.Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+        )
+    }
+}
+
+@Composable
 private fun ChartPlaceholder(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier.fillMaxWidth().height(220.dp),
@@ -202,7 +282,11 @@ private fun ChartPlaceholder(content: @Composable () -> Unit) {
 private fun ApiClient.HistoryOutcome.toViewState(): HistoryViewState = when (this) {
     is ApiClient.HistoryOutcome.Success ->
         history.toChartData()?.let { chart ->
-            HistoryViewState.Ready(chart, history.toVibeChartData())
+            HistoryViewState.Ready(
+                chart = chart,
+                vibeChart = history.toVibeChartData(),
+                usageChart = history.toUsageChartData(),
+            )
         } ?: HistoryViewState.Empty
 
     ApiClient.HistoryOutcome.Unauthorized ->

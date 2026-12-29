@@ -215,6 +215,34 @@ object Format {
         }
     }
 
+    /**
+     * Daily burn rate for the usage chart: `$0.42/day`, `1.5%/day`.
+     * Locale-independent so tests and screenshots stay stable.
+     */
+    fun rate(value: Double, unit: String): String {
+        if (!value.isFinite()) return UNKNOWN
+        val amount = when (unit.uppercase(Locale.ROOT)) {
+            "USD", "CNY" -> "$" + fixed(value, 2)
+            "PERCENT" -> trimTrailingZeros(String.format(Locale.ROOT, "%.1f", value)) + "%"
+            "TOKENS" -> compactName(value) + " tokens"
+            else -> String.format(Locale.ROOT, "%.2f", value)
+        }
+        return "$amount/day"
+    }
+
+    /** Projected time until exhaustion: `~12 days`, `<1 day`, `>30 days`. */
+    fun daysRemaining(days: Double): String {
+        if (!days.isFinite()) return UNKNOWN
+        return when {
+            days > 30.0 -> ">30 days"
+            days < 1.0 -> "<1 day"
+            else -> {
+                val rounded = roundHalfAwayFromZero(days).toInt()
+                "~$rounded day${if (rounded == 1) "" else "s"}"
+            }
+        }
+    }
+
     private fun trimTrailingZeros(text: String): String =
         if (text.endsWith(".0")) text.dropLast(2) else text
 }

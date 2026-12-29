@@ -65,6 +65,7 @@ fun HistoryChart(
     data: HistoryChartData,
     accent: Color,
     modifier: Modifier = Modifier,
+    valueLabel: String = "remaining",
 ) {
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
@@ -197,6 +198,7 @@ fun HistoryChart(
                     ChartTooltip(
                         point = point,
                         unit = data.unit,
+                        valueLabel = valueLabel,
                         accent = accent,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -235,6 +237,7 @@ fun HistoryChart(
 private fun ChartTooltip(
     point: ChartPoint,
     unit: String,
+    valueLabel: String,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -246,7 +249,7 @@ private fun ChartTooltip(
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(
-                text = "${Format.value(point.remaining, unit)} remaining",
+                text = "${Format.value(point.remaining, unit)} $valueLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = accent,
             )

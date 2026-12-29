@@ -22,7 +22,16 @@ class HistoryChartDataTest {
         status: String = "ok",
         unit: String = "USD",
         remaining: Double? = 1.0,
-    ) = Snapshot(fetchedAt = at, status = status, unit = unit, remaining = remaining)
+        used: Double? = null,
+        limitTotal: Double? = null,
+    ) = Snapshot(
+        fetchedAt = at,
+        status = status,
+        unit = unit,
+        remaining = remaining,
+        used = used,
+        limitTotal = limitTotal,
+    )
 
     private fun response(vararg points: Snapshot) = HistoryResponse(
         accountId = "a1",
@@ -279,6 +288,103 @@ class HistoryChartDataTest {
         assertEquals(0f, chart.points[0].x, 0.0001f)
         assertNull(chart.points[1].remaining)
         assertEquals(1f, chart.points[2].x, 0.0001f)
+    }
+
+    @Test
+    fun usageChartComputesBurnRateAndDaysUntilExhaustion() {
+        val usage = response(
+            point(
+                "2026-12-07T00:00:00Z",
+                unit = "USD",
+                remaining = 90.0,
+                used = 10.0,
+                limitTotal = 100.0,
+            ),
+            point(
+                "2026-12-09T00:00:00Z",
+                unit = "USD",
+                remaining = 86.0,
+                used = 14.0,
+                limitTotal = 100.0,
+            ),
+        ).toUsageChartData()!!
+
+        assertEquals(2, usage.okCount)
+        assertEquals(4.0, usage.totalUsed, 0.0001)
+        assertEquals(2.0, usage.avgDailyUsage, 0.0001)
+        assertEquals(7.0, usage.daysUntilExhaustion!!, 0.0001)
+        assertEquals(14.0, usage.latestValue!!, 0.0001)
+        assertEquals(1f, usage.points.last().x, 0.0001f)
+    }
+
+    @Test
+    fun usageChartWithoutLimitHasNoExhaustionEstimate() {
+        val usage = response(
+            point("2026-12-07T00:00:00Z", unit = "PERCENT", remaining = 80.0, used = 20.0),
+            point("2026-12-09T00:00:00Z", unit = "PERCENT", remaining = 60.0, used = 40.0),
+        ).toUsageChartData()!!
+
+        assertEquals(20.0, usage.totalUsed, 0.0001)
+        assertEquals(10.0, usage.avgDailyUsage, 0.0001)
+        assertNull(usage.daysUntilExhaustion)
+        assertEquals(0.0, usage.minY, 0.0001)
+        assertEquals(100.0, usage.maxY, 0.0001)
+    }
+
+    @Test
+    fun usageChartWithZeroUsageHasNoBurnRateOrForecast() {
+        val usage = response(
+            point(
+                "2026-12-07T00:00:00Z",
+                unit = "USD",
+                remaining = 100.0,
+                used = 0.0,
+                limitTotal = 100.0,
+            ),
+            point(
+                "2026-12-09T00:00:00Z",
+                unit = "USD",
+                remaining = 100.0,
+                used = 0.0,
+                limitTotal = 100.0,
+            ),
+        ).toUsageChartData()!!
+
+        assertEquals(0.0, usage.totalUsed, 0.0001)
+        assertEquals(0.0, usage.avgDailyUsage, 0.0001)
+        assertNull(usage.daysUntilExhaustion)
+    }
+
+    @Test
+    fun usageChartIgnoresFailedPointsAndEmptyResponses() {
+        val usage = response(
+            point("2026-12-09T07:00:00Z", unit = "USD", remaining = 5.0, used = 5.0),
+            point(
+                "2026-12-09T08:00:00Z",
+                status = "error",
+                unit = "USD",
+                remaining = null,
+                used = null,
+            ),
+            point("2026-12-09T09:00:00Z", unit = "USD", remaining = 3.0, used = 7.0),
+        ).toUsageChartData()!!
+
+        assertEquals(2, usage.okCount)
+        assertEquals(3, usage.points.size)
+        assertNull("a failed snapshot must be a gap", usage.points[1].remaining)
+        assertNull(response().toUsageChartData())
+        assertNull(response(point("2026-12-09T07:00:00Z", used = null)).toUsageChartData())
+    }
+
+    @Test
+    fun rateAndDaysRemainingFormatting() {
+        assertEquals("$0.42/day", Format.rate(0.42, "USD"))
+        assertEquals("1.5%/day", Format.rate(1.5, "PERCENT"))
+        assertEquals(Format.UNKNOWN, Format.rate(Double.NaN, "USD"))
+        assertEquals("~12 days", Format.daysRemaining(12.0))
+        assertEquals("~1 day", Format.daysRemaining(1.0))
+        assertEquals("<1 day", Format.daysRemaining(0.4))
+        assertEquals(">30 days", Format.daysRemaining(31.0))
     }
 
     @Test

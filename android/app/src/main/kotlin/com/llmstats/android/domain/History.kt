@@ -62,6 +62,122 @@ data class HistoryChartData(
 )
 
 /**
+ * Pure description of the usage (spend) chart, the counterpart to
+ * [HistoryChartData] built from each snapshot's `used` value.
+ *
+ * [points] carries the same normalized geometry as [HistoryChartData.points],
+ * with the `used` reading in [ChartPoint.remaining] so the same canvas can draw
+ * it. [totalUsed] is the increase over the range, [avgDailyUsage] is the burn
+ * rate per day, and [daysUntilExhaustion] projects when the current quota runs
+ * out (or `null` when there is no limit or no usage to extrapolate from).
+ */
+data class UsageChartData(
+    val points: List<ChartPoint>,
+    val unit: String,
+    val minY: Double,
+    val maxY: Double,
+    val okCount: Int,
+    val latestValue: Double?,
+    val firstAt: String,
+    val lastAt: String,
+    val totalUsed: Double,
+    val avgDailyUsage: Double,
+    val daysUntilExhaustion: Double?,
+)
+
+/** View adapter so the usage chart reuses [HistoryChart]'s canvas. */
+fun UsageChartData.toHistoryChartData(): HistoryChartData = HistoryChartData(
+    points = points,
+    unit = unit,
+    minY = minY,
+    maxY = maxY,
+    okCount = okCount,
+    latestValue = latestValue,
+    firstAt = firstAt,
+    lastAt = lastAt,
+)
+
+/**
+ * Turns a history response into usage-chart statistics, or `null` when no
+ * snapshot carries a finite `used` reading.
+ *
+ * `used` is cumulative within the provider's reset period, so the total over
+ * the range is the delta between the last and first readings (clamped at zero
+ * for a period reset inside the window). The burn rate divides that delta by
+ * the observed span in days. Days until exhaustion projects the remaining
+ * quota against the burn rate when `limit_total` is known and usage is positive.
+ */
+fun HistoryResponse.toUsageChartData(): UsageChartData? {
+    val ordered = points.sortedBy { it.fetchedAt }
+    val ok = ordered.filter { point ->
+        point.isOK && point.used?.isFinite() == true
+    }
+    if (ok.isEmpty()) return null
+
+    val unit = ok.last().unit.ifBlank { "USD" }
+    val values = ok.mapNotNull { it.used }
+    val dataMin = values.min()
+    val dataMax = values.max()
+
+    val (minY, maxY) = if (unit.equals("PERCENT", ignoreCase = true)) {
+        0.0 to 100.0
+    } else {
+        val span = dataMax - dataMin
+        val grace = if (span > 0.0) span * 0.06 else abs(dataMax) * 0.06 + 1.0
+        (dataMin - grace) to (dataMax + grace)
+    }
+    val range = (maxY - minY).takeIf { it > 0.0 } ?: 1.0
+    val lastIndex = (ordered.size - 1).coerceAtLeast(1)
+
+    val plotted = ordered.mapIndexed { index, point ->
+        val value = if (point.isOK) point.used?.takeIf { it.isFinite() } else null
+        ChartPoint(
+            x = index.toFloat() / lastIndex.toFloat(),
+            y = if (value != null) {
+                ((value - minY) / range).toFloat().coerceIn(0f, 1f)
+            } else {
+                0f
+            },
+            remaining = value,
+            fetchedAt = point.fetchedAt,
+        )
+    }
+
+    val totalUsed = (values.last() - values.first()).coerceAtLeast(0.0)
+    val firstAt = ok.first().fetchedAt
+    val lastAt = ok.last().fetchedAt
+    val spanDays = Format.dateFrom(firstAt)?.let { start ->
+        Format.dateFrom(lastAt)?.let { end ->
+            (end.epochSecond - start.epochSecond) / 86_400.0
+        }
+    } ?: 0.0
+    val avgDailyUsage = if (spanDays > 0.0) totalUsed / spanDays else 0.0
+
+    val lastPoint = ok.last()
+    val limit = lastPoint.limitTotal?.takeIf { it.isFinite() }
+    val currentRemaining = lastPoint.remaining?.takeIf { it.isFinite() }
+    val daysUntilExhaustion = if (limit != null && currentRemaining != null && avgDailyUsage > 0.0) {
+        ((limit - currentRemaining) / avgDailyUsage).coerceAtLeast(0.0)
+    } else {
+        null
+    }
+
+    return UsageChartData(
+        points = plotted,
+        unit = unit,
+        minY = minY,
+        maxY = maxY,
+        okCount = ok.size,
+        latestValue = values.lastOrNull(),
+        firstAt = ordered.first().fetchedAt,
+        lastAt = ordered.last().fetchedAt,
+        totalUsed = totalUsed,
+        avgDailyUsage = avgDailyUsage,
+        daysUntilExhaustion = daysUntilExhaustion,
+    )
+}
+
+/**
  * Turns the server response into drawable geometry, or `null` when there is
  * nothing to plot (the empty state).
  *
