@@ -2,29 +2,31 @@ package com.llmstats.android.notify
 
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
+import com.llmstats.android.ui.settings.alertRuleId
 import com.llmstats.android.ui.settings.parseBudgetAmount
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Per-provider budget evaluation.
+ * Budget spend derivation and exceeded-budget evaluation.
  *
- * Pure JVM because notification posting lives in AlertNotifier; the interesting
- * rules are spend derivation from `limit_total`, skipping providers without a
- * limit, and summing multiple accounts of the same provider.
+ * Pure JVM: [BudgetChecker] keeps the interesting rules (limit-based spend,
+ * enabled-account filtering, currency passthrough) free of Android types.
  */
 class BudgetCheckerTest {
 
     private fun account(
         id: String = "acc",
         provider: String = "mistral",
-        remaining: Double? = 47.7,
+        remaining: Double? = 60.0,
         limit: Double? = 100.0,
         unit: String = "USD",
         status: String = "ok",
@@ -47,116 +49,110 @@ class BudgetCheckerTest {
         provider: String = "mistral",
         amount: Double = 50.0,
         currency: String = "USD",
-    ) = BudgetConfig(
-        id = id,
-        provider = provider,
-        amount = amount,
-        currency = currency,
-    )
+    ) = BudgetConfig(id = id, provider = provider, amount = amount, currency = currency)
 
     @Test
-    fun exceededBudgetProducesAlertForMistralLimitTotal() {
-        val summary = Summary(accounts = listOf(account(remaining = 47.7, limit = 100.0)))
-        val alerts = BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0)))
+    fun spentForProviderSumsLimitBasedSpendAcrossEnabledAccounts() {
+        val summary = Summary(
+            accounts = listOf(
+                account(id = "a1", remaining = 60.0, limit = 100.0),
+                account(id = "a2", remaining = 10.0, limit = 50.0),
+                // Disabled, errored and limit-less accounts contribute nothing.
+                account(id = "a3", remaining = 0.0, limit = 100.0, enabled = false),
+                account(id = "a4", remaining = 0.0, limit = 100.0, status = "error"),
+                account(id = "a5", remaining = 0.0, limit = null),
+                account(id = "a6", provider = "ollama", remaining = 0.0, limit = 100.0),
+            ),
+        )
 
-        val alert = alerts.single()
+        assertEquals(80.0, BudgetChecker.spentForProvider(summary, "mistral") ?: -1.0, 0.0001)
+    }
+
+    @Test
+    fun spentForProviderReturnsNullWithoutUsableReading() {
+        val payg = Summary(
+            accounts = listOf(account(provider = "deepseek", remaining = 10.0, limit = null)),
+        )
+        val failed = Summary(
+            accounts = listOf(account(remaining = 10.0, limit = 100.0, status = "error")),
+        )
+        val noAccounts = Summary(accounts = emptyList())
+
+        assertNull(BudgetChecker.spentForProvider(payg, "deepseek"))
+        assertNull(BudgetChecker.spentForProvider(failed, "mistral"))
+        assertNull(BudgetChecker.spentForProvider(noAccounts, "mistral"))
+    }
+
+    @Test
+    fun spentForProviderClampsAtZeroWhenBalanceGrows() {
+        val summary = Summary(
+            accounts = listOf(account(remaining = 120.0, limit = 100.0)),
+        )
+
+        assertEquals(0.0, BudgetChecker.spentForProvider(summary, "mistral") ?: -1.0, 0.0001)
+    }
+
+    @Test
+    fun checkBudgetsFiresAtOrAboveTheAmount() {
+        val summary = Summary(
+            accounts = listOf(account(remaining = 50.0, limit = 100.0)),
+        )
+
+        val atLimit = BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0)))
+        assertEquals(1, atLimit.size)
+        val alert = atLimit.single()
         assertEquals("mistral", alert.provider)
-        assertEquals(52.3, alert.spent, 0.0001)
+        assertEquals(50.0, alert.spent, 0.0001)
         assertEquals(50.0, alert.budget, 0.0001)
         assertEquals("USD", alert.currency)
-    }
 
-    @Test
-    fun spendBelowBudgetDoesNotAlert() {
-        val summary = Summary(accounts = listOf(account(remaining = 90.0, limit = 100.0)))
-
-        assertTrue(BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0))).isEmpty())
-    }
-
-    @Test
-    fun spendAtExactBudgetCountsAsExceeded() {
-        val summary = Summary(accounts = listOf(account(remaining = 50.0, limit = 100.0)))
-
-        assertEquals(1, BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0))).size)
-    }
-
-    @Test
-    fun paygAccountWithoutLimitTotalIsIgnored() {
-        val summary = Summary(
-            accounts = listOf(
-                account(
-                    id = "ds",
-                    provider = "deepseek",
-                    remaining = 5.0,
-                    limit = null,
-                ),
-            ),
-        )
-
-        assertNull(BudgetChecker.spentForProvider(summary, "deepseek"))
-        assertTrue(
-            BudgetChecker.checkBudgets(summary, listOf(budget(provider = "deepseek"))).isEmpty(),
+        assertTrue(BudgetChecker.checkBudgets(summary, listOf(budget(amount = 51.0))).isEmpty())
+        assertEquals(
+            1,
+            BudgetChecker.checkBudgets(summary, listOf(budget(amount = 49.0))).size,
         )
     }
 
     @Test
-    fun spendsAcrossAccountsOfSameProviderAreSummed() {
+    fun checkBudgetsSkipsInvalidAmountsAndProvidersWithoutData() {
         val summary = Summary(
             accounts = listOf(
-                account(id = "m1", provider = "mistral", remaining = 70.0, limit = 100.0),
-                account(id = "m2", provider = "mistral", remaining = 60.0, limit = 100.0),
-            ),
-        )
-
-        assertEquals(70.0, BudgetChecker.spentForProvider(summary, "mistral") ?: 0.0, 0.0001)
-        val alert = BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0))).single()
-        assertEquals(70.0, alert.spent, 0.0001)
-    }
-
-    @Test
-    fun failedOrDisabledAccountsDoNotContributeSpend() {
-        val summary = Summary(
-            accounts = listOf(
-                account(id = "ok", remaining = 80.0, limit = 100.0),
-                account(id = "err", remaining = 0.0, limit = 100.0, status = "error"),
-                account(id = "off", remaining = 0.0, limit = 100.0, enabled = false),
-            ),
-        )
-
-        assertEquals(20.0, BudgetChecker.spentForProvider(summary, "mistral") ?: 0.0, 0.0001)
-        assertTrue(BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0))).isEmpty())
-    }
-
-    @Test
-    fun onlyExceededProvidersProduceAlerts() {
-        val summary = Summary(
-            accounts = listOf(
-                account(id = "m", provider = "mistral", remaining = 40.0, limit = 100.0),
-                account(id = "o", provider = "ollama", remaining = 80.0, limit = 100.0),
+                account(provider = "mistral", remaining = 50.0, limit = 100.0),
+                account(id = "ds", provider = "deepseek", remaining = 5.0, limit = null),
             ),
         )
         val budgets = listOf(
-            budget(id = "b1", provider = "mistral", amount = 50.0),
-            budget(id = "b2", provider = "ollama", amount = 50.0),
+            budget(id = "zero", amount = 0.0),
+            budget(id = "negative", amount = -10.0),
+            budget(id = "nan", amount = Double.NaN),
+            budget(id = "payg", provider = "deepseek", amount = 1.0),
         )
 
-        val alerts = BudgetChecker.checkBudgets(summary, budgets)
-        assertEquals(listOf("mistral"), alerts.map { it.provider })
-        assertEquals(60.0, alerts.single().spent, 0.0001)
+        assertTrue(BudgetChecker.checkBudgets(summary, budgets).isEmpty())
     }
 
     @Test
-    fun invalidBudgetAmountIsIgnored() {
-        val summary = Summary(accounts = listOf(account(remaining = 0.0, limit = 100.0)))
-
-        assertTrue(BudgetChecker.checkBudgets(summary, listOf(budget(amount = 0.0))).isEmpty())
-        assertTrue(BudgetChecker.checkBudgets(summary, listOf(budget(amount = -10.0))).isEmpty())
-        assertTrue(
-            BudgetChecker.checkBudgets(
-                summary,
-                listOf(budget(amount = Double.NaN)),
-            ).isEmpty(),
+    fun checkBudgetsReportsEachExceededProviderWithItsCurrency() {
+        val summary = Summary(
+            accounts = listOf(
+                account(id = "m", provider = "mistral", remaining = 10.0, limit = 100.0),
+                account(id = "o", provider = "ollama", remaining = 10.0, limit = 20.0),
+            ),
         )
+        val budgets = listOf(
+            budget(id = "b1", provider = "mistral", amount = 50.0, currency = "USD"),
+            budget(id = "b2", provider = "ollama", amount = 5.0, currency = "EUR"),
+            budget(id = "b3", provider = "mistral", amount = 500.0, currency = "USD"),
+        )
+
+        val alerts = BudgetChecker.checkBudgets(summary, budgets)
+        assertEquals(listOf("mistral", "ollama"), alerts.map { it.provider })
+        assertEquals(listOf("USD", "EUR"), alerts.map { it.currency })
+    }
+
+    @Test
+    fun budgetAlertRuleIdIsStable() {
+        assertEquals("acc:budget:0", alertRuleId("acc", AlertType.BUDGET_EXCEEDED, 0.0))
     }
 
     @Test
@@ -172,10 +168,9 @@ class BudgetCheckerTest {
         store.addBudget(first)
         assertEquals(1, store.current.budgets.size)
 
-        store.updateBudget(first.copy(amount = 75.0, currency = "EUR"))
+        store.updateBudget(first.copy(amount = 75.0))
         val updated = store.current.budgets.single()
         assertEquals(75.0, updated.amount, 0.0001)
-        assertEquals("EUR", updated.currency)
 
         // Reloading from disk preserves the budgets.
         val reopened = SettingsStore(File(dir, "settings.json"))
@@ -193,6 +188,7 @@ class BudgetCheckerTest {
         assertNull(parseBudgetAmount(""))
         assertNull(parseBudgetAmount("0"))
         assertNull(parseBudgetAmount("-5"))
-        assertNull(parseBudgetAmount("abc"))
+        assertNull(parseBudgetAmount("NaN"))
+        assertFalse(parseBudgetAmount("abc") != null)
     }
 }

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.TaskStackBuilder
 import androidx.core.content.ContextCompat
 import com.llmstats.android.R
 import com.llmstats.android.container
@@ -103,15 +104,7 @@ object AlertNotifier {
         val subject = account.warningSubject ?: "below the warning threshold"
         val body = "${ProviderCatalog.title(account.provider)} — $subject"
 
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            notificationId(account),
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_ACCOUNT_ID, account.id)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val contentIntent = contentIntent(context, notificationId(account), account.id)
 
         val notification = NotificationCompat.Builder(context, Channels.ALERTS)
             .setSmallIcon(R.drawable.ic_stat_quota)
@@ -188,15 +181,7 @@ object AlertNotifier {
         }
 
         val manager = NotificationManagerCompat.from(context)
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            id,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                if (account != null) putExtra(MainActivity.EXTRA_ACCOUNT_ID, account.id)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val contentIntent = contentIntent(context, id, account?.id)
 
         val notification = NotificationCompat.Builder(context, Channels.ALERTS)
             .setSmallIcon(R.drawable.ic_stat_quota)
@@ -213,18 +198,35 @@ object AlertNotifier {
         runCatching { manager.notify(id, notification) }
     }
 
+    /**
+     * Clicking an alert opens the app on the notified account's History screen.
+     * The extras are consumed by [MainActivity] on both cold start and
+     * `onNewIntent`, so a tap while the app is open still navigates.
+     */
+    private fun contentIntent(context: Context, requestCode: Int, accountId: String?): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (accountId != null) {
+                putExtra(MainActivity.EXTRA_ACCOUNT_ID, accountId)
+                putExtra(MainActivity.EXTRA_OPEN_HISTORY, true)
+            }
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return TaskStackBuilder.create(context)
+            .addNextIntentWithParentStack(intent)
+            .getPendingIntent(requestCode, flags)
+            ?: PendingIntent.getActivity(context, requestCode, intent, flags)
+    }
+
+    @Suppress("DEPRECATION")
     private fun alertBody(account: AccountSummary, rule: AlertRule): String {
         val provider = ProviderCatalog.title(account.provider)
-        val remaining = account.latest?.remaining
-        val unit = account.latest?.unit.orEmpty()
         return when (rule.type) {
             AlertType.PERCENT_THRESHOLD ->
                 "$provider — ${Format.value(rule.threshold, "PERCENT")} or less remaining"
             AlertType.QUOTA_EXHAUSTED -> "$provider — quota exhausted"
-            AlertType.DAILY_SUMMARY ->
-                "$provider — daily summary: ${Format.value(remaining, unit)} remaining"
-            AlertType.WEEKLY_SUMMARY ->
-                "$provider — weekly summary: ${Format.value(remaining, unit)} remaining"
+            AlertType.DAILY_SUMMARY, AlertType.WEEKLY_SUMMARY ->
+                "$provider — summary alerts are no longer supported"
             AlertType.BUDGET_EXCEEDED -> "$provider — budget exceeded"
         }
     }

@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableStateOf
 import com.llmstats.android.BuildConfig
 import com.llmstats.android.domain.BadgeMode
 import com.llmstats.android.container
@@ -16,6 +17,9 @@ import com.llmstats.android.ui.status.StatusScreen
 
 class MainActivity : ComponentActivity() {
 
+    private val navigation = mutableStateOf<NotificationNavigation?>(null)
+    private var navigationNonce = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -24,16 +28,17 @@ class MainActivity : ComponentActivity() {
         // waiting for the next periodic window.
         SyncScheduler.syncNow(applicationContext)
 
-        val focusAccountId = intent?.getStringExtra(EXTRA_ACCOUNT_ID)
+        navigation.value = parseNavigation(intent)
         applyDebugConfiguration(intent)
 
         setContent {
+            val currentNavigation = navigation.value
             LlmStatsTheme {
                 AppRoot(
                     repository = applicationContext.container.repository,
                     settings = applicationContext.container.settings,
                     tokenStore = applicationContext.container.tokenStore,
-                    initialFocusAccountId = focusAccountId,
+                    navigation = currentNavigation,
                     // Mark the refresh before enqueueing the job: the indicator
                     // must not collapse while WorkManager starts the worker.
                     onRefresh = {
@@ -48,6 +53,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        navigation.value = parseNavigation(intent)
+    }
+
+    private fun parseNavigation(intent: Intent?): NotificationNavigation? {
+        if (intent == null) return null
+        val accountId = intent.getStringExtra(EXTRA_ACCOUNT_ID)
+        val openHistory = intent.getBooleanExtra(EXTRA_OPEN_HISTORY, false)
+        if (accountId == null && !openHistory) return null
+        navigationNonce += 1
+        return NotificationNavigation(
+            accountId = accountId,
+            openHistory = openHistory,
+            nonce = navigationNonce,
+        )
     }
 
     /**
@@ -114,6 +133,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ACCOUNT_ID = "com.llmstats.android.extra.ACCOUNT_ID"
+
+        /** Open the account's History screen instead of only highlighting it. */
+        const val EXTRA_OPEN_HISTORY = "com.llmstats.android.extra.OPEN_HISTORY"
 
         /** The `shell` user adb commands run as; see [isLaunchedFromAdbShell]. */
         private const val ADB_SHELL_UID = 2000

@@ -63,8 +63,7 @@ fun AlertRulesScreen(
         item {
             Text(
                 text = "Choose when each account should notify you. Alerts fire after " +
-                    "a successful sync and repeat at most once a day (summaries: daily " +
-                    "or weekly).",
+                    "a successful sync and repeat at most once a day.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -102,10 +101,11 @@ private fun AccountAlertSection(
 ) {
     val current by settings.state.collectAsState()
     var expanded by remember(accountId) { mutableStateOf(false) }
-    // Budget alerts are managed from the Budgets screen, so they are not counted
-    // among the alert presets shown here.
+    // Only the quota presets shown here count. Budget alerts live on the Budgets
+    // screen and legacy summary rules are inert.
     val ruleCount = current.alertRules.count {
-        it.accountId == accountId && it.enabled && it.type != AlertType.BUDGET_EXCEEDED
+        it.accountId == accountId && it.enabled &&
+            (it.type == AlertType.PERCENT_THRESHOLD || it.type == AlertType.QUOTA_EXHAUSTED)
     }
 
     ListItem(
@@ -152,22 +152,6 @@ private fun AccountAlertSection(
             checked = isRuleEnabled(current.alertRules, accountId, AlertType.QUOTA_EXHAUSTED, 0.0),
             onChange = { enabled ->
                 setRuleEnabled(settings, accountId, AlertType.QUOTA_EXHAUSTED, 0.0, enabled)
-            },
-        )
-        AlertRuleRow(
-            title = "Daily summary",
-            subtitle = "One summary notification every 24 hours.",
-            checked = isRuleEnabled(current.alertRules, accountId, AlertType.DAILY_SUMMARY, 0.0),
-            onChange = { enabled ->
-                setRuleEnabled(settings, accountId, AlertType.DAILY_SUMMARY, 0.0, enabled)
-            },
-        )
-        AlertRuleRow(
-            title = "Weekly summary",
-            subtitle = "One summary notification every 7 days.",
-            checked = isRuleEnabled(current.alertRules, accountId, AlertType.WEEKLY_SUMMARY, 0.0),
-            onChange = { enabled ->
-                setRuleEnabled(settings, accountId, AlertType.WEEKLY_SUMMARY, 0.0, enabled)
             },
         )
     }

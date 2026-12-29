@@ -73,7 +73,6 @@ object QuotaNotifier {
     private const val SEPARATOR = " · "
 
     private const val DAY_MILLIS = 24L * 60 * 60 * 1000
-    private const val WEEK_MILLIS = 7L * DAY_MILLIS
 
     /** Dashboard `--warn`, readable on both light and dark notification shades. */
     private const val WARN_COLOR = 0xFFF59E0B.toInt()
@@ -170,9 +169,9 @@ object QuotaNotifier {
     /**
      * Pure evaluation of all enabled rules against a fresh summary.
      *
-     * Non-recurring quota rules are re-armed by a 24-hour cooldown after firing,
-     * which keeps a 15-minute poll from buzzing 96 times a day while a quota sits
-     * at its threshold. Summary rules use their own 24-hour or 7-day interval.
+     * Quota rules are re-armed by a 24-hour cooldown after firing, which keeps a
+     * 15-minute poll from buzzing 96 times a day while a quota sits at its
+     * threshold.
      */
     internal fun triggeredAlerts(
         summary: Summary,
@@ -195,6 +194,7 @@ object QuotaNotifier {
         return triggered
     }
 
+    @Suppress("DEPRECATION")
     private fun shouldTrigger(rule: AlertRule, snapshot: Snapshot, now: Long): Boolean {
         val lastTriggered = rule.lastTriggeredAt ?: 0L
         val elapsed = now - lastTriggered
@@ -213,9 +213,8 @@ object QuotaNotifier {
                 remaining <= 0.0 && elapsed >= DAY_MILLIS
             }
 
-            AlertType.DAILY_SUMMARY -> elapsed >= DAY_MILLIS
-
-            AlertType.WEEKLY_SUMMARY -> elapsed >= WEEK_MILLIS
+            // Legacy summary rules are no longer offered or scheduled.
+            AlertType.DAILY_SUMMARY, AlertType.WEEKLY_SUMMARY -> false
 
             // Budgets are evaluated by BudgetChecker, which needs the budget
             // amount; the quota path must not fire them.

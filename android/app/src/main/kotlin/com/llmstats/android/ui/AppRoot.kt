@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import com.llmstats.android.data.HistoryLoader
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.TokenStore
+import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.ui.history.HistoryScreen
 import com.llmstats.android.ui.settings.AlertRulesScreen
@@ -55,13 +57,24 @@ import com.llmstats.android.ui.status.StatusScreen
  * finishing the Activity. Setup reached on first run has nothing behind it and
  * deliberately keeps no back arrow.
  */
+/**
+ * A deep-link request carried by the Activity intent, refreshed on every
+ * `onNewIntent` so tapping a notification while the app is open still navigates.
+ * [nonce] makes each tap distinct even when it targets the same account.
+ */
+data class NotificationNavigation(
+    val accountId: String?,
+    val openHistory: Boolean,
+    val nonce: Long,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(
     repository: SummaryRepository,
     settings: SettingsStore,
     tokenStore: TokenStore,
-    initialFocusAccountId: String?,
+    navigation: NotificationNavigation?,
     onRefresh: () -> Unit,
 ) {
     val state by repository.state.collectAsState()
@@ -76,8 +89,34 @@ fun AppRoot(
     // so a back navigation cannot strand the selected account, and so the title
     // bar can show its label.
     var historyAccount by remember { mutableStateOf<AccountSummary?>(null) }
+    var handledNavigation by remember { mutableStateOf<Long?>(null) }
     val historyLoader = remember { HistoryLoader(settings, tokenStore) }
     val screen = backStack.current
+
+    // Notification taps open the target account's History screen once the
+    // summary containing that account is available. Waiting for a non-null
+    // summary keeps a cold start on the initial loading state from dropping the
+    // request.
+    LaunchedEffect(navigation, state) {
+        val request = navigation ?: return@LaunchedEffect
+        if (request.nonce == handledNavigation) return@LaunchedEffect
+        if (!request.openHistory) {
+            handledNavigation = request.nonce
+            return@LaunchedEffect
+        }
+        val summary = state.summaryOrNull ?: return@LaunchedEffect
+        val accountId = request.accountId
+        if (accountId != null) {
+            val account = summary.accounts.firstOrNull { it.id == accountId }
+            if (account != null) {
+                historyAccount = account
+                if (backStack.current != Screen.History) {
+                    backStack = backStack.push(Screen.History)
+                }
+            }
+        }
+        handledNavigation = request.nonce
+    }
 
     fun goBack() {
         backStack.pop()?.let { backStack = it }
@@ -192,7 +231,7 @@ fun AppRoot(
                 StatusScreen(
                     state = state,
                     settings = settings,
-                    focusAccountId = initialFocusAccountId,
+                    focusAccountId = navigation?.accountId,
                     isRefreshing = refreshing,
                     onRefresh = onRefresh,
                     onAccountClick = { account ->

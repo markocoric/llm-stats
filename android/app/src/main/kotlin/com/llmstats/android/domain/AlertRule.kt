@@ -27,10 +27,16 @@ enum class AlertType {
     /** Remaining quota reached zero. */
     QUOTA_EXHAUSTED,
 
-    /** Recurring summary at most once per 24 hours. */
+    /**
+     * Legacy recurring summary. Scheduled summaries are not supported; the
+     * entry stays so previously persisted rules still decode instead of
+     * resetting the whole settings file.
+     */
+    @Deprecated("Recurring summaries are not supported and never trigger.")
     DAILY_SUMMARY,
 
-    /** Recurring summary at most once per 7 days. */
+    /** Legacy weekly summary; see [DAILY_SUMMARY]. */
+    @Deprecated("Recurring summaries are not supported and never trigger.")
     WEEKLY_SUMMARY,
 
     /**

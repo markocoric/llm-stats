@@ -22,7 +22,6 @@ class SmartAlertsTest {
 
     private val now = 1_800_000_000_000L
     private val day = 24L * 60 * 60 * 1000
-    private val week = 7 * day
 
     private fun account(
         id: String = "a",
@@ -122,16 +121,19 @@ class SmartAlertsTest {
     }
 
     @Test
-    fun summaryRulesUseTheirOwnIntervals() {
+    @Suppress("DEPRECATION")
+    fun legacySummaryRulesNeverTrigger() {
         val summary = Summary(accounts = listOf(account(remaining = 80.0)))
         val daily = rule(type = AlertType.DAILY_SUMMARY, threshold = 0.0)
         val weekly = rule(type = AlertType.WEEKLY_SUMMARY, threshold = 0.0)
 
-        assertEquals(2, triggered(summary, listOf(daily, weekly)).size)
-        assertTrue(triggered(summary, listOf(daily.copy(lastTriggeredAt = now - day + 1))).isEmpty())
-        assertTrue(triggered(summary, listOf(weekly.copy(lastTriggeredAt = now - week + 1))).isEmpty())
-        assertEquals(1, triggered(summary, listOf(daily.copy(lastTriggeredAt = now - day))).size)
-        assertEquals(1, triggered(summary, listOf(weekly.copy(lastTriggeredAt = now - week))).size)
+        assertTrue(triggered(summary, listOf(daily, weekly)).isEmpty())
+        assertTrue(
+            triggered(
+                summary,
+                listOf(daily.copy(lastTriggeredAt = now - day), weekly.copy(lastTriggeredAt = now - 7 * day)),
+            ).isEmpty(),
+        )
     }
 
     @Test
