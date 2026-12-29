@@ -1,5 +1,6 @@
 package com.llmstats.android.data
 
+import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.BadgeMode
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,8 @@ class SettingsStore(
          * forward on every app launch.
          */
         val appliedIntervalMinutes: Int = 0,
+        /** Smart alert rules, one flat list keyed by [AlertRule.accountId]. */
+        val alertRules: List<AlertRule> = emptyList(),
     )
 
     val mode: BadgeMode get() = BadgeMode.fromStorageKey(current.badgeMode)
@@ -77,6 +80,27 @@ class SettingsStore(
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(json.encodeToString(Settings.serializer(), next))
+        }
+    }
+
+    fun addAlertRule(rule: AlertRule) {
+        update { settings ->
+            if (settings.alertRules.any { it.id == rule.id }) settings
+            else settings.copy(alertRules = settings.alertRules + rule)
+        }
+    }
+
+    fun removeAlertRule(ruleId: String) {
+        update { settings ->
+            settings.copy(alertRules = settings.alertRules.filterNot { it.id == ruleId })
+        }
+    }
+
+    fun updateAlertRule(rule: AlertRule) {
+        update { settings ->
+            settings.copy(
+                alertRules = settings.alertRules.map { if (it.id == rule.id) rule else it },
+            )
         }
     }
 

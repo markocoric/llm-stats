@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State private var menuBarBadgeMode: MenuBarBadgeMode = .total
     @State private var preferredProvider = ""
     @State private var preferredAccountID = ""
+    @State private var alertsEnabled = true
+    @State private var alertRules: [AlertRule] = []
     @State private var launchAtLogin = false
 
     @State private var statusMessage: String?
@@ -101,6 +103,41 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             }
 
+            Section("Notifications") {
+                Toggle("Smart alerts", isOn: $alertsEnabled)
+
+                if model.availableAccounts.isEmpty {
+                    Text("No accounts are loaded yet. Sync once to configure alerts.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.availableAccounts) { account in
+                        DisclosureGroup(
+                            account.label.isEmpty
+                                ? ProviderCatalog.title(for: account.provider)
+                                : account.label
+                        ) {
+                            ForEach(alertPresets) { preset in
+                                Toggle(isOn: alertBinding(accountID: account.id, preset: preset)) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(preset.title)
+                                        Text(preset.subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    "Alerts fire after a successful sync. Threshold and exhausted alerts repeat at most once a day; summaries use their own 24-hour or 7-day interval."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
             Section("General") {
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .disabled(!model.isBundledApp)
@@ -183,6 +220,8 @@ struct SettingsView: View {
         menuBarBadgeMode = model.menuBarBadgeMode
         preferredProvider = model.preferredProvider
         preferredAccountID = model.preferredAccountID
+        alertsEnabled = model.alertsEnabled
+        alertRules = model.alertRules
         launchAtLogin = model.launchAtLogin
     }
 
@@ -196,7 +235,9 @@ struct SettingsView: View {
             showBalance: showBalance,
             menuBarBadgeMode: menuBarBadgeMode,
             preferredProvider: preferredProvider,
-            preferredAccountID: preferredAccountID
+            preferredAccountID: preferredAccountID,
+            alertsEnabled: alertsEnabled,
+            alertRules: alertRules
         ) {
             statusMessage = error
             statusIsError = true
@@ -224,6 +265,8 @@ struct SettingsView: View {
         menuBarBadgeMode = model.menuBarBadgeMode
         preferredProvider = model.preferredProvider
         preferredAccountID = model.preferredAccountID
+        alertsEnabled = model.alertsEnabled
+        alertRules = model.alertRules
         launchAtLogin = model.launchAtLogin
 
         statusMessage = "Saved."
@@ -257,4 +300,86 @@ struct SettingsView: View {
         guard let url = URL(string: "https://devicons.io") else { return }
         NSWorkspace.shared.open(url)
     }
+
+    private func ruleID(accountID: String, preset: AlertPreset) -> String {
+        "\(accountID):\(preset.id)"
+    }
+
+    private func alertBinding(accountID: String, preset: AlertPreset) -> Binding<Bool> {
+        Binding(
+            get: {
+                alertRules.first { $0.id == ruleID(accountID: accountID, preset: preset) }?
+                    .enabled ?? false
+            },
+            set: { enabled in
+                let id = ruleID(accountID: accountID, preset: preset)
+                if let index = alertRules.firstIndex(where: { $0.id == id }) {
+                    alertRules[index].enabled = enabled
+                } else if enabled {
+                    alertRules.append(
+                        AlertRule(
+                            id: id,
+                            accountID: accountID,
+                            type: preset.type,
+                            threshold: preset.threshold,
+                            enabled: true
+                        )
+                    )
+                }
+            }
+        )
+    }
 }
+
+private struct AlertPreset: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let type: AlertType
+    let threshold: Double
+}
+
+private let alertPresets: [AlertPreset] = [
+    AlertPreset(
+        id: "percent:25",
+        title: "Below 25%",
+        subtitle: "Notify when remaining quota is 25% or less.",
+        type: .percentThreshold,
+        threshold: 25
+    ),
+    AlertPreset(
+        id: "percent:10",
+        title: "Below 10%",
+        subtitle: "Notify when remaining quota is 10% or less.",
+        type: .percentThreshold,
+        threshold: 10
+    ),
+    AlertPreset(
+        id: "percent:5",
+        title: "Below 5%",
+        subtitle: "Notify when remaining quota is 5% or less.",
+        type: .percentThreshold,
+        threshold: 5
+    ),
+    AlertPreset(
+        id: "quota_exhausted",
+        title: "Quota exhausted",
+        subtitle: "Notify when no quota remains.",
+        type: .quotaExhausted,
+        threshold: 0
+    ),
+    AlertPreset(
+        id: "daily_summary",
+        title: "Daily summary",
+        subtitle: "One summary notification every 24 hours.",
+        type: .dailySummary,
+        threshold: 0
+    ),
+    AlertPreset(
+        id: "weekly_summary",
+        title: "Weekly summary",
+        subtitle: "One summary notification every 7 days.",
+        type: .weeklySummary,
+        threshold: 0
+    ),
+]

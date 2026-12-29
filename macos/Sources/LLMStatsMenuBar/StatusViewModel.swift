@@ -20,6 +20,8 @@ final class StatusViewModel {
     var menuBarBadgeMode: MenuBarBadgeMode
     var preferredProvider: String
     var preferredAccountID: String
+    var alertsEnabled: Bool
+    var alertRules: [AlertRule]
     var launchAtLogin: Bool
 
     // MARK: Server state
@@ -59,6 +61,8 @@ final class StatusViewModel {
         menuBarBadgeMode = AppSettings.menuBarBadgeMode
         preferredProvider = AppSettings.preferredProvider
         preferredAccountID = AppSettings.preferredAccountID
+        alertsEnabled = AppSettings.alertsEnabled
+        alertRules = AppSettings.alertRules
 
         let cachedSummary = AppSettings.cachedSummary()
         summary = cachedSummary
@@ -359,7 +363,9 @@ final class StatusViewModel {
         showBalance: Bool,
         menuBarBadgeMode: MenuBarBadgeMode,
         preferredProvider: String,
-        preferredAccountID: String
+        preferredAccountID: String,
+        alertsEnabled: Bool,
+        alertRules: [AlertRule]
     ) -> String? {
         guard let url = AppSettings.normalizeServerURL(rawURL) else {
             return "Enter a valid http(s) server URL."
@@ -395,6 +401,8 @@ final class StatusViewModel {
         AppSettings.menuBarBadgeMode = menuBarBadgeMode
         AppSettings.preferredProvider = provider
         AppSettings.preferredAccountID = preferredAccountID
+        AppSettings.alertsEnabled = alertsEnabled
+        AppSettings.alertRules = alertRules
 
         serverURL = url.absoluteString
         token = resolvedToken
@@ -403,6 +411,8 @@ final class StatusViewModel {
         self.menuBarBadgeMode = menuBarBadgeMode
         self.preferredProvider = provider
         self.preferredAccountID = preferredAccountID
+        self.alertsEnabled = alertsEnabled
+        self.alertRules = alertRules
 
         if previousServer != url.absoluteString {
             summary = nil
@@ -510,6 +520,29 @@ final class StatusViewModel {
         lastUpdated = Format.date(from: fetched.generatedAt) ?? Date()
         lastError = nil
         AppSettings.saveCachedSummary(fetched)
+        evaluateAlerts(for: fetched)
+    }
+
+    private func evaluateAlerts(for summary: Summary) {
+        guard alertsEnabled else { return }
+
+        let currentRules = alertRules
+        let triggered = AlertEvaluator.triggeredAlerts(
+            summary: summary,
+            rules: currentRules,
+            now: AlertEvaluator.nowMillis()
+        )
+        guard !triggered.isEmpty else { return }
+
+        var updated = currentRules
+        for item in triggered {
+            AlertNotifier.shared.post(account: item.account, rule: item.rule)
+            if let index = updated.firstIndex(where: { $0.id == item.rule.id }) {
+                updated[index] = item.rule
+            }
+        }
+        alertRules = updated
+        AppSettings.alertRules = updated
     }
 
     private func message(for error: Error) -> String {

@@ -35,6 +35,8 @@ enum AppSettings {
     private static let menuBarBadgeModeKey = "menuBarBadgeMode"
     private static let preferredProviderKey = "preferredProvider"
     private static let preferredAccountIDKey = "preferredAccountID"
+    private static let alertsEnabledKey = "alertsEnabled"
+    private static let alertRulesKey = "alertRules.v1"
     private static let cachedSummaryKey = "cachedSummary.v1"
 
     static func registerDefaults() {
@@ -45,6 +47,7 @@ enum AppSettings {
             menuBarBadgeModeKey: MenuBarBadgeMode.total.rawValue,
             preferredProviderKey: "",
             preferredAccountIDKey: "",
+            alertsEnabledKey: true,
         ])
     }
 
@@ -82,6 +85,24 @@ enum AppSettings {
     static var preferredAccountID: String {
         get { UserDefaults.standard.string(forKey: preferredAccountIDKey) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: preferredAccountIDKey) }
+    }
+
+    static var alertsEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: alertsEnabledKey) }
+        set { UserDefaults.standard.set(newValue, forKey: alertsEnabledKey) }
+    }
+
+    static var alertRules: [AlertRule] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: alertRulesKey) else {
+                return []
+            }
+            return (try? JSONDecoder().decode([AlertRule].self, from: data)) ?? []
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            UserDefaults.standard.set(data, forKey: alertRulesKey)
+        }
     }
 
     // MARK: Development overrides

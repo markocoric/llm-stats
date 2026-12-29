@@ -79,6 +79,7 @@ fun SettingsScreen(
     repository: SummaryRepository,
     settings: SettingsStore,
     onReconfigure: () -> Unit,
+    onOpenAlerts: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by repository.state.collectAsState()
@@ -153,6 +154,15 @@ fun SettingsScreen(
                 subtitle = "One notice per account per day when it drops below its threshold.",
                 checked = current.alertsEnabled,
                 onChange = { enabled -> settings.update { it.copy(alertsEnabled = enabled) } },
+            )
+        }
+        item {
+            val active = current.alertRules.count { it.enabled }
+            PreferenceRow(
+                icon = Icons.Filled.Notifications,
+                title = "Smart alerts",
+                summary = if (active == 0) "No rules configured" else "$active active rules",
+                onClick = onOpenAlerts,
             )
         }
         item {

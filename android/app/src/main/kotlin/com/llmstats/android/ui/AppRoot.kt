@@ -34,6 +34,7 @@ import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.TokenStore
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.ui.history.HistoryScreen
+import com.llmstats.android.ui.settings.AlertRulesScreen
 import com.llmstats.android.ui.settings.SettingsScreen
 import com.llmstats.android.ui.setup.SetupScreen
 import com.llmstats.android.ui.status.StatusScreen
@@ -118,6 +119,11 @@ fun AppRoot(
                     // a back destination: arrow + system gesture via goBack().
                     navigationIcon = backIcon,
                 )
+
+                Screen.AlertRules -> TopAppBar(
+                    title = { Text("Smart alerts") },
+                    navigationIcon = backIcon,
+                )
             }
         },
     ) { padding ->
@@ -137,6 +143,13 @@ fun AppRoot(
                 repository = repository,
                 settings = settings,
                 onReconfigure = { backStack = backStack.push(Screen.Setup) },
+                onOpenAlerts = { backStack = backStack.push(Screen.AlertRules) },
+            )
+
+            Screen.AlertRules -> AlertRulesScreen(
+                modifier = Modifier.padding(padding),
+                repository = repository,
+                settings = settings,
             )
 
             Screen.History -> {

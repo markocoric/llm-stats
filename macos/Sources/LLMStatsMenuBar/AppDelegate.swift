@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = StatusItemController(model: StatusViewModel.shared)
         statusItemController = controller
         controller.install()
+        AlertNotifier.shared.requestAuthorizationIfNeeded()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -19,9 +19,12 @@ import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.AlertRule
+import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.Badge
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
+import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import com.llmstats.android.ui.MainActivity
 
@@ -35,6 +38,12 @@ internal data class ExpandedRow(
 )
 
 internal enum class RowKind { ACCOUNT, STATUS, MORE }
+
+/** An alert rule whose conditions currently hold, paired with its account. */
+internal data class TriggeredAlert(
+    val account: AccountSummary,
+    val rule: AlertRule,
+)
 
 /**
  * The persistent badge notification.
@@ -61,6 +70,9 @@ object QuotaNotifier {
     private const val MAX_INBOX_LINES = 6
 
     private const val SEPARATOR = " · "
+
+    private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+    private const val WEEK_MILLIS = 7L * DAY_MILLIS
 
     /** Dashboard `--warn`, readable on both light and dark notification shades. */
     private const val WARN_COLOR = 0xFFF59E0B.toInt()
@@ -124,6 +136,82 @@ object QuotaNotifier {
     /** Cancels the badge, e.g. after sign-out. */
     fun hide(context: Context) {
         NotificationManagerCompat.from(context).cancel(BADGE_ID)
+    }
+
+    /**
+     * Evaluates the configured smart alert rules and posts one notification per
+     * rule that fires. Returns the rules with their new [AlertRule.lastTriggeredAt]
+     * so the caller can persist them.
+     *
+     * Rules that cannot post (permission revoked) are not marked as triggered, so
+     * they retry on the next sync instead of being silently swallowed.
+     */
+    fun checkAlerts(
+        context: Context,
+        summary: Summary,
+        rules: List<AlertRule>,
+        now: Long = System.currentTimeMillis(),
+    ): List<AlertRule> {
+        if (!Channels.canPost(context)) return emptyList()
+        val triggered = triggeredAlerts(summary, rules, now)
+        if (triggered.isEmpty()) return emptyList()
+
+        for (alert in triggered) {
+            AlertNotifier.postRuleAlert(context, alert.account, alert.rule)
+        }
+        return triggered.map { it.rule }
+    }
+
+    /**
+     * Pure evaluation of all enabled rules against a fresh summary.
+     *
+     * Non-recurring quota rules are re-armed by a 24-hour cooldown after firing,
+     * which keeps a 15-minute poll from buzzing 96 times a day while a quota sits
+     * at its threshold. Summary rules use their own 24-hour or 7-day interval.
+     */
+    internal fun triggeredAlerts(
+        summary: Summary,
+        rules: List<AlertRule>,
+        now: Long,
+    ): List<TriggeredAlert> {
+        val triggered = mutableListOf<TriggeredAlert>()
+
+        for (account in summary.accounts) {
+            if (!account.enabled) continue
+            val snapshot = account.latest ?: continue
+            if (!snapshot.isOK) continue
+
+            val accountRules = rules.filter { it.accountId == account.id && it.enabled }
+            for (rule in accountRules) {
+                if (!shouldTrigger(rule, snapshot, now)) continue
+                triggered += TriggeredAlert(account, rule.copy(lastTriggeredAt = now))
+            }
+        }
+        return triggered
+    }
+
+    private fun shouldTrigger(rule: AlertRule, snapshot: Snapshot, now: Long): Boolean {
+        val lastTriggered = rule.lastTriggeredAt ?: 0L
+        val elapsed = now - lastTriggered
+
+        return when (rule.type) {
+            AlertType.PERCENT_THRESHOLD -> {
+                val remaining = snapshot.remaining ?: return false
+                val limit = snapshot.limitTotal ?: return false
+                if (!remaining.isFinite() || !limit.isFinite() || limit <= 0.0) return false
+                val percent = (remaining / limit) * 100.0
+                percent <= rule.threshold && elapsed >= DAY_MILLIS
+            }
+
+            AlertType.QUOTA_EXHAUSTED -> {
+                val remaining = snapshot.remaining ?: return false
+                remaining <= 0.0 && elapsed >= DAY_MILLIS
+            }
+
+            AlertType.DAILY_SUMMARY -> elapsed >= DAY_MILLIS
+
+            AlertType.WEEKLY_SUMMARY -> elapsed >= WEEK_MILLIS
+        }
     }
 
     /**

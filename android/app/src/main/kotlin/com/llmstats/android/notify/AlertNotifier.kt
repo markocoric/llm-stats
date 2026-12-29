@@ -14,6 +14,9 @@ import com.llmstats.android.container
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.AlertRule
+import com.llmstats.android.domain.AlertType
+import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.warningSubject
 import com.llmstats.android.domain.Summary
@@ -124,6 +127,69 @@ object AlertNotifier {
 
         // Same race as the badge: revoked between check and post must not crash.
         runCatching { manager.notify(notificationId(account), notification) }
+    }
+
+    /** Stable per-rule id, so the same alert replaces itself instead of stacking. */
+    private fun ruleNotificationId(rule: AlertRule): Int =
+        3000 + (rule.id.hashCode() and 0x3FFF)
+
+    /**
+     * Posts a notification for one configured smart alert rule. Kept separate
+     * from [evaluate] so both the server-driven warning and client-side rules use
+     * the same alerts channel and permission guard.
+     */
+    fun postRuleAlert(context: Context, account: AccountSummary, rule: AlertRule) {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val manager = NotificationManagerCompat.from(context)
+        val provider = ProviderCatalog.title(account.provider)
+        val title = account.label.ifBlank { provider }
+        val body = alertBody(account, rule)
+
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            ruleNotificationId(rule),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_ACCOUNT_ID, account.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = NotificationCompat.Builder(context, Channels.ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_quota)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setColor(ProviderCatalog.accent(account.provider))
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+
+        runCatching { manager.notify(ruleNotificationId(rule), notification) }
+    }
+
+    private fun alertBody(account: AccountSummary, rule: AlertRule): String {
+        val provider = ProviderCatalog.title(account.provider)
+        val remaining = account.latest?.remaining
+        val unit = account.latest?.unit.orEmpty()
+        return when (rule.type) {
+            AlertType.PERCENT_THRESHOLD ->
+                "$provider — ${Format.value(rule.threshold, "PERCENT")} or less remaining"
+            AlertType.QUOTA_EXHAUSTED -> "$provider — quota exhausted"
+            AlertType.DAILY_SUMMARY ->
+                "$provider — daily summary: ${Format.value(remaining, unit)} remaining"
+            AlertType.WEEKLY_SUMMARY ->
+                "$provider — weekly summary: ${Format.value(remaining, unit)} remaining"
+        }
     }
 }
 
