@@ -116,7 +116,7 @@ object Badge {
                 for (window in snapshot.windows) {
                     if (window.unit != code) continue
                     val windowRemaining = window.remaining ?: continue
-                    if (!windowRemaining.isFinite() || windowRemaining <= 0) continue
+                    if (!windowRemaining.isFinite()) continue
                     // Skip if this window matches primary (dedup)
                     if (representsPrimary(windowRemaining, window.resetAt, snapshot)) continue
                     val shortLabel = shortenWindowLabel(window.label)

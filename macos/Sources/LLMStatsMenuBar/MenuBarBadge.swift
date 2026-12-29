@@ -102,8 +102,7 @@ enum MenuBarBadge {
                 // Collect USD windows (e.g., Mistral vibe_budget)
                 for window in latest.windows where window.unit == code {
                     guard let windowRemaining = window.remaining,
-                          windowRemaining.isFinite,
-                          windowRemaining > 0 else { continue }
+                          windowRemaining.isFinite else { continue }
                     // Skip if this window matches primary (dedup)
                     if representsPrimary(windowRemaining, resetAt: window.resetAt, in: latest) { continue }
                     let shortLabel = shortenWindowLabel(window.label)
