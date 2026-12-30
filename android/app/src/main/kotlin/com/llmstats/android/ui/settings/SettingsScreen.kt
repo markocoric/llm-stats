@@ -7,8 +7,10 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,12 +23,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -73,9 +79,10 @@ private enum class PrefDialog { BadgeMode, Provider, Account, Interval }
  *
  * Uses the platform pattern instead of a custom scrolling Column: one Scaffold
  * owns the insets (see AppRoot), a TopAppBar owns the back arrow, and content is a
- * LazyColumn of ListItems with section headers, switches and single-choice dialogs.
- * All text colours are explicit so the fixed dashboard palette cannot leave
- * dark-on-dark or white-on-white labels.
+ * LazyColumn of collapsible sections containing ListItems, switches and
+ * single-choice dialogs. Sections start collapsed so every group stays visible
+ * without scrolling. All text colours are explicit so the fixed dashboard palette
+ * cannot leave dark-on-dark or white-on-white labels.
  *
  * Settings are observed through `SettingsStore.state`, so a change recomposes the
  * row that shows the current value instead of relying on an incidental redraw.
@@ -137,233 +144,195 @@ fun SettingsScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
-        item { SectionHeader("Badge") }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "What to show",
-                summary = mode.title,
-                onClick = { dialog = PrefDialog.BadgeMode },
-            )
-        }
-        if (mode == BadgeMode.PREFERRED_PROVIDER) {
-            item {
-                val provider = current.preferredProvider
+        item(key = "badge") {
+            CollapsibleSection(title = "Badge", icon = Icons.Filled.Star) {
                 PreferenceRow(
-                    icon = Icons.Filled.Person,
-                    title = "Preferred provider",
-                    summary = if (provider.isBlank()) "None" else ProviderCatalog.title(provider),
-                    onClick = { dialog = PrefDialog.Provider },
+                    icon = Icons.Filled.Info,
+                    title = "What to show",
+                    summary = mode.title,
+                    onClick = { dialog = PrefDialog.BadgeMode },
                 )
+                if (mode == BadgeMode.PREFERRED_PROVIDER) {
+                    val provider = current.preferredProvider
+                    PreferenceRow(
+                        icon = Icons.Filled.Person,
+                        title = "Preferred provider",
+                        summary = if (provider.isBlank()) "None" else ProviderCatalog.title(provider),
+                        onClick = { dialog = PrefDialog.Provider },
+                    )
+                }
+                if (mode == BadgeMode.ACCOUNT) {
+                    val accountId = current.preferredAccountId
+                    val label = summary?.accounts?.firstOrNull { it.id == accountId }?.label
+                    PreferenceRow(
+                        icon = Icons.Filled.Person,
+                        title = "Preferred account",
+                        summary = label ?: "None",
+                        onClick = { dialog = PrefDialog.Account },
+                    )
+                }
+                BadgePreviewCard(badge = previewBadge(mode, current, summary))
             }
         }
-        if (mode == BadgeMode.ACCOUNT) {
-            item {
-                val accountId = current.preferredAccountId
-                val label = summary?.accounts?.firstOrNull { it.id == accountId }?.label
-                PreferenceRow(
-                    icon = Icons.Filled.Person,
-                    title = "Preferred account",
-                    summary = label ?: "None",
-                    onClick = { dialog = PrefDialog.Account },
-                )
-            }
-        }
-        item { BadgePreviewCard(badge = previewBadge(mode, current, summary)) }
 
-        item { SectionHeader("Appearance") }
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            ) {
-                Column {
-                    for (option in ThemeMode.entries) {
-                        ThemeChoiceRow(
-                            mode = option,
-                            selected = current.themeMode,
-                            onSelect = { picked ->
-                                settings.update { it.copy(themeMode = picked) }
-                            },
-                        )
-                    }
+        item(key = "appearance") {
+            CollapsibleSection(title = "Appearance", icon = Icons.Filled.Edit) {
+                for (option in ThemeMode.entries) {
+                    ThemeChoiceRow(
+                        mode = option,
+                        selected = current.themeMode,
+                        onSelect = { picked ->
+                            settings.update { it.copy(themeMode = picked) }
+                        },
+                    )
                 }
             }
         }
 
-        item { SectionHeader("Sync") }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Refresh,
-                title = "Sync interval",
-                summary = "${current.intervalMinutes} min",
-                onClick = { dialog = PrefDialog.Interval },
-            )
-        }
-        item {
-            InfoText(
-                "The server re-polls providers every 5 minutes; the badge is at worst " +
-                    "that plus this interval old. Android defers background work to " +
-                    "save battery, so exact freshness is not promised.",
-            )
-        }
-
-        item { SectionHeader("Notifications") }
-        item {
-            SwitchRow(
-                icon = Icons.Filled.Notifications,
-                title = "Warning alerts",
-                subtitle = "One notice per account per day when it drops below its threshold.",
-                checked = current.alertsEnabled,
-                onChange = { enabled -> settings.update { it.copy(alertsEnabled = enabled) } },
-            )
-        }
-        item {
-            val active = current.alertRules.count { it.enabled }
-            PreferenceRow(
-                icon = Icons.Filled.Notifications,
-                title = "Smart alerts",
-                summary = if (active == 0) "No rules configured" else "$active active rules",
-                onClick = onOpenAlerts,
-            )
-        }
-        item { SectionHeader("Budgets") }
-        item {
-            val activeBudgets = current.budgets.size
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "Monthly budgets",
-                summary = if (activeBudgets == 0) "No budgets configured" else "$activeBudgets configured",
-                onClick = onOpenBudgets,
-            )
-        }
-        item {
-            SwitchRow(
-                icon = Icons.Filled.Lock,
-                title = "Keep the badge (pin)",
-                subtitle = "Android lets you swipe away even a permanent notification, so " +
-                    "this puts it straight back. After three quick swipes it stops until " +
-                    "the next sync, so insisting still works.",
-                checked = current.repinAfterDismissal,
-                onChange = { enabled -> settings.update { it.copy(repinAfterDismissal = enabled) } },
-            )
-        }
-        if (!notificationsEnabled) {
-            item {
-                StatusRow(
-                    icon = Icons.Filled.Warning,
-                    text = "Notifications are disabled for this app, so the badge cannot appear.",
-                    isError = true,
-                )
-            }
-            item {
+        item(key = "sync-data") {
+            CollapsibleSection(title = "Sync & Data", icon = Icons.Filled.Refresh) {
                 PreferenceRow(
-                    icon = Icons.Filled.Settings,
-                    title = "Open notification settings",
-                    onClick = { openNotificationSettings(context) },
+                    icon = Icons.Filled.Refresh,
+                    title = "Sync interval",
+                    summary = "${current.intervalMinutes} min",
+                    onClick = { dialog = PrefDialog.Interval },
                 )
-            }
-        }
-        if (!batteryExempt) {
-            item {
                 InfoText(
-                    "Battery optimisation can delay or stop sync on aggressive devices " +
-                        "(Xiaomi, Huawei, Samsung). If the badge goes stale, allow " +
-                        "LLM Stats to run in the background.",
+                    "The server re-polls providers every 5 minutes; the badge is at worst " +
+                        "that plus this interval old. Android defers background work to " +
+                        "save battery, so exact freshness is not promised.",
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "Export to JSON",
+                    summary = "Accounts, latest snapshots, alert rules and budgets (no token)",
+                    onClick = { exportJson.launch("llm-stats-export.json") },
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "Export to CSV",
+                    summary = "Spreadsheet-friendly export of the same data (no token)",
+                    onClick = { exportCsv.launch("llm-stats-export.csv") },
+                )
+                InfoText(
+                    "Exports never include the access token, which stays in the Android Keystore.",
                 )
             }
-            item {
+        }
+
+        item(key = "notifications") {
+            CollapsibleSection(title = "Notifications", icon = Icons.Filled.Notifications) {
+                SwitchRow(
+                    icon = Icons.Filled.Notifications,
+                    title = "Warning alerts",
+                    subtitle = "One notice per account per day when it drops below its threshold.",
+                    checked = current.alertsEnabled,
+                    onChange = { enabled -> settings.update { it.copy(alertsEnabled = enabled) } },
+                )
+                val active = current.alertRules.count { it.enabled }
+                PreferenceRow(
+                    icon = Icons.Filled.Notifications,
+                    title = "Smart alerts",
+                    summary = if (active == 0) "No rules configured" else "$active active rules",
+                    onClick = onOpenAlerts,
+                )
+                val activeBudgets = current.budgets.size
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "Monthly budgets",
+                    summary = if (activeBudgets == 0) {
+                        "No budgets configured"
+                    } else {
+                        "$activeBudgets configured"
+                    },
+                    onClick = onOpenBudgets,
+                )
+                SwitchRow(
+                    icon = Icons.Filled.Lock,
+                    title = "Keep the badge (pin)",
+                    subtitle = "Android lets you swipe away even a permanent notification, so " +
+                        "this puts it straight back. After three quick swipes it stops until " +
+                        "the next sync, so insisting still works.",
+                    checked = current.repinAfterDismissal,
+                    onChange = { enabled ->
+                        settings.update { it.copy(repinAfterDismissal = enabled) }
+                    },
+                )
+                if (!notificationsEnabled) {
+                    StatusRow(
+                        icon = Icons.Filled.Warning,
+                        text = "Notifications are disabled for this app, so the badge cannot appear.",
+                        isError = true,
+                    )
+                    PreferenceRow(
+                        icon = Icons.Filled.Settings,
+                        title = "Open notification settings",
+                        onClick = { openNotificationSettings(context) },
+                    )
+                }
+                if (!batteryExempt) {
+                    InfoText(
+                        "Battery optimisation can delay or stop sync on aggressive devices " +
+                            "(Xiaomi, Huawei, Samsung). If the badge goes stale, allow " +
+                            "LLM Stats to run in the background.",
+                    )
+                    PreferenceRow(
+                        icon = Icons.Filled.Warning,
+                        title = "Battery optimisation settings",
+                        onClick = { openBatterySettings(context) },
+                    )
+                }
+            }
+        }
+
+        item(key = "connection") {
+            CollapsibleSection(title = "Connection", icon = Icons.Filled.Settings) {
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "Server",
+                    summary = current.serverUrl.ifBlank { "not set" },
+                    onClick = onReconfigure,
+                )
+                InfoText(
+                    "Token is stored in the Android Keystore · app ${BuildConfig.VERSION_NAME} · " +
+                        "last sync ${Format.relative(summary?.generatedAt.orEmpty())}",
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 PreferenceRow(
                     icon = Icons.Filled.Warning,
-                    title = "Battery optimisation settings",
-                    onClick = { openBatterySettings(context) },
+                    title = "Change server",
+                    onClick = onReconfigure,
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Lock,
+                    title = "Sign out",
+                    summary = "Clears the token and cached data on this device",
+                    onClick = { repository.signOut() },
+                    isDestructive = true,
                 )
             }
         }
 
-        item { SectionHeader("Data") }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "Export to JSON",
-                summary = "Accounts, latest snapshots, alert rules and budgets",
-                onClick = { exportJson.launch("llm-stats-export.json") },
-            )
-        }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "Export to CSV",
-                summary = "Spreadsheet-friendly export of the same data",
-                onClick = { exportCsv.launch("llm-stats-export.csv") },
-            )
-        }
-        item {
-            InfoText("Exports never include the access token, which stays in the Android Keystore.")
-        }
-
-        item { SectionHeader("Connection") }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "Server",
-                summary = current.serverUrl.ifBlank { "not set" },
-                onClick = onReconfigure,
-            )
-        }
-        item {
-            InfoText(
-                "Token is stored in the Android Keystore · app ${BuildConfig.VERSION_NAME} · " +
-                    "last sync ${Format.relative(summary?.generatedAt.orEmpty())}",
-            )
-        }
-        item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Warning,
-                title = "Change server",
-                onClick = onReconfigure,
-            )
-        }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Lock,
-                title = "Sign out",
-                summary = "Clears the token and cached data on this device",
-                onClick = { repository.signOut() },
-                isDestructive = true,
-            )
-        }
-
-        item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
-        item { SectionHeader("About") }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "Version",
-                summary = "LLM Stats ${versionName()} (${BuildConfig.VERSION_CODE})",
-            )
-        }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Build,
-                title = "Source code",
-                summary = SOURCE_URL.removePrefix("https://"),
-                onClick = { openSource(context) },
-            )
-        }
-        item {
-            PreferenceRow(
-                icon = Icons.Filled.Info,
-                title = "Provider icons",
-                summary = "From devicons.io (MIT License)",
-                onClick = { openProviderIcons(context) },
-            )
+        item(key = "about") {
+            CollapsibleSection(title = "About", icon = Icons.Filled.Info) {
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "Version",
+                    summary = "LLM Stats ${versionName()} (${BuildConfig.VERSION_CODE})",
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Build,
+                    title = "Source code",
+                    summary = SOURCE_URL.removePrefix("https://"),
+                    onClick = { openSource(context) },
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "Provider icons",
+                    summary = "From devicons.io (MIT License)",
+                    onClick = { openProviderIcons(context) },
+                )
+            }
         }
         item { Spacer(modifier = Modifier.height(32.dp)) }
     }
@@ -426,14 +395,58 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * A settings group that is collapsed by default so the screen stays short and
+ * every section is visible at a glance. Tapping the header expands the rows with
+ * a short animation; the chevron and its content description announce the state.
+ */
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp),
-    )
+private fun CollapsibleSection(
+    title: String,
+    icon: ImageVector,
+    defaultExpanded: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by remember { mutableStateOf(defaultExpanded) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            leadingContent = {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            trailingContent = {
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Filled.KeyboardArrowUp
+                    } else {
+                        Icons.Filled.KeyboardArrowDown
+                    },
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = content,
+            )
+        }
+    }
 }
 
 /**
@@ -594,23 +607,23 @@ private fun ThemeChoiceRow(
     selected: ThemeMode,
     onSelect: (ThemeMode) -> Unit,
 ) {
-    Row(
+    ListItem(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onSelect(mode) }
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(
-            selected = mode == selected,
-            onClick = { onSelect(mode) },
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = mode.title,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
+            .clickable { onSelect(mode) },
+        headlineContent = {
+            Text(
+                text = mode.title,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        trailingContent = {
+            RadioButton(
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+            )
+        },
+    )
 }
 
 private val ThemeMode.title: String
