@@ -26,6 +26,7 @@ import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.TokenStore
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.ui.analytics.AnalyticsScreen
 import com.llmstats.android.ui.history.HistoryScreen
 import com.llmstats.android.ui.settings.AlertRulesScreen
 import com.llmstats.android.ui.settings.BudgetScreen
@@ -160,6 +161,11 @@ fun AppRoot(
                     title = { Text("Budgets") },
                     navigationIcon = backIcon,
                 )
+
+                Screen.Analytics -> TopAppBar(
+                    title = { Text("Analytics") },
+                    navigationIcon = backIcon,
+                )
             }
         },
     ) { padding ->
@@ -195,6 +201,11 @@ fun AppRoot(
                 settings = settings,
             )
 
+            Screen.Analytics -> AnalyticsScreen(
+                modifier = Modifier.padding(padding),
+                state = state,
+            )
+
             Screen.History -> {
                 val account = historyAccount
                 if (account == null) {
@@ -222,6 +233,7 @@ fun AppRoot(
                 focusAccountId = navigation?.accountId,
                 isRefreshing = refreshing,
                 onRefresh = onRefresh,
+                onOpenAnalytics = { backStack = backStack.push(Screen.Analytics) },
                 onOpenSettings = { backStack = backStack.push(Screen.Settings) },
                 onAccountClick = { account ->
                     historyAccount = account

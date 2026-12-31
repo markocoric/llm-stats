@@ -92,6 +92,7 @@ fun StatusScreen(
     focusAccountId: String?,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     onOpenSettings: () -> Unit,
     onAccountClick: (AccountSummary) -> Unit,
 ) {
@@ -186,6 +187,13 @@ fun StatusScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text("Refresh")
+            }
+
+            OutlinedButton(
+                onClick = onOpenAnalytics,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Analytics")
             }
 
             OutlinedButton(

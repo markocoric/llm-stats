@@ -18,12 +18,23 @@ data class Summary(
     @SerialName("totals_by_currency") val totalsByCurrency: Map<String, Double> = emptyMap(),
     @SerialName("has_warnings") val hasWarnings: Boolean = false,
     val accounts: List<AccountSummary> = emptyList(),
+    /** Sum of 24h monetary spend across providers; null when none report USD. */
+    @SerialName("total_usage_24h_usd") val totalUsage24hUsd: Double? = null,
+    /** Per-provider 24h spend, server-sorted highest first. */
+    @SerialName("provider_usage_24h") val providerUsage24h: List<ProviderUsage> = emptyList(),
     /** Server-computed badge for the requested mode; null means nothing to show. */
     @SerialName("badge_text") val badgeText: String? = null,
     /** Alerts currently active on the server. */
     @SerialName("active_alerts") val activeAlerts: List<ActiveAlert> = emptyList(),
     /** Budgets exceeded according to the server. */
     @SerialName("budget_alerts") val budgetAlerts: List<BudgetAlert> = emptyList(),
+)
+
+/** One provider's contribution to the 24h spend overview. */
+@Serializable
+data class ProviderUsage(
+    val provider: String = "",
+    @SerialName("usage_usd") val usageUsd: Double = 0.0,
 )
 
 /** A server-evaluated budget whose spend has reached the configured amount. */

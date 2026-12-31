@@ -127,6 +127,8 @@ impl From<SummaryFixture> for SummaryResponse {
                 .into_iter()
                 .map(AccountView::from)
                 .collect(),
+            total_usage_24h_usd: None,
+            provider_usage_24h: Vec::new(),
             badge_text: None,
             active_alerts: Vec::new(),
             budget_alerts: Vec::new(),

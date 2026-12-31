@@ -557,6 +557,83 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
     assert_eq!(body["has_warnings"].as_bool(), Some(true));
 }
 
+/// Aggregates 24h monetary spend across providers, ignoring snapshots that
+/// report no USD usage (percent or token plans).
+#[tokio::test]
+async fn summary_aggregates_provider_usage_24h_usd() {
+    let test = test_app().await;
+    let auth = format!("Bearer {TEST_TOKEN}");
+
+    let new_account = |label: &str, provider: &str, sort_order: i64| NewAccount {
+        label: label.to_string(),
+        provider: provider.to_string(),
+        encrypted_secret: "placeholder".to_string(),
+        config_json: "{}".to_string(),
+        warn_threshold: None,
+        sort_order,
+    };
+    let deepseek = accounts::create(&test.db, new_account("DeepSeek", "deepseek", 0))
+        .await
+        .expect("account");
+    let ollama = accounts::create(&test.db, new_account("Ollama", "ollama", 1))
+        .await
+        .expect("account");
+    let kimi = accounts::create(&test.db, new_account("Kimi", "kimi", 2))
+        .await
+        .expect("account");
+
+    for (account_id, usage_24h_usd) in [
+        (deepseek.id.clone(), Some(3.5)),
+        (ollama.id.clone(), Some(1.25)),
+        // A percent/token-style plan without monetary usage must not contribute.
+        (kimi.id.clone(), None),
+    ] {
+        snapshots::insert(
+            &test.db,
+            &NewSnapshot {
+                account_id,
+                fetched_at: db::now_rfc3339(),
+                status: STATUS_OK.to_string(),
+                error_message: None,
+                unit: "USD".to_string(),
+                remaining: Some(10.0),
+                limit_total: Some(100.0),
+                used: Some(90.0),
+                secondary_balance: None,
+                secondary_label: None,
+                reset_at: None,
+                usage_24h_usd,
+                usage_24h_tokens: None,
+                raw_json: "{}".to_string(),
+            },
+        )
+        .await
+        .expect("insert snapshot");
+    }
+
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/summary")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let total = body["total_usage_24h_usd"].as_f64().expect("total usage");
+    assert!((total - 4.75).abs() < 1e-9, "total was {total}");
+
+    let providers = body["provider_usage_24h"]
+        .as_array()
+        .expect("provider usage array");
+    assert_eq!(providers.len(), 2);
+    assert_eq!(providers[0]["provider"].as_str(), Some("deepseek"));
+    assert!((providers[0]["usage_usd"].as_f64().expect("usage") - 3.5).abs() < 1e-9);
+    assert_eq!(providers[1]["provider"].as_str(), Some("ollama"));
+    assert!((providers[1]["usage_usd"].as_f64().expect("usage") - 1.25).abs() < 1e-9);
+}
+
 /// Checks a prepaid Kimi balance exposes no quota windows yet still trips the
 /// low-balance warning.
 #[tokio::test]

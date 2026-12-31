@@ -107,11 +107,22 @@ pub async fn logout(
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]
+pub struct ProviderUsage {
+    pub provider: String,
+    pub usage_usd: f64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct SummaryResponse {
     pub generated_at: String,
     pub totals_by_currency: BTreeMap<String, f64>,
     pub has_warnings: bool,
     pub accounts: Vec<AccountView>,
+    /// Sum of `usage_24h_usd` across every latest snapshot that reports it.
+    /// `None` when no account exposes monetary spend.
+    pub total_usage_24h_usd: Option<f64>,
+    /// Per-provider 24h spend, highest first.
+    pub provider_usage_24h: Vec<ProviderUsage>,
     /// Pre-rendered badge text for the requested mode and preferences.
     ///
     /// Clients that know this field use it directly; older clients and
@@ -273,6 +284,7 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
     let mut has_warnings = false;
     let mut active_alerts = Vec::new();
     let mut budget_alerts = Vec::new();
+    let mut provider_usage: BTreeMap<String, f64> = BTreeMap::new();
     let mut views = Vec::with_capacity(accounts.len());
 
     for account in &accounts {
@@ -280,6 +292,22 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
 
         if is_warning(account, snapshot.as_ref()) {
             has_warnings = true;
+        }
+
+        // Cross-provider 24h spend: only monetary snapshots contribute, so
+        // percent and token plans are skipped instead of skewing the total.
+        if let Some(usage) = snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.usage_24h_usd)
+            .filter(|value| value.is_finite())
+        {
+            let provider = ProviderKind::from_str(&account.provider)
+                .map(|kind| kind.as_str().to_string())
+                .unwrap_or_else(|_| account.provider.clone());
+            let entry = provider_usage.entry(provider).or_insert(0.0);
+            if let Some(sum) = safe_add(*entry, usage) {
+                *entry = sum;
+            }
         }
 
         if account.enabled {
@@ -315,11 +343,38 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
         views.push(account_view(account, snapshot));
     }
 
+    let total_usage_24h_usd = if provider_usage.is_empty() {
+        None
+    } else {
+        let mut total = 0.0;
+        for value in provider_usage.values() {
+            if let Some(sum) = safe_add(total, *value) {
+                total = sum;
+            }
+        }
+        Some(total)
+    };
+    let mut provider_usage_24h: Vec<ProviderUsage> = provider_usage
+        .into_iter()
+        .map(|(provider, usage_usd)| ProviderUsage {
+            provider,
+            usage_usd,
+        })
+        .collect();
+    provider_usage_24h.sort_by(|left, right| {
+        right
+            .usage_usd
+            .total_cmp(&left.usage_usd)
+            .then_with(|| left.provider.cmp(&right.provider))
+    });
+
     Ok(SummaryResponse {
         generated_at: db::now_rfc3339(),
         totals_by_currency,
         has_warnings,
         accounts: views,
+        total_usage_24h_usd,
+        provider_usage_24h,
         badge_text: None,
         active_alerts,
         budget_alerts,
