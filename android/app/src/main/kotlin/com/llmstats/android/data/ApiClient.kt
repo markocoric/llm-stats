@@ -499,7 +499,7 @@ open class ApiClient(
 }
 
 /** Minimum server version required by this client. */
-const val REQUIRED_SERVER_VERSION = "1.1.1"
+const val REQUIRED_SERVER_VERSION = "1.1.2"
 
 @Serializable
 private data class TagUpdateRequest(val tag: String)
