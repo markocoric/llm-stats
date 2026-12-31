@@ -7,6 +7,7 @@ import com.llmstats.android.container
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.notify.QuotaNotifier
 import com.llmstats.android.tile.QuotaTile
+import com.llmstats.android.widget.QuotaWidget
 
 /**
  * One fetch, then repaint every surface from the published state.
@@ -61,9 +62,10 @@ class SyncWorker(
         }
     }
 
-    /** Pushes the newest state into the notification and the Quick Settings tile. */
-    private fun publish(state: RenderState) {
+    /** Pushes the newest state into the notification, the tile and the widgets. */
+    private suspend fun publish(state: RenderState) {
         QuotaNotifier.render(applicationContext, state)
         QuotaTile.refresh(applicationContext)
+        QuotaWidget.refreshNow(applicationContext)
     }
 }

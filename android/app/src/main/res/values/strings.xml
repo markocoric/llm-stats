@@ -17,6 +17,7 @@
     </string>
 
     <string name="tile_label">LLM Stats</string>
+    <string name="widget_description">Remaining LLM quota from your LLM Stats server.</string>
 
     <!-- Actions -->
     <string name="action_refresh">Refresh</string>
