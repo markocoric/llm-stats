@@ -94,10 +94,17 @@ object ProviderCatalog {
         else -> 0xFF64748B.toInt()
     }
 
-    /** Group label ordering: known providers first, then alphabetical extras. */
-    fun sortedProviders(present: Collection<String>): List<String> {
-        val known = order.filter { present.contains(it) }
-        val rest = present.filterNot { order.contains(it) }.sorted()
+    /**
+     * Display ordering: the user's custom order (when non-empty) or [order],
+     * with unknown providers sorted last.
+     */
+    fun sortedProviders(
+        present: Collection<String>,
+        customOrder: List<String> = emptyList(),
+    ): List<String> {
+        val effectiveOrder = if (customOrder.isNotEmpty()) customOrder else order
+        val known = effectiveOrder.filter { present.contains(it) }
+        val rest = present.filterNot { effectiveOrder.contains(it) }.sorted()
         return known + rest
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -117,6 +118,7 @@ fun SettingsScreen(
     onReconfigure: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenBudgets: () -> Unit,
+    onOpenProviderOrder: () -> Unit,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -205,6 +207,12 @@ fun SettingsScreen(
 
         item(key = "appearance") {
             SettingsSection(title = stringResource(R.string.appearance), icon = Icons.Filled.Edit) {
+                PreferenceRow(
+                    icon = Icons.Filled.Menu,
+                    title = stringResource(R.string.settings_provider_order),
+                    summary = stringResource(R.string.settings_provider_order_summary),
+                    onClick = onOpenProviderOrder,
+                )
                 for (option in ThemeMode.entries) {
                     ThemeChoiceRow(
                         mode = option,

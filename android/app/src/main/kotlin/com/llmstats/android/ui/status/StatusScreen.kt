@@ -132,7 +132,10 @@ fun StatusScreen(
                     val groups = summary.accounts
                         .groupBy { it.provider }
                         .let { grouped ->
-                            ProviderCatalog.sortedProviders(grouped.keys).mapNotNull { provider ->
+                            ProviderCatalog.sortedProviders(
+                                grouped.keys,
+                                settings.current.customProviderOrder,
+                            ).mapNotNull { provider ->
                                 grouped[provider]?.let { provider to it }
                             }
                         }

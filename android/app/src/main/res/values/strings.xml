@@ -320,4 +320,11 @@
     <string name="language">Language</string>
     <string name="language_english">English</string>
     <string name="language_serbian">Serbian</string>
+    <!-- Provider order -->
+    <string name="settings_provider_order">Provider order</string>
+    <string name="settings_provider_order_summary">Customize the display order of providers</string>
+    <string name="provider_order_title">Provider Order</string>
+    <string name="provider_order_reset">Reset</string>
+    <string name="provider_order_move_up">Move up</string>
+    <string name="provider_order_move_down">Move down</string>
 </resources>

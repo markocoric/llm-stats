@@ -33,6 +33,7 @@ import com.llmstats.android.ui.analytics.AnalyticsScreen
 import com.llmstats.android.ui.history.HistoryScreen
 import com.llmstats.android.ui.settings.AlertRulesScreen
 import com.llmstats.android.ui.settings.BudgetScreen
+import com.llmstats.android.ui.settings.ProviderOrderScreen
 import com.llmstats.android.ui.settings.SettingsScreen
 import com.llmstats.android.ui.setup.SetupScreen
 import com.llmstats.android.ui.status.StatusScreen
@@ -170,6 +171,11 @@ fun AppRoot(
                     title = { Text(stringResource(R.string.analytics_title)) },
                     navigationIcon = backIcon,
                 )
+
+                Screen.ProviderOrder -> TopAppBar(
+                    title = { Text(stringResource(R.string.provider_order_title)) },
+                    navigationIcon = backIcon,
+                )
             }
         },
     ) { padding ->
@@ -192,6 +198,12 @@ fun AppRoot(
                 onReconfigure = { backStack = backStack.push(Screen.Setup) },
                 onOpenAlerts = { backStack = backStack.push(Screen.AlertRules) },
                 onOpenBudgets = { backStack = backStack.push(Screen.Budgets) },
+                onOpenProviderOrder = { backStack = backStack.push(Screen.ProviderOrder) },
+            )
+
+            Screen.ProviderOrder -> ProviderOrderScreen(
+                modifier = Modifier.padding(padding),
+                settings = settings,
             )
 
             Screen.AlertRules -> AlertRulesScreen(

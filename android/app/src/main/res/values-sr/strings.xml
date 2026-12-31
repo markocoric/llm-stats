@@ -324,4 +324,11 @@
     <string name="language">Jezik</string>
     <string name="language_english">Engleski</string>
     <string name="language_serbian">Srpski</string>
+    <!-- Provider order -->
+    <string name="settings_provider_order">Redosled provajdera</string>
+    <string name="settings_provider_order_summary">Prilagodi redosled prikaza provajdera</string>
+    <string name="provider_order_title">Redosled provajdera</string>
+    <string name="provider_order_reset">Vrati podrazumevano</string>
+    <string name="provider_order_move_up">Pomeri gore</string>
+    <string name="provider_order_move_down">Pomeri dole</string>
 </resources>

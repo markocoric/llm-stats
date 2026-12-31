@@ -22,6 +22,7 @@ final class StatusViewModel {
     var preferredAccountID: String
     var alertsEnabled: Bool
     var alertRules: [AlertRule]
+    var providerOrder: [String]
     var launchAtLogin: Bool
 
     // MARK: Server state
@@ -66,6 +67,7 @@ final class StatusViewModel {
         preferredAccountID = AppSettings.preferredAccountID
         alertsEnabled = AppSettings.alertsEnabled
         alertRules = AppSettings.alertRules
+        providerOrder = AppSettings.customProviderOrder
 
         let cachedSummary = AppSettings.cachedSummary()
         summary = cachedSummary
@@ -236,10 +238,10 @@ final class StatusViewModel {
         let accounts = availableAccounts
 
         let grouped = Dictionary(grouping: accounts, by: \.provider)
-        var providers = ProviderCatalog.order.filter { grouped[$0]?.isEmpty == false }
-        providers += grouped.keys
-            .filter { !ProviderCatalog.order.contains($0) }
-            .sorted()
+        var providers = ProviderCatalog.sortedProviders(
+            present: Set(grouped.keys),
+            customOrder: providerOrder
+        )
 
         if let pinned = pinnedProvider,
            let index = providers.firstIndex(of: pinned) {
@@ -464,6 +466,16 @@ final class StatusViewModel {
         lastError = nil
         startPolling()
         return nil
+    }
+
+    func setProviderOrder(_ order: [String]) {
+        AppSettings.customProviderOrder = order
+        providerOrder = order
+    }
+
+    func resetProviderOrder() {
+        AppSettings.resetProviderOrder()
+        providerOrder = []
     }
 
     func openDashboard() {

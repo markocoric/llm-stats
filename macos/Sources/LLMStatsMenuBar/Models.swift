@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // MARK: - Server version
 
@@ -370,6 +371,45 @@ enum ProviderCatalog {
             return "OpenAI Codex"
         default:
             return provider
+        }
+    }
+
+    /// Display ordering: the user's custom order (when non-empty) or `order`,
+    /// with unknown providers sorted last.
+    static func sortedProviders(present: Set<String>, customOrder: [String] = []) -> [String] {
+        let effectiveOrder = customOrder.isEmpty ? order : customOrder
+        let known = effectiveOrder.filter { present.contains($0) }
+        let rest = present.filter { !effectiveOrder.contains($0) }.sorted()
+        return known + rest
+    }
+
+    /// Provider accent, matching the dashboard CSS palette.
+    static func accent(for provider: String) -> Color {
+        switch provider {
+        case "ollama":
+            return Color(red: 0xF9 / 255.0, green: 0x73 / 255.0, blue: 0x16 / 255.0)
+        case "deepseek":
+            return Color(red: 0x3B / 255.0, green: 0x82 / 255.0, blue: 0xF6 / 255.0)
+        case "qwen_token_plan":
+            return Color(red: 0xA8 / 255.0, green: 0x55 / 255.0, blue: 0xF7 / 255.0)
+        case "kimi":
+            return Color(red: 0x63 / 255.0, green: 0x66 / 255.0, blue: 0xF1 / 255.0)
+        case "mimo":
+            return Color(red: 0x0D / 255.0, green: 0x94 / 255.0, blue: 0x88 / 255.0)
+        case "minimax":
+            return Color(red: 0xDB / 255.0, green: 0x27 / 255.0, blue: 0x77 / 255.0)
+        case "zai":
+            return Color(red: 0x16 / 255.0, green: 0xA3 / 255.0, blue: 0x4A / 255.0)
+        case "kimi_coding":
+            return Color(red: 0x4F / 255.0, green: 0x46 / 255.0, blue: 0xE5 / 255.0)
+        case "opencode_go":
+            return Color(red: 0xF4 / 255.0, green: 0x3F / 255.0, blue: 0x5E / 255.0)
+        case "mistral":
+            return Color(red: 0xFF / 255.0, green: 0x82 / 255.0, blue: 0x05 / 255.0)
+        case "openai_codex":
+            return Color(red: 0x10 / 255.0, green: 0xA3 / 255.0, blue: 0x7F / 255.0)
+        default:
+            return Color(red: 0x64 / 255.0, green: 0x74 / 255.0, blue: 0x8B / 255.0)
         }
     }
 

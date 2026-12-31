@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var alertsEnabled = true
     @State private var alertRules: [AlertRule] = []
     @State private var launchAtLogin = false
+    @State private var showProviderOrder = false
 
     @State private var statusMessage: String?
     @State private var statusIsError = false
@@ -53,6 +54,10 @@ struct SettingsView: View {
                     ForEach(MenuBarBadgeMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
+                }
+
+                Button("Provider order…") {
+                    showProviderOrder = true
                 }
 
                 Picker("Pin provider first", selection: $preferredProvider) {
@@ -215,6 +220,9 @@ struct SettingsView: View {
             maxHeight: .infinity
         )
         .onAppear(perform: load)
+        .sheet(isPresented: $showProviderOrder) {
+            ProviderOrderView(model: model)
+        }
     }
 
     private func load() {

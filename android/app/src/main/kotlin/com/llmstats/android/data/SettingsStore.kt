@@ -82,6 +82,8 @@ class SettingsStore(
         val alertRules: List<AlertRule> = emptyList(),
         /** Per-provider spending budgets, one entry per configured provider. */
         val budgets: List<BudgetConfig> = emptyList(),
+        /** Manual provider order; empty means the factory order from [ProviderCatalog]. */
+        val customProviderOrder: List<String> = emptyList(),
     )
 
     val mode: BadgeMode get() = BadgeMode.fromStorageKey(current.badgeMode)
@@ -156,6 +158,14 @@ class SettingsStore(
     /** Replaces the local cache with the budgets returned by the server. */
     fun replaceBudgets(budgets: List<BudgetConfig>) {
         update { settings -> settings.copy(budgets = budgets) }
+    }
+
+    fun setCustomProviderOrder(order: List<String>) {
+        update { it.copy(customProviderOrder = order) }
+    }
+
+    fun resetProviderOrder() {
+        update { it.copy(customProviderOrder = emptyList()) }
     }
 
     /** Interval the scheduler applies, clamped to what WorkManager accepts. */

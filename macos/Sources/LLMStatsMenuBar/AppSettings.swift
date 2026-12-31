@@ -38,6 +38,7 @@ enum AppSettings {
     private static let alertsEnabledKey = "alertsEnabled"
     private static let alertRulesKey = "alertRules.v1"
     private static let budgetsKey = "budgets.v1"
+    private static let customProviderOrderKey = "customProviderOrder"
     private static let cachedSummaryKey = "cachedSummary.v1"
 
     static func registerDefaults() {
@@ -117,6 +118,24 @@ enum AppSettings {
             guard let data = try? JSONEncoder().encode(newValue) else { return }
             UserDefaults.standard.set(data, forKey: budgetsKey)
         }
+    }
+
+    /// Manual provider order; empty means the factory order from `ProviderCatalog`.
+    static var customProviderOrder: [String] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: customProviderOrderKey) else {
+                return []
+            }
+            return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            UserDefaults.standard.set(data, forKey: customProviderOrderKey)
+        }
+    }
+
+    static func resetProviderOrder() {
+        UserDefaults.standard.removeObject(forKey: customProviderOrderKey)
     }
 
     /// Per-provider daily throttle for budget alerts.

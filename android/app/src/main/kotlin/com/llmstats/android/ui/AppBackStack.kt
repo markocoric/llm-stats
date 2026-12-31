@@ -5,7 +5,7 @@ package com.llmstats.android.ui
  * top of [Status] by an account tap, so it gets the platform back affordance
  * like [Settings] and reconfigured [Setup].
  */
-internal enum class Screen { Status, Settings, Setup, History, AlertRules, Budgets, Analytics }
+internal enum class Screen { Status, Settings, Setup, History, AlertRules, Budgets, Analytics, ProviderOrder }
 
 /**
  * Explicit back stack for the single-Activity app.
