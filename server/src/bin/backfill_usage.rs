@@ -8,7 +8,7 @@ use std::str::FromStr;
 
 use anyhow::{Context, Result};
 use llm_stats_server::db::{accounts, daily_usage, snapshots, Database};
-use llm_stats_server::poller::usage_from_remaining;
+use llm_stats_server::poller::{resolve_usage_tokens, usage_from_remaining};
 use llm_stats_server::providers::{self, ProviderKind};
 
 #[tokio::main]
@@ -34,6 +34,8 @@ async fn main() -> Result<()> {
         let mut previous_remaining: Option<f64> = None;
         let mut previous_quotas: BTreeMap<String, Option<f64>> = BTreeMap::new();
         let mut daily_totals: BTreeMap<(String, String), f64> = BTreeMap::new();
+        let mut daily_tokens: BTreeMap<(String, String), i64> = BTreeMap::new();
+        let mut estimated_days: BTreeMap<(String, String), bool> = BTreeMap::new();
 
         for snapshot in snapshots {
             let quotas = kind
@@ -48,9 +50,19 @@ async fn main() -> Result<()> {
                                 let delta = usage_from_remaining(*previous, balance.remaining)
                                     .unwrap_or(0.0);
                                 if delta > 0.0 {
-                                    *daily_totals
-                                        .entry((date.to_string(), balance.quota_type.clone()))
-                                        .or_insert(0.0) += delta;
+                                    let key = (date.to_string(), balance.quota_type.clone());
+                                    *daily_totals.entry(key.clone()).or_insert(0.0) += delta;
+                                    let (tokens, estimated) = resolve_usage_tokens(
+                                        &account.provider,
+                                        delta,
+                                        snapshot.usage_24h_tokens,
+                                    );
+                                    if tokens > 0 {
+                                        *daily_tokens.entry(key.clone()).or_insert(0) += tokens;
+                                    }
+                                    if estimated {
+                                        estimated_days.insert(key, true);
+                                    }
                                 }
                             }
                             previous_quotas.insert(balance.quota_type.clone(), balance.remaining);
@@ -61,9 +73,19 @@ async fn main() -> Result<()> {
                         usage_from_remaining(previous_remaining, Some(current)).unwrap_or(0.0);
                     if delta > 0.0 {
                         if let Some(date) = snapshot.fetched_at.get(..10) {
-                            *daily_totals
-                                .entry((date.to_string(), "primary".to_string()))
-                                .or_insert(0.0) += delta;
+                            let key = (date.to_string(), "primary".to_string());
+                            *daily_totals.entry(key.clone()).or_insert(0.0) += delta;
+                            let (tokens, estimated) = resolve_usage_tokens(
+                                &account.provider,
+                                delta,
+                                snapshot.usage_24h_tokens,
+                            );
+                            if tokens > 0 {
+                                *daily_tokens.entry(key.clone()).or_insert(0) += tokens;
+                            }
+                            if estimated {
+                                estimated_days.insert(key, true);
+                            }
                         }
                     }
                 }
@@ -84,13 +106,18 @@ async fn main() -> Result<()> {
         }
 
         for ((date, quota_type), total) in daily_totals {
-            daily_usage::set_quota_usage_for_date(
+            let key = (date.clone(), quota_type.clone());
+            let tokens = daily_tokens.get(&key).copied().unwrap_or(0);
+            let is_estimated = estimated_days.get(&key).copied().unwrap_or(false);
+            daily_usage::set_quota_usage_for_date_with_tokens(
                 &db,
                 &account.id,
                 &account.provider,
                 Some(&quota_type),
                 &date,
                 total,
+                tokens,
+                is_estimated,
             )
             .await
             .with_context(|| {

@@ -21,9 +21,11 @@ fn usage(provider: &str, date: &str, spend_usd: f64, tokens: i64) -> DailyUsage 
         max_usage_24h_usd: spend_usd,
         total_usage_usd: 0.0,
         max_usage_24h_tokens: tokens,
+        total_tokens: 0,
         input_tokens: 0,
         output_tokens: tokens,
         snapshot_count: 1,
+        is_estimated: false,
         created_at: 0,
     }
 }

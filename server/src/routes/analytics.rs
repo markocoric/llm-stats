@@ -32,6 +32,13 @@ pub struct AnalyticsQuery {
     pub tag: Option<String>,
 }
 
+/// Token count with an estimation flag for clients that render a "≈" marker.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct TokenData {
+    pub count: i64,
+    pub is_estimated: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DailyDataPoint {
     pub date: String,
@@ -39,6 +46,8 @@ pub struct DailyDataPoint {
     pub tokens: i64,
     pub input_tokens: i64,
     pub output_tokens: i64,
+    #[serde(default)]
+    pub is_estimated: bool,
 }
 
 /// Usage for one independently tracked quota type.
@@ -48,6 +57,8 @@ pub struct QuotaUsage {
     pub quota_label: String,
     pub usage_usd: f64,
     pub usage_tokens: i64,
+    #[serde(default)]
+    pub is_estimated: bool,
 }
 
 /// Usage for one provider, broken down by quota type.
@@ -56,6 +67,8 @@ pub struct ProviderUsage {
     pub provider: String,
     pub total_usage_usd: f64,
     pub total_usage_tokens: i64,
+    #[serde(default)]
+    pub tokens: TokenData,
     #[serde(default)]
     pub quotas: Vec<QuotaUsage>,
 }
@@ -84,6 +97,9 @@ pub struct AnalyticsResponse {
     pub total_tokens: i64,
     pub total_input_tokens: i64,
     pub total_output_tokens: i64,
+    /// True when any token total in this response includes USD estimates.
+    #[serde(default)]
+    pub is_estimated: bool,
     /// Total tokens divided by total spend, or `0.0` when there is no spend.
     pub tokens_per_dollar: f64,
     pub daily_data: Vec<DailyDataPoint>,
@@ -130,12 +146,14 @@ pub async fn get_analytics(
     let mut daily_map: BTreeMap<String, DailyDataPoint> = BTreeMap::new();
     let mut provider_map: BTreeMap<String, f64> = BTreeMap::new();
     let mut provider_tokens: BTreeMap<String, i64> = BTreeMap::new();
-    let mut provider_quotas: BTreeMap<String, BTreeMap<String, (f64, i64)>> = BTreeMap::new();
+    let mut provider_estimated: BTreeMap<String, bool> = BTreeMap::new();
+    let mut provider_quotas: BTreeMap<String, BTreeMap<String, (f64, i64, bool)>> = BTreeMap::new();
     let mut tag_map: BTreeMap<String, f64> = BTreeMap::new();
     let mut total_spend = 0.0;
     let mut total_tokens = 0i64;
     let mut total_input_tokens = 0i64;
     let mut total_output_tokens = 0i64;
+    let mut total_estimated = false;
 
     for account in &accounts {
         let records =
@@ -151,29 +169,37 @@ pub async fn get_analytics(
                     tokens: 0,
                     input_tokens: 0,
                     output_tokens: 0,
+                    is_estimated: false,
                 });
             if let Some(sum) = safe_add(entry.spend_usd, spend) {
                 entry.spend_usd = sum;
             }
-            entry.tokens = entry.tokens.saturating_add(record.max_usage_24h_tokens);
+            let record_tokens = record.effective_tokens();
+            entry.tokens = entry.tokens.saturating_add(record_tokens);
             entry.input_tokens = entry.input_tokens.saturating_add(record.input_tokens);
             entry.output_tokens = entry.output_tokens.saturating_add(record.output_tokens);
+            entry.is_estimated = entry.is_estimated || record.is_estimated;
 
             let provider = provider_map.entry(record.provider.clone()).or_insert(0.0);
             if let Some(sum) = safe_add(*provider, spend) {
                 *provider = sum;
             }
             let tokens = provider_tokens.entry(record.provider.clone()).or_insert(0);
-            *tokens = tokens.saturating_add(record.max_usage_24h_tokens);
+            *tokens = tokens.saturating_add(record_tokens);
+            let estimated = provider_estimated
+                .entry(record.provider.clone())
+                .or_insert(false);
+            *estimated = *estimated || record.is_estimated;
             let quota_entry = provider_quotas
                 .entry(record.provider.clone())
                 .or_default()
                 .entry(record.effective_quota_type().to_string())
-                .or_insert((0.0, 0));
+                .or_insert((0.0, 0, false));
             if let Some(sum) = safe_add(quota_entry.0, spend) {
                 quota_entry.0 = sum;
             }
-            quota_entry.1 = quota_entry.1.saturating_add(record.max_usage_24h_tokens);
+            quota_entry.1 = quota_entry.1.saturating_add(record_tokens);
+            quota_entry.2 = quota_entry.2 || record.is_estimated;
 
             if group_by_tag {
                 let tag = tag_map.entry(account.tag.clone()).or_insert(0.0);
@@ -185,9 +211,10 @@ pub async fn get_analytics(
             if let Some(sum) = safe_add(total_spend, spend) {
                 total_spend = sum;
             }
-            total_tokens = total_tokens.saturating_add(record.max_usage_24h_tokens);
+            total_tokens = total_tokens.saturating_add(record_tokens);
             total_input_tokens = total_input_tokens.saturating_add(record.input_tokens);
             total_output_tokens = total_output_tokens.saturating_add(record.output_tokens);
+            total_estimated = total_estimated || record.is_estimated;
         }
     }
 
@@ -195,11 +222,19 @@ pub async fn get_analytics(
 
     let mut provider_usage: Vec<ProviderUsage> = provider_map
         .iter()
-        .map(|(provider, spend)| ProviderUsage {
-            provider: provider.clone(),
-            total_usage_usd: *spend,
-            total_usage_tokens: provider_tokens.get(provider).copied().unwrap_or(0),
-            quotas: build_quota_usage(provider_quotas.get(provider)),
+        .map(|(provider, spend)| {
+            let count = provider_tokens.get(provider).copied().unwrap_or(0);
+            let is_estimated = provider_estimated.get(provider).copied().unwrap_or(false);
+            ProviderUsage {
+                provider: provider.clone(),
+                total_usage_usd: *spend,
+                total_usage_tokens: count,
+                tokens: TokenData {
+                    count,
+                    is_estimated,
+                },
+                quotas: build_quota_usage(provider_quotas.get(provider)),
+            }
         })
         .collect();
     provider_usage.sort_by(|left, right| {
@@ -263,6 +298,7 @@ pub async fn get_analytics(
         total_tokens,
         total_input_tokens,
         total_output_tokens,
+        is_estimated: total_estimated,
         tokens_per_dollar,
         daily_data,
         provider_breakdown,
@@ -271,16 +307,17 @@ pub async fn get_analytics(
     }))
 }
 
-fn build_quota_usage(quotas: Option<&BTreeMap<String, (f64, i64)>>) -> Vec<QuotaUsage> {
+fn build_quota_usage(quotas: Option<&BTreeMap<String, (f64, i64, bool)>>) -> Vec<QuotaUsage> {
     let mut entries: Vec<QuotaUsage> = quotas
         .into_iter()
         .flat_map(|map| map.iter())
-        .filter(|(_, (spend, tokens))| *spend > 0.0 || *tokens > 0)
-        .map(|(quota_type, (spend, tokens))| QuotaUsage {
+        .filter(|(_, (spend, tokens, _))| *spend > 0.0 || *tokens > 0)
+        .map(|(quota_type, (spend, tokens, is_estimated))| QuotaUsage {
             quota_type: quota_type.clone(),
             quota_label: crate::providers::quota_label(quota_type),
             usage_usd: *spend,
             usage_tokens: *tokens,
+            is_estimated: *is_estimated,
         })
         .collect();
     entries.sort_by(|left, right| {

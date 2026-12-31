@@ -1376,9 +1376,13 @@
       Number.isFinite(totalSpend) ? totalSpend : 0,
       'USD',
     );
-    $('#total-tokens-value').textContent = formatCompact(
+    const tokensEstimated = Boolean(data.is_estimated);
+    const totalTokensText = formatCompact(
       Number.isFinite(totalTokens) ? totalTokens : 0,
     );
+    const totalTokensEl = $('#total-tokens-value');
+    totalTokensEl.textContent = tokensEstimated ? `≈ ${totalTokensText}` : totalTokensText;
+    totalTokensEl.title = tokensEstimated ? 'Estimated from USD spend' : '';
 
     renderDailyChart(Array.isArray(data.daily_data) ? data.daily_data : []);
     renderProviderBreakdown(
@@ -1523,9 +1527,12 @@
             `${quota.quota_label || quota.quota_type}: ${formatUnitValue(quota.usage_usd, 'USD')}`,
           ];
           if (Number(quota.usage_tokens) > 0) {
-            parts.push(`${formatCompact(Number(quota.usage_tokens))} tokens`);
+            const tokensLabel = `${formatCompact(Number(quota.usage_tokens))} tokens`;
+            parts.push(quota.is_estimated ? `≈ ${tokensLabel}` : tokensLabel);
           }
-          quotaList.append(el('span', 'provider-quota', parts.join(' · ')));
+          const quotaItem = el('span', 'provider-quota', parts.join(' · '));
+          if (quota.is_estimated) quotaItem.title = 'Estimated from USD spend';
+          quotaList.append(quotaItem);
         }
         entry.append(quotaList);
       }

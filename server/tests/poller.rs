@@ -78,14 +78,14 @@ async fn test_increment_total_usage_sums_deltas() {
     let test_db = test_db().await;
     let account = create_account(&test_db.db, "Cumulative Account").await;
 
-    daily_usage::increment_total_usage(&test_db.db, &account.id, "ollama", None, 3.0)
+    daily_usage::increment_total_usage(&test_db.db, &account.id, "ollama", None, 3.0, 0, false)
         .await
         .expect("first increment");
-    daily_usage::increment_total_usage(&test_db.db, &account.id, "ollama", None, 2.5)
+    daily_usage::increment_total_usage(&test_db.db, &account.id, "ollama", None, 2.5, 0, false)
         .await
         .expect("second increment");
     // Resets and bad readings never subtract from the total.
-    daily_usage::increment_total_usage(&test_db.db, &account.id, "ollama", None, -10.0)
+    daily_usage::increment_total_usage(&test_db.db, &account.id, "ollama", None, -10.0, 0, false)
         .await
         .expect("negative ignored");
 
@@ -109,6 +109,8 @@ async fn test_increment_total_usage_keeps_quota_types_separate() {
         "mistral",
         Some("api_budget"),
         1.5,
+        0,
+        false,
     )
     .await
     .expect("api budget increment");
@@ -118,6 +120,8 @@ async fn test_increment_total_usage_keeps_quota_types_separate() {
         "mistral",
         Some("vibe_budget"),
         4.0,
+        0,
+        false,
     )
     .await
     .expect("vibe budget increment");
@@ -127,6 +131,8 @@ async fn test_increment_total_usage_keeps_quota_types_separate() {
         "mistral",
         Some("api_budget"),
         0.5,
+        0,
+        false,
     )
     .await
     .expect("second api budget increment");

@@ -1,0 +1,106 @@
+//! Reference pricing helpers loaded from `server/pricing.json`.
+//!
+//! Used by the poller and backfill to estimate token usage from USD spend
+//! when the provider does not report token counts explicitly.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+const PRICING_JSON: &str = include_str!("../pricing.json");
+
+/// One provider's reference prices in USD per 1M tokens.
+#[derive(Debug, Clone, Deserialize)]
+struct PricingEntry {
+    avg_input: f64,
+    avg_output: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PricingFile {
+    providers: BTreeMap<String, PricingEntry>,
+}
+
+/// Returns the average reference price per 1M tokens for `provider`, computed
+/// as `(avg_input + avg_output) / 2`.
+///
+/// Returns `None` when the provider is missing from `pricing.json` or when the
+/// configured prices are not finite. A provider with zero prices (for example
+/// local Ollama) yields `Some(0.0)` so callers can distinguish "free" from
+/// "unknown".
+pub fn get_avg_price_per_1m_tokens(provider: &str) -> Option<f64> {
+    let pricing: PricingFile = serde_json::from_str(PRICING_JSON).ok()?;
+    let normalized = provider.trim().to_ascii_lowercase();
+    let key = match normalized.as_str() {
+        "qwen_token_plan" | "qwencloud" => "qwen",
+        "kimi_coding" | "kimi-coding" | "kimi_for_coding" | "kimicoding" | "kimi_code" => "kimi",
+        "openai_codex" | "openai-codex" | "codex" | "chatgpt" => "openai",
+        "openai_api" | "openai-api" | "openai_platform" => "openai",
+        "mimo" | "xiaomi_mimo" => "mimo",
+        "mistral_ai" => "mistral",
+        "zai" | "z_ai" | "zhipu" | "glm" | "bigmodel" | "zai_coding_plan" => "zai",
+        "opencode_go" | "opencode-go" | "opencode" | "zen_go" | "opencodego" => "opencode_go",
+        other => other,
+    };
+    let entry = pricing.providers.get(key)?;
+    let average = (entry.avg_input + entry.avg_output) / 2.0;
+    average.is_finite().then_some(average)
+}
+
+/// Estimates token usage from USD spend using the provider's average price.
+///
+/// Returns `0` when the provider is unknown, the average price is not positive
+/// or the spend is not a finite positive number.
+pub fn estimate_tokens_from_usd(provider: &str, usage_usd: f64) -> i64 {
+    if !usage_usd.is_finite() || usage_usd <= 0.0 {
+        return 0;
+    }
+    match get_avg_price_per_1m_tokens(provider) {
+        Some(avg_price) if avg_price.is_finite() && avg_price > 0.0 => {
+            let tokens = (usage_usd / avg_price) * 1_000_000.0;
+            if tokens.is_finite() && tokens > 0.0 {
+                tokens as i64
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn average_price_uses_input_output_mean() {
+        assert_eq!(get_avg_price_per_1m_tokens("openai"), Some(37.5));
+        assert_eq!(get_avg_price_per_1m_tokens("anthropic"), Some(75.0));
+    }
+
+    #[test]
+    fn known_aliases_resolve_to_pricing_entries() {
+        assert_eq!(get_avg_price_per_1m_tokens("qwen_token_plan"), Some(4.0));
+        assert_eq!(get_avg_price_per_1m_tokens("kimi_coding"), Some(8.0));
+        assert_eq!(get_avg_price_per_1m_tokens("openai_codex"), Some(37.5));
+    }
+
+    #[test]
+    fn unknown_provider_returns_none() {
+        assert_eq!(get_avg_price_per_1m_tokens("unknown-provider"), None);
+    }
+
+    #[test]
+    fn zero_price_provider_is_free_not_unknown() {
+        assert_eq!(get_avg_price_per_1m_tokens("ollama"), Some(0.0));
+        assert_eq!(estimate_tokens_from_usd("ollama", 10.0), 0);
+    }
+
+    #[test]
+    fn estimates_tokens_from_usd() {
+        // openai average = 37.5 USD per 1M tokens; 3.75 USD -> 100_000 tokens.
+        assert_eq!(estimate_tokens_from_usd("openai", 3.75), 100_000);
+        assert_eq!(estimate_tokens_from_usd("unknown", 3.75), 0);
+        assert_eq!(estimate_tokens_from_usd("openai", 0.0), 0);
+    }
+}

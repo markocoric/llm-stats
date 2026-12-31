@@ -529,12 +529,28 @@ async fn analytics_endpoint_returns_per_quota_breakdown() {
     .await
     .expect("create account");
 
-    daily_usage::increment_total_usage(&test.db, &account.id, "mistral", Some("api_budget"), 3.0)
-        .await
-        .expect("api budget");
-    daily_usage::increment_total_usage(&test.db, &account.id, "mistral", Some("vibe_budget"), 2.0)
-        .await
-        .expect("vibe budget");
+    daily_usage::increment_total_usage(
+        &test.db,
+        &account.id,
+        "mistral",
+        Some("api_budget"),
+        3.0,
+        0,
+        false,
+    )
+    .await
+    .expect("api budget");
+    daily_usage::increment_total_usage(
+        &test.db,
+        &account.id,
+        "mistral",
+        Some("vibe_budget"),
+        2.0,
+        0,
+        false,
+    )
+    .await
+    .expect("vibe budget");
 
     let auth = format!("Bearer {TEST_TOKEN}");
     let (status, _, body) = send(

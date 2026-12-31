@@ -6,8 +6,8 @@ use libsql::params;
 use super::{Database, DbError};
 
 const DAILY_USAGE_COLUMNS: &str = "id, account_id, provider, date, quota_type, \
-     max_usage_24h_usd, total_usage_usd, max_usage_24h_tokens, input_tokens, \
-     output_tokens, snapshot_count, created_at";
+     max_usage_24h_usd, total_usage_usd, max_usage_24h_tokens, total_tokens, input_tokens, \
+     output_tokens, snapshot_count, is_estimated, created_at";
 
 /// Quota type used for rows written before per-quota tracking existed.
 pub const PRIMARY_QUOTA_TYPE: &str = "primary";
@@ -25,9 +25,13 @@ pub struct DailyUsage {
     /// Sum of every positive drop in remaining quota observed during the day.
     pub total_usage_usd: f64,
     pub max_usage_24h_tokens: i64,
+    /// Sum of token usage observed during the day (actual or estimated).
+    pub total_tokens: i64,
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub snapshot_count: i64,
+    /// True when this row's tokens include values estimated from USD spend.
+    pub is_estimated: bool,
     pub created_at: i64,
 }
 
@@ -39,6 +43,17 @@ impl DailyUsage {
             self.total_usage_usd
         } else {
             self.max_usage_24h_usd
+        }
+    }
+
+    /// Token total for the day, preferring the cumulative total and falling
+    /// back to the legacy max reading for rows written before the total was
+    /// tracked.
+    pub fn effective_tokens(&self) -> i64 {
+        if self.total_tokens > 0 {
+            self.total_tokens
+        } else {
+            self.max_usage_24h_tokens
         }
     }
 
@@ -63,8 +78,33 @@ pub async fn upsert_daily_usage(
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
 ) -> Result<(), DbError> {
+    upsert_daily_usage_with_estimation(
+        db,
+        account_id,
+        provider,
+        usage_24h_usd,
+        usage_24h_tokens,
+        input_tokens,
+        output_tokens,
+        false,
+    )
+    .await
+}
+
+/// Same as [`upsert_daily_usage`] but records whether the tokens were
+/// estimated from USD spend.
+pub async fn upsert_daily_usage_with_estimation(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    usage_24h_usd: Option<f64>,
+    usage_24h_tokens: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    is_estimated: bool,
+) -> Result<(), DbError> {
     let today = Utc::now().format("%Y-%m-%d").to_string();
-    upsert_daily_usage_for_date(
+    upsert_daily_usage_for_date_with_estimation(
         db,
         account_id,
         provider,
@@ -73,6 +113,7 @@ pub async fn upsert_daily_usage(
         usage_24h_tokens,
         input_tokens,
         output_tokens,
+        is_estimated,
     )
     .await
 }
@@ -93,6 +134,33 @@ pub async fn upsert_daily_usage_for_date(
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
 ) -> Result<(), DbError> {
+    upsert_daily_usage_for_date_with_estimation(
+        db,
+        account_id,
+        provider,
+        date,
+        usage_24h_usd,
+        usage_24h_tokens,
+        input_tokens,
+        output_tokens,
+        false,
+    )
+    .await
+}
+
+/// Same as [`upsert_daily_usage_for_date`] but carries the estimation flag.
+#[allow(clippy::too_many_arguments)]
+pub async fn upsert_daily_usage_for_date_with_estimation(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    date: &str,
+    usage_24h_usd: Option<f64>,
+    usage_24h_tokens: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    is_estimated: bool,
+) -> Result<(), DbError> {
     let now = Utc::now().timestamp_millis();
     let usage_usd = usage_24h_usd
         .filter(|value| value.is_finite())
@@ -111,8 +179,9 @@ pub async fn upsert_daily_usage_for_date(
         .execute(
             "INSERT INTO daily_usage \
              (id, account_id, provider, date, quota_type, max_usage_24h_usd, \
-              max_usage_24h_tokens, input_tokens, output_tokens, snapshot_count, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) \
+              max_usage_24h_tokens, input_tokens, output_tokens, is_estimated, \
+              snapshot_count, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) \
              ON CONFLICT(account_id, date, quota_type) DO UPDATE SET \
                 provider = excluded.provider, \
                 max_usage_24h_usd = MAX(daily_usage.max_usage_24h_usd, excluded.max_usage_24h_usd), \
@@ -121,6 +190,7 @@ pub async fn upsert_daily_usage_for_date(
                     + COALESCE(excluded.input_tokens, 0), \
                 output_tokens = COALESCE(daily_usage.output_tokens, 0) \
                     + COALESCE(excluded.output_tokens, 0), \
+                is_estimated = MAX(COALESCE(daily_usage.is_estimated, 0), excluded.is_estimated), \
                 snapshot_count = COALESCE(daily_usage.snapshot_count, 0) + 1",
             params![
                 format!("{account_id}-{date}-{PRIMARY_QUOTA_TYPE}"),
@@ -132,6 +202,7 @@ pub async fn upsert_daily_usage_for_date(
                 usage_tokens,
                 split_input,
                 split_output,
+                if is_estimated { 1 } else { 0 },
                 now,
             ],
         )
@@ -141,15 +212,30 @@ pub async fn upsert_daily_usage_for_date(
 }
 
 /// Adds a positive usage delta to today's cumulative total for a quota type.
+///
+/// `usage_tokens` is the matching token delta (actual or estimated from USD);
+/// `is_estimated` marks the row when tokens were derived from spend.
 pub async fn increment_total_usage(
     db: &Database,
     account_id: &str,
     provider: &str,
     quota_type: Option<&str>,
     usage_usd: f64,
+    usage_tokens: i64,
+    is_estimated: bool,
 ) -> Result<(), DbError> {
     let today = Utc::now().format("%Y-%m-%d").to_string();
-    increment_quota_usage_for_date(db, account_id, provider, quota_type, &today, usage_usd).await
+    increment_quota_usage_for_date_with_tokens(
+        db,
+        account_id,
+        provider,
+        quota_type,
+        &today,
+        usage_usd,
+        usage_tokens,
+        is_estimated,
+    )
+    .await
 }
 
 /// Adds a positive usage delta to the primary quota's cumulative total for an
@@ -162,6 +248,30 @@ pub async fn increment_total_usage_for_date(
     usage_usd: f64,
 ) -> Result<(), DbError> {
     increment_quota_usage_for_date(db, account_id, provider, None, date, usage_usd).await
+}
+
+/// Adds a positive usage delta plus token delta to the primary quota for an
+/// explicit date.
+pub async fn increment_total_usage_for_date_with_tokens(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    date: &str,
+    usage_usd: f64,
+    usage_tokens: i64,
+    is_estimated: bool,
+) -> Result<(), DbError> {
+    increment_quota_usage_for_date_with_tokens(
+        db,
+        account_id,
+        provider,
+        None,
+        date,
+        usage_usd,
+        usage_tokens,
+        is_estimated,
+    )
+    .await
 }
 
 /// Adds a positive usage delta to a quota's cumulative total for an explicit
@@ -177,7 +287,32 @@ pub async fn increment_quota_usage_for_date(
     date: &str,
     usage_usd: f64,
 ) -> Result<(), DbError> {
-    if !usage_usd.is_finite() || usage_usd <= 0.0 {
+    increment_quota_usage_for_date_with_tokens(
+        db, account_id, provider, quota_type, date, usage_usd, 0, false,
+    )
+    .await
+}
+
+/// Same as [`increment_quota_usage_for_date`] but also accumulates tokens and
+/// records whether those tokens were estimated.
+#[allow(clippy::too_many_arguments)]
+pub async fn increment_quota_usage_for_date_with_tokens(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    quota_type: Option<&str>,
+    date: &str,
+    usage_usd: f64,
+    usage_tokens: i64,
+    is_estimated: bool,
+) -> Result<(), DbError> {
+    let usage_usd = if usage_usd.is_finite() && usage_usd > 0.0 {
+        usage_usd
+    } else {
+        0.0
+    };
+    let usage_tokens = usage_tokens.max(0);
+    if usage_usd <= 0.0 && usage_tokens == 0 {
         return Ok(());
     }
     let quota_type = normalize_quota_type(quota_type);
@@ -185,12 +320,16 @@ pub async fn increment_quota_usage_for_date(
     db.conn()
         .execute(
             "INSERT INTO daily_usage \
-             (id, account_id, provider, date, quota_type, total_usage_usd, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             (id, account_id, provider, date, quota_type, total_usage_usd, \
+              total_tokens, is_estimated, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT(account_id, date, quota_type) DO UPDATE SET \
                 provider = excluded.provider, \
                 total_usage_usd = COALESCE(daily_usage.total_usage_usd, 0) \
-                    + excluded.total_usage_usd",
+                    + excluded.total_usage_usd, \
+                total_tokens = COALESCE(daily_usage.total_tokens, 0) \
+                    + excluded.total_tokens, \
+                is_estimated = MAX(COALESCE(daily_usage.is_estimated, 0), excluded.is_estimated)",
             params![
                 format!("{account_id}-{date}-{quota_type}"),
                 account_id.to_string(),
@@ -198,6 +337,8 @@ pub async fn increment_quota_usage_for_date(
                 date.to_string(),
                 quota_type.to_string(),
                 usage_usd,
+                usage_tokens,
+                if is_estimated { 1 } else { 0 },
                 now,
             ],
         )
@@ -227,21 +368,51 @@ pub async fn set_quota_usage_for_date(
     date: &str,
     total_usage_usd: f64,
 ) -> Result<(), DbError> {
+    set_quota_usage_for_date_with_tokens(
+        db,
+        account_id,
+        provider,
+        quota_type,
+        date,
+        total_usage_usd,
+        0,
+        false,
+    )
+    .await
+}
+
+/// Replaces the cumulative total plus token total for one quota type on an
+/// explicit date.
+#[allow(clippy::too_many_arguments)]
+pub async fn set_quota_usage_for_date_with_tokens(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    quota_type: Option<&str>,
+    date: &str,
+    total_usage_usd: f64,
+    total_tokens: i64,
+    is_estimated: bool,
+) -> Result<(), DbError> {
     let total = if total_usage_usd.is_finite() && total_usage_usd > 0.0 {
         total_usage_usd
     } else {
         0.0
     };
+    let tokens = total_tokens.max(0);
     let quota_type = normalize_quota_type(quota_type);
     let now = Utc::now().timestamp_millis();
     db.conn()
         .execute(
             "INSERT INTO daily_usage \
-             (id, account_id, provider, date, quota_type, total_usage_usd, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             (id, account_id, provider, date, quota_type, total_usage_usd, \
+              total_tokens, is_estimated, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT(account_id, date, quota_type) DO UPDATE SET \
                 provider = excluded.provider, \
-                total_usage_usd = excluded.total_usage_usd",
+                total_usage_usd = excluded.total_usage_usd, \
+                total_tokens = excluded.total_tokens, \
+                is_estimated = excluded.is_estimated",
             params![
                 format!("{account_id}-{date}-{quota_type}"),
                 account_id.to_string(),
@@ -249,6 +420,8 @@ pub async fn set_quota_usage_for_date(
                 date.to_string(),
                 quota_type.to_string(),
                 total,
+                tokens,
+                if is_estimated { 1 } else { 0 },
                 now,
             ],
         )
@@ -323,10 +496,12 @@ fn row_to_daily_usage(row: &libsql::Row) -> Result<DailyUsage, DbError> {
         max_usage_24h_usd: row.get(5)?,
         total_usage_usd: row.get(6)?,
         max_usage_24h_tokens: row.get(7)?,
-        input_tokens: row.get(8)?,
-        output_tokens: row.get(9)?,
-        snapshot_count: row.get(10)?,
-        created_at: row.get(11)?,
+        total_tokens: row.get(8)?,
+        input_tokens: row.get(9)?,
+        output_tokens: row.get(10)?,
+        snapshot_count: row.get(11)?,
+        is_estimated: row.get::<i64>(12)? != 0,
+        created_at: row.get(13)?,
     })
 }
 

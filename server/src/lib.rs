@@ -15,6 +15,7 @@ pub mod error;
 pub mod export;
 pub mod model_breakdown;
 pub mod poller;
+pub mod pricing;
 pub mod providers;
 pub mod routes;
 pub mod state;

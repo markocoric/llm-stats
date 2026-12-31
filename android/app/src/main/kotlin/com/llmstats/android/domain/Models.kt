@@ -38,6 +38,8 @@ data class AnalyticsResponse(
     @SerialName("total_tokens") val totalTokens: Long = 0,
     @SerialName("total_input_tokens") val totalInputTokens: Long = 0,
     @SerialName("total_output_tokens") val totalOutputTokens: Long = 0,
+    /** True when token totals include values estimated from USD spend. */
+    @SerialName("is_estimated") val isEstimated: Boolean = false,
     @SerialName("tokens_per_dollar") val tokensPerDollar: Double = 0.0,
     @SerialName("daily_data") val dailyData: List<DailyDataPoint> = emptyList(),
     @SerialName("provider_breakdown") val providerBreakdown: List<ProviderBreakdown> = emptyList(),
@@ -54,6 +56,7 @@ data class QuotaUsage(
     @SerialName("quota_label") val quotaLabel: String = "",
     @SerialName("usage_usd") val usageUsd: Double = 0.0,
     @SerialName("usage_tokens") val usageTokens: Long = 0,
+    @SerialName("is_estimated") val isEstimated: Boolean = false,
 )
 
 /** One account tag's share of spend. */
@@ -72,6 +75,7 @@ data class DailyDataPoint(
     val tokens: Long = 0,
     @SerialName("input_tokens") val inputTokens: Long = 0,
     @SerialName("output_tokens") val outputTokens: Long = 0,
+    @SerialName("is_estimated") val isEstimated: Boolean = false,
 )
 
 /** One provider's share of spend in the selected analytics range. */
@@ -140,7 +144,15 @@ data class ProviderUsage(
     /** Analytics-range totals; defaulted for older payloads and summary rows. */
     @SerialName("total_usage_usd") val totalUsageUsd: Double = 0.0,
     @SerialName("total_usage_tokens") val totalUsageTokens: Long = 0,
+    val tokens: TokenData = TokenData(),
     val quotas: List<QuotaUsage> = emptyList(),
+)
+
+/** Token count paired with an estimation flag. */
+@Serializable
+data class TokenData(
+    val count: Long = 0,
+    @SerialName("is_estimated") val isEstimated: Boolean = false,
 )
 
 /** A server-evaluated budget whose spend has reached the configured amount. */

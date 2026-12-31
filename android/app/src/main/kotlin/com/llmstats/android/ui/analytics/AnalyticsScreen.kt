@@ -254,7 +254,10 @@ private fun TotalSpend(response: AnalyticsResponse) {
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = stringResource(R.string.analytics_tokens_count, Format.compactTokens(response.totalTokens)),
+                    text = stringResource(
+                        R.string.analytics_tokens_count,
+                        tokenText(response.totalTokens, response.isEstimated),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -301,7 +304,7 @@ private fun TokenSummary(response: AnalyticsResponse) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = Format.compactTokens(response.totalTokens),
+                text = tokenText(response.totalTokens, response.isEstimated),
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
             )
@@ -328,6 +331,12 @@ private fun TokenSummary(response: AnalyticsResponse) {
             }
         }
     }
+}
+
+/** Prefixes a compact token count with an approximation marker when estimated. */
+private fun tokenText(tokens: Long, isEstimated: Boolean): String {
+    val formatted = Format.compactTokens(tokens)
+    return if (isEstimated) "≈ $formatted" else formatted
 }
 
 @Composable
@@ -545,7 +554,7 @@ private fun QuotaCard(quota: QuotaUsage) {
                 Text(
                     text = stringResource(
                         R.string.analytics_tokens_count,
-                        Format.compactTokens(quota.usageTokens),
+                        tokenText(quota.usageTokens, quota.isEstimated),
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

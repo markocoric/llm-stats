@@ -19,6 +19,7 @@ use crate::db::accounts::{self, Account};
 use crate::db::daily_usage;
 use crate::db::snapshots::{self, NewSnapshot, STATUS_ERROR, STATUS_OK};
 use crate::db::{self, Database};
+use crate::pricing;
 use crate::providers::{self, ProviderKind, Unit};
 
 /// Maximum number of provider calls in flight at once.
@@ -73,6 +74,24 @@ pub fn quota_usage_deltas(
             (delta > 0.0).then_some((balance.quota_type, delta))
         })
         .collect()
+}
+
+/// Resolves the token delta to record for a positive USD spend delta.
+///
+/// Actual token readings take precedence. When the provider did not report
+/// tokens, the delta is estimated from USD spend using `pricing.json`. The
+/// boolean is `true` only when the returned tokens are an estimate.
+pub fn resolve_usage_tokens(
+    provider: &str,
+    usage_usd: f64,
+    actual_tokens: Option<i64>,
+) -> (i64, bool) {
+    let actual = actual_tokens.unwrap_or(0).max(0);
+    if actual > 0 {
+        return (actual, false);
+    }
+    let estimated = pricing::estimate_tokens_from_usd(provider, usage_usd).max(0);
+    (estimated, estimated > 0)
 }
 
 /// Outcome of an on-demand refresh request.
@@ -307,12 +326,19 @@ impl Poller {
                 if quota_deltas.is_empty() {
                     let remaining_drop_usd = derived_usage_24h_usd.unwrap_or(0.0);
                     if remaining_drop_usd > 0.0 {
+                        let (tokens, is_estimated) = resolve_usage_tokens(
+                            &account.provider,
+                            remaining_drop_usd,
+                            snapshot.usage_24h_tokens,
+                        );
                         if let Err(error) = daily_usage::increment_total_usage(
                             &self.db,
                             &account.id,
                             &account.provider,
                             None,
                             remaining_drop_usd,
+                            tokens,
+                            is_estimated,
                         )
                         .await
                         {
@@ -325,12 +351,19 @@ impl Poller {
                     }
                 } else {
                     for (quota_type, delta) in quota_deltas {
+                        let (tokens, is_estimated) = resolve_usage_tokens(
+                            &account.provider,
+                            delta,
+                            snapshot.usage_24h_tokens,
+                        );
                         if let Err(error) = daily_usage::increment_total_usage(
                             &self.db,
                             &account.id,
                             &account.provider,
                             Some(&quota_type),
                             delta,
+                            tokens,
+                            is_estimated,
                         )
                         .await
                         {
@@ -343,14 +376,30 @@ impl Poller {
                         }
                     }
                 }
-                if let Err(error) = daily_usage::upsert_daily_usage(
+                let (aggregate_tokens, aggregate_estimated) = match snapshot.usage_24h_tokens {
+                    Some(tokens) => (Some(tokens.max(0)), false),
+                    None => {
+                        let estimated = pricing::estimate_tokens_from_usd(
+                            &account.provider,
+                            snapshot.usage_24h_usd.unwrap_or(0.0),
+                        );
+                        ((estimated > 0).then_some(estimated), estimated > 0)
+                    }
+                };
+                let (split_input, split_output) = if aggregate_estimated {
+                    (None, None)
+                } else {
+                    (normalized.input_tokens, normalized.output_tokens)
+                };
+                if let Err(error) = daily_usage::upsert_daily_usage_with_estimation(
                     &self.db,
                     &account.id,
                     &account.provider,
                     snapshot.usage_24h_usd,
-                    snapshot.usage_24h_tokens,
-                    normalized.input_tokens,
-                    normalized.output_tokens,
+                    aggregate_tokens,
+                    split_input,
+                    split_output,
+                    aggregate_estimated,
                 )
                 .await
                 {
