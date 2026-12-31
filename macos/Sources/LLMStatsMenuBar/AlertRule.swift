@@ -41,6 +41,12 @@ struct TriggeredAlert: Sendable {
     let rule: AlertRule
 }
 
+/// Result of choosing between server-evaluated and locally evaluated alerts.
+struct AlertEvaluation: Sendable {
+    let serverAlerts: [ActiveAlert]
+    let localAlerts: [TriggeredAlert]
+}
+
 /// Pure evaluation of smart alert rules against a fresh summary.
 ///
 /// Non-recurring quota rules are re-armed by a 24-hour cooldown after firing, so
@@ -52,6 +58,22 @@ enum AlertEvaluator {
 
     static func nowMillis(_ date: Date = Date()) -> Int64 {
         Int64(date.timeIntervalSince1970 * 1000)
+    }
+
+    /// Prefers the server's `active_alerts` when present; older servers omit
+    /// the field and fall back to local rule evaluation.
+    static func evaluate(
+        summary: Summary,
+        rules: [AlertRule],
+        now: Int64
+    ) -> AlertEvaluation {
+        if !summary.activeAlerts.isEmpty {
+            return AlertEvaluation(serverAlerts: summary.activeAlerts, localAlerts: [])
+        }
+        return AlertEvaluation(
+            serverAlerts: [],
+            localAlerts: triggeredAlerts(summary: summary, rules: rules, now: now)
+        )
     }
 
     static func triggeredAlerts(

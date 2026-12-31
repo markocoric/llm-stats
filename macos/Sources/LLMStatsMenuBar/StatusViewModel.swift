@@ -539,7 +539,8 @@ final class StatusViewModel {
             totalsByCurrency: existing.totalsByCurrency,
             hasWarnings: existing.hasWarnings,
             accounts: existing.accounts,
-            badgeText: nil
+            badgeText: nil,
+            activeAlerts: existing.activeAlerts
         )
         summary = stripped
         AppSettings.saveCachedSummary(stripped)
@@ -557,11 +558,26 @@ final class StatusViewModel {
         guard alertsEnabled else { return }
 
         let currentRules = alertRules
-        let triggered = AlertEvaluator.triggeredAlerts(
+        let evaluation = AlertEvaluator.evaluate(
             summary: summary,
             rules: currentRules,
             now: AlertEvaluator.nowMillis()
         )
+
+        if !evaluation.serverAlerts.isEmpty {
+            let day = Self.alertDay()
+            for alert in evaluation.serverAlerts {
+                guard let account = summary.accounts.first(where: { $0.id == alert.accountID }) else {
+                    continue
+                }
+                if AppSettings.serverAlertPosted(ruleID: alert.ruleID, on: day) { continue }
+                AlertNotifier.shared.post(account: account, alert: alert)
+                AppSettings.markServerAlertPosted(ruleID: alert.ruleID, on: day)
+            }
+            return
+        }
+
+        let triggered = evaluation.localAlerts
         guard !triggered.isEmpty else { return }
 
         var updated = currentRules
@@ -573,6 +589,12 @@ final class StatusViewModel {
         }
         alertRules = updated
         AppSettings.alertRules = updated
+    }
+
+    private static func alertDay(_ date: Date = Date()) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        return formatter.string(from: date)
     }
 
     private func message(for error: Error) -> String {

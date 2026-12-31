@@ -15,6 +15,7 @@ import com.llmstats.android.container
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.ActiveAlert
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.Format
@@ -141,6 +142,19 @@ object AlertNotifier {
             provider = account.provider,
             title = title,
             body = alertBody(account, rule),
+        )
+    }
+
+    /** Posts one server-evaluated active alert using its pre-rendered message. */
+    fun postServerAlert(context: Context, account: AccountSummary, alert: ActiveAlert) {
+        val provider = ProviderCatalog.title(account.provider)
+        postAlertNotification(
+            context = context,
+            id = 3000 + (alert.ruleId.hashCode() and 0x3FFF),
+            account = account,
+            provider = account.provider,
+            title = account.label.ifBlank { provider },
+            body = alert.message,
         )
     }
 

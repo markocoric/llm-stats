@@ -105,6 +105,19 @@ enum AppSettings {
         }
     }
 
+    /// Per-rule daily throttle for server-evaluated active alerts.
+    static func serverAlertPosted(ruleID: String, on day: String) -> Bool {
+        UserDefaults.standard.string(forKey: serverAlertKey(ruleID)) == day
+    }
+
+    static func markServerAlertPosted(ruleID: String, on day: String) {
+        UserDefaults.standard.set(day, forKey: serverAlertKey(ruleID))
+    }
+
+    private static func serverAlertKey(_ ruleID: String) -> String {
+        "llmstats.serverAlert.\(ruleID)"
+    }
+
     // MARK: Development overrides
     //
     // These are useful when running the app from a terminal against a local

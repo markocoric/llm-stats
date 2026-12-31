@@ -2,6 +2,27 @@ import Foundation
 
 // MARK: - API models (server contract /api/v1/summary)
 
+/// A server-evaluated alert rule that is currently firing.
+struct ActiveAlert: Codable, Identifiable, Equatable, Sendable {
+    let ruleID: String
+    let accountID: String
+    let ruleType: String
+    let threshold: Double
+    let currentValue: Double
+    let message: String
+
+    var id: String { ruleID }
+
+    enum CodingKeys: String, CodingKey {
+        case ruleID = "rule_id"
+        case accountID = "account_id"
+        case ruleType = "rule_type"
+        case threshold
+        case currentValue = "current_value"
+        case message
+    }
+}
+
 struct Summary: Codable, Sendable {
     let generatedAt: String
     let totalsByCurrency: [String: Double]
@@ -9,19 +30,34 @@ struct Summary: Codable, Sendable {
     let accounts: [AccountSummary]
     /// Server-rendered badge for the requested mode; nil on older servers.
     let badgeText: String?
+    /// Alerts currently active on the server; empty on older servers so the
+    /// client falls back to local evaluation.
+    let activeAlerts: [ActiveAlert]
 
     init(
         generatedAt: String,
         totalsByCurrency: [String: Double],
         hasWarnings: Bool,
         accounts: [AccountSummary],
-        badgeText: String? = nil
+        badgeText: String? = nil,
+        activeAlerts: [ActiveAlert] = []
     ) {
         self.generatedAt = generatedAt
         self.totalsByCurrency = totalsByCurrency
         self.hasWarnings = hasWarnings
         self.accounts = accounts
         self.badgeText = badgeText
+        self.activeAlerts = activeAlerts
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        generatedAt = try container.decode(String.self, forKey: .generatedAt)
+        totalsByCurrency = try container.decode([String: Double].self, forKey: .totalsByCurrency)
+        hasWarnings = try container.decode(Bool.self, forKey: .hasWarnings)
+        accounts = try container.decode([AccountSummary].self, forKey: .accounts)
+        badgeText = try container.decodeIfPresent(String.self, forKey: .badgeText)
+        activeAlerts = try container.decodeIfPresent([ActiveAlert].self, forKey: .activeAlerts) ?? []
     }
 
     enum CodingKeys: String, CodingKey {
@@ -30,6 +66,7 @@ struct Summary: Codable, Sendable {
         case hasWarnings = "has_warnings"
         case accounts
         case badgeText = "badge_text"
+        case activeAlerts = "active_alerts"
     }
 }
 

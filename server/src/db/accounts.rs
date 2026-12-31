@@ -198,6 +198,12 @@ pub async fn delete(db: &Database, id: &str) -> Result<bool, DbError> {
         )
         .await?;
     db.conn()
+        .execute(
+            "DELETE FROM alert_rules WHERE account_id = ?",
+            params![id.to_string()],
+        )
+        .await?;
+    db.conn()
         .execute("DELETE FROM accounts WHERE id = ?", params![id.to_string()])
         .await?;
     Ok(true)

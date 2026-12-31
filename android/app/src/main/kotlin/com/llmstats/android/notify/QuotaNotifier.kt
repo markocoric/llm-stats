@@ -19,6 +19,7 @@ import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
+import com.llmstats.android.domain.ActiveAlert
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.Badge
@@ -28,6 +29,8 @@ import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import com.llmstats.android.ui.MainActivity
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** One short row in the expanded notification. */
 internal data class ExpandedRow(
@@ -44,6 +47,17 @@ internal enum class RowKind { ACCOUNT, STATUS, MORE }
 internal data class TriggeredAlert(
     val account: AccountSummary,
     val rule: AlertRule,
+)
+
+/**
+ * Result of choosing between server-evaluated and locally evaluated alerts.
+ *
+ * Exactly one list is non-empty in normal use: when the server includes
+ * `active_alerts`, those are authoritative and local rules are skipped.
+ */
+internal data class AlertEvaluation(
+    val serverAlerts: List<ActiveAlert>,
+    val localAlerts: List<TriggeredAlert>,
 )
 
 /**
@@ -157,13 +171,52 @@ object QuotaNotifier {
         if (budgets.isNotEmpty()) {
             BudgetChecker.notifyExceeded(context, summary, budgets)
         }
-        val triggered = triggeredAlerts(summary, rules, now)
+        val evaluation = evaluateAlerts(summary, rules, now)
+        if (evaluation.serverAlerts.isNotEmpty()) {
+            notifyServerAlerts(context, summary, evaluation.serverAlerts)
+            return emptyList()
+        }
+        val triggered = evaluation.localAlerts
         if (triggered.isEmpty()) return emptyList()
 
         for (alert in triggered) {
             AlertNotifier.postRuleAlert(context, alert.account, alert.rule)
         }
         return triggered.map { it.rule }
+    }
+
+    /**
+     * Prefers the server's `active_alerts` when present; older servers omit the
+     * field and fall back to local rule evaluation.
+     */
+    internal fun evaluateAlerts(
+        summary: Summary,
+        rules: List<AlertRule>,
+        now: Long,
+    ): AlertEvaluation {
+        if (summary.activeAlerts.isNotEmpty()) {
+            return AlertEvaluation(serverAlerts = summary.activeAlerts, localAlerts = emptyList())
+        }
+        return AlertEvaluation(
+            serverAlerts = emptyList(),
+            localAlerts = triggeredAlerts(summary, rules, now),
+        )
+    }
+
+    private fun notifyServerAlerts(
+        context: Context,
+        summary: Summary,
+        alerts: List<ActiveAlert>,
+    ) {
+        val store = context.container.alertLog
+        val today = LocalDate.now(ZoneId.systemDefault()).toString()
+        for (alert in alerts) {
+            val key = "server:${alert.ruleId}"
+            if (store.alertedOn(key, today)) continue
+            val account = summary.accounts.firstOrNull { it.id == alert.accountId } ?: continue
+            AlertNotifier.postServerAlert(context, account, alert)
+            store.markAlerted(key, today)
+        }
     }
 
     /**

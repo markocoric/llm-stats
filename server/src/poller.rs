@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
+use crate::alerts;
 use crate::config::Config;
 use crate::crypto::SecretCipher;
 use crate::db::accounts::{self, Account};
@@ -210,8 +211,8 @@ impl Poller {
             limit_total: normalized.limit_total,
             used: normalized.used,
             secondary_balance: normalized.secondary_balance,
-            secondary_label: normalized.secondary_label,
-            reset_at: normalized.reset_at,
+            secondary_label: normalized.secondary_label.clone(),
+            reset_at: normalized.reset_at.clone(),
             usage_24h_usd: normalized.usage_24h_usd,
             usage_24h_tokens: normalized.usage_24h_tokens,
             raw_json: normalized.raw_json.to_string(),
@@ -226,6 +227,24 @@ impl Poller {
                     remaining = ?snapshot.remaining,
                     "snapshot stored"
                 );
+                match alerts::evaluate_alerts(&self.db, &account.id, &normalized).await {
+                    Ok(triggered) => {
+                        if !triggered.is_empty() {
+                            tracing::info!(
+                                account_id = %account.id,
+                                alerts = triggered.len(),
+                                "alerts triggered"
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            account_id = %account.id,
+                            %error,
+                            "failed to evaluate alert rules"
+                        );
+                    }
+                }
                 true
             }
             Err(error) => {

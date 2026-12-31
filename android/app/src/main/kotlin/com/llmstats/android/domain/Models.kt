@@ -20,6 +20,22 @@ data class Summary(
     val accounts: List<AccountSummary> = emptyList(),
     /** Server-computed badge for the requested mode; null on older servers. */
     @SerialName("badge_text") val badgeText: String? = null,
+    /**
+     * Alerts currently active on the server. Empty on older servers, in which
+     * case the client falls back to evaluating its local rules.
+     */
+    @SerialName("active_alerts") val activeAlerts: List<ActiveAlert> = emptyList(),
+)
+
+/** A server-evaluated alert rule that is currently firing. */
+@Serializable
+data class ActiveAlert(
+    @SerialName("rule_id") val ruleId: String = "",
+    @SerialName("account_id") val accountId: String = "",
+    @SerialName("rule_type") val ruleType: String = "",
+    val threshold: Double = 0.0,
+    @SerialName("current_value") val currentValue: Double = 0.0,
+    val message: String = "",
 )
 
 @Serializable

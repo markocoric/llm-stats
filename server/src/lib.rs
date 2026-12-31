@@ -4,6 +4,7 @@
 //! database, provider and routing layers can be exercised from integration
 //! tests without spawning a server process.
 
+pub mod alerts;
 pub mod auth;
 pub mod config;
 pub mod crypto;

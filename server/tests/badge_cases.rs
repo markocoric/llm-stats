@@ -127,6 +127,7 @@ impl From<SummaryFixture> for SummaryResponse {
                 .map(AccountView::from)
                 .collect(),
             badge_text: None,
+            active_alerts: Vec::new(),
         }
     }
 }

@@ -45,6 +45,26 @@ final class AlertNotifier {
         UNUserNotificationCenter.current().add(request)
     }
 
+    /// Posts one server-evaluated active alert using its pre-rendered message.
+    func post(account: AccountSummary, alert: ActiveAlert) {
+        guard isBundled else { return }
+        requestAuthorizationIfNeeded()
+
+        let content = UNMutableNotificationContent()
+        content.title = account.label.isEmpty
+            ? ProviderCatalog.title(for: account.provider)
+            : account.label
+        content.body = alert.message
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "server-alert-\(alert.ruleID)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
     private func body(for account: AccountSummary, rule: AlertRule) -> String {
         let provider = ProviderCatalog.title(for: account.provider)
         switch rule.type {
