@@ -1,6 +1,9 @@
 package com.llmstats.android.data
 
+import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Summary
+import com.llmstats.android.domain.toConfig
+import com.llmstats.android.domain.toServerBudget
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
@@ -189,6 +192,42 @@ class SummaryRepository(
             cacheFile.parentFile?.mkdirs()
             cacheFile.writeText(json.encodeToString(Summary.serializer(), summary))
         }
+    }
+
+    /**
+     * Synchronises budgets with the server: pulls the server list when it has
+     * entries, otherwise uploads the local budgets so a first run migrates them.
+     */
+    suspend fun syncBudgets() = withContext(Dispatchers.IO) {
+        val url = settings.current.serverUrl
+        val token = tokens.load().orEmpty()
+        if (url.isBlank() || token.isBlank()) return@withContext
+        val client = clientFactory(url, token)
+        val remote = client.getBudgets()
+        if (remote.isNotEmpty()) {
+            settings.replaceBudgets(remote.map { it.toConfig() })
+        } else {
+            val local = settings.current.budgets
+            for (budget in local) {
+                client.saveBudget(budget.toServerBudget())
+            }
+        }
+    }
+
+    /** Persists one budget on the server. */
+    suspend fun saveBudget(budget: BudgetConfig): Boolean = withContext(Dispatchers.IO) {
+        val url = settings.current.serverUrl
+        val token = tokens.load().orEmpty()
+        if (url.isBlank() || token.isBlank()) return@withContext false
+        clientFactory(url, token).saveBudget(budget.toServerBudget())
+    }
+
+    /** Deletes one budget on the server. */
+    suspend fun deleteBudget(id: String): Boolean = withContext(Dispatchers.IO) {
+        val url = settings.current.serverUrl
+        val token = tokens.load().orEmpty()
+        if (url.isBlank() || token.isBlank()) return@withContext false
+        clientFactory(url, token).deleteBudget(id)
     }
 
     /** Clears stored numbers and credentials, used by the settings action. */

@@ -20,10 +20,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +41,7 @@ import com.llmstats.android.domain.Summary
 import com.llmstats.android.notify.BudgetChecker
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private const val DEFAULT_AMOUNT_TEXT = "50"
 
@@ -62,6 +65,12 @@ fun BudgetScreen(
     val providers = summary?.accounts.orEmpty().map { it.provider }.distinct()
     val orphanBudgets = current.budgets.filter { budget ->
         providers.none { it == budget.provider }
+    }
+
+    // Pull the server-side budgets when the screen opens; local budgets are
+    // uploaded on the first run so older installs migrate transparently.
+    LaunchedEffect(repository) {
+        repository.syncBudgets()
     }
 
     LazyColumn(
@@ -98,13 +107,18 @@ fun BudgetScreen(
                     summary = summary,
                     budget = budget,
                     settings = settings,
+                    repository = repository,
                 )
             }
         }
 
         for (budget in orphanBudgets) {
             item(key = "orphan:${budget.id}") {
-                OrphanBudgetRow(budget = budget, settings = settings)
+                OrphanBudgetRow(
+                    budget = budget,
+                    settings = settings,
+                    repository = repository,
+                )
             }
         }
     }
@@ -116,7 +130,9 @@ private fun ProviderBudgetCard(
     summary: Summary?,
     budget: BudgetConfig?,
     settings: SettingsStore,
+    repository: SummaryRepository,
 ) {
+    val scope = rememberCoroutineScope()
     val currency = budget?.currency ?: "USD"
     val currentSpend = summary?.let { BudgetChecker.spentForProvider(it, provider) }
     var enabled by remember(provider, budget?.id) { mutableStateOf(budget != null) }
@@ -155,7 +171,10 @@ private fun ProviderBudgetCard(
                     checked = enabled,
                     onCheckedChange = { on ->
                         enabled = on
-                        if (!on && budget != null) settings.removeBudget(budget.id)
+                        if (!on && budget != null) {
+                            settings.removeBudget(budget.id)
+                            scope.launch { repository.deleteBudget(budget.id) }
+                        }
                     },
                 )
             }
@@ -180,18 +199,17 @@ private fun ProviderBudgetCard(
                         enabled = amount != null,
                         onClick = {
                             val value = amount ?: return@Button
-                            if (budget == null) {
-                                settings.addBudget(
-                                    BudgetConfig(
-                                        id = UUID.randomUUID().toString(),
-                                        provider = provider,
-                                        amount = value,
-                                        currency = currency,
-                                    ),
-                                )
+                            val updated = if (budget == null) {
+                                BudgetConfig(
+                                    id = UUID.randomUUID().toString(),
+                                    provider = provider,
+                                    amount = value,
+                                    currency = currency,
+                                ).also(settings::addBudget)
                             } else {
-                                settings.updateBudget(budget.copy(amount = value))
+                                budget.copy(amount = value).also(settings::updateBudget)
                             }
+                            scope.launch { repository.saveBudget(updated) }
                         },
                     ) {
                         Text("Save")
@@ -203,7 +221,12 @@ private fun ProviderBudgetCard(
 }
 
 @Composable
-private fun OrphanBudgetRow(budget: BudgetConfig, settings: SettingsStore) {
+private fun OrphanBudgetRow(
+    budget: BudgetConfig,
+    settings: SettingsStore,
+    repository: SummaryRepository,
+) {
+    val scope = rememberCoroutineScope()
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -232,7 +255,10 @@ private fun OrphanBudgetRow(budget: BudgetConfig, settings: SettingsStore) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { settings.removeBudget(budget.id) }) {
+            TextButton(onClick = {
+                settings.removeBudget(budget.id)
+                scope.launch { repository.deleteBudget(budget.id) }
+            }) {
                 Text("Remove")
             }
         }

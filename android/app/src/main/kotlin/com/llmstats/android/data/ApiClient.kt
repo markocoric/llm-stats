@@ -1,10 +1,12 @@
 package com.llmstats.android.data
 
+import com.llmstats.android.domain.Budget
 import com.llmstats.android.domain.HistoryResponse
 import com.llmstats.android.domain.Summary
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -127,6 +129,49 @@ open class ApiClient(
         }
     }
 
+    /** Lists the server-stored budgets. Failures degrade to an empty list. */
+    open fun getBudgets(): List<Budget> {
+        val url = apiUrl("/budgets") ?: return emptyList()
+        val request = authorized(url).get().build()
+        val decoded = call(request) {
+            json.decodeFromString(ListSerializer(Budget.serializer()), it)
+        }
+        return when (decoded) {
+            is Raw.Success -> decoded.value
+            else -> emptyList()
+        }
+    }
+
+    /** Creates or replaces one budget on the server. */
+    open fun saveBudget(budget: Budget): Boolean {
+        val url = apiUrl("/budgets") ?: return false
+        val body = json.encodeToString(Budget.serializer(), budget)
+            .toRequestBody(JSON_MEDIA)
+        val request = authorized(url).post(body).build()
+        return executeNoContent(request)
+    }
+
+    /** Deletes one budget on the server. */
+    open fun deleteBudget(id: String): Boolean {
+        val encoded = URLEncoder.encode(id, Charsets.UTF_8.name()).replace("+", "%20")
+        val url = apiUrl("/budgets/$encoded") ?: return false
+        val request = authorized(url).delete().build()
+        return executeNoContent(request)
+    }
+
+    private fun executeNoContent(request: Request): Boolean {
+        if (token.isBlank()) return false
+        return try {
+            client.newCall(request).execute().use { response ->
+                response.isSuccessful
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun summaryQuery(
         badgeMode: String,
         preferredProvider: String,
@@ -214,7 +259,9 @@ open class ApiClient(
             coerceInputValues = true
         }
 
-        val EMPTY_BODY = ByteArray(0).toRequestBody("application/json".toMediaType())
+        val JSON_MEDIA = "application/json".toMediaType()
+
+        val EMPTY_BODY = ByteArray(0).toRequestBody(JSON_MEDIA)
 
         val BASE_HTTP = Regex("^https?://", RegexOption.IGNORE_CASE)
 

@@ -25,7 +25,26 @@ data class Summary(
      * case the client falls back to evaluating its local rules.
      */
     @SerialName("active_alerts") val activeAlerts: List<ActiveAlert> = emptyList(),
+    /**
+     * Budgets exceeded according to the server. Empty on older servers, in
+     * which case the client falls back to local budget evaluation.
+     */
+    @SerialName("budget_alerts") val budgetAlerts: List<BudgetAlert> = emptyList(),
 )
+
+/** A server-evaluated budget whose spend has reached the configured amount. */
+@Serializable
+data class BudgetAlert(
+    @SerialName("budget_id") val budgetId: String = "",
+    val provider: String = "",
+    val amount: Double = 0.0,
+    val spent: Double = 0.0,
+    val currency: String = "USD",
+    val message: String = "",
+) {
+    /** Alias kept for callers that read the local budget terminology. */
+    val budget: Double get() = amount
+}
 
 /** A server-evaluated alert rule that is currently firing. */
 @Serializable

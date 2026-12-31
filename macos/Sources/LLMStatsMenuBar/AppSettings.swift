@@ -37,6 +37,7 @@ enum AppSettings {
     private static let preferredAccountIDKey = "preferredAccountID"
     private static let alertsEnabledKey = "alertsEnabled"
     private static let alertRulesKey = "alertRules.v1"
+    private static let budgetsKey = "budgets.v1"
     private static let cachedSummaryKey = "cachedSummary.v1"
 
     static func registerDefaults() {
@@ -103,6 +104,32 @@ enum AppSettings {
             guard let data = try? JSONEncoder().encode(newValue) else { return }
             UserDefaults.standard.set(data, forKey: alertRulesKey)
         }
+    }
+
+    static var budgets: [Budget] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: budgetsKey) else {
+                return []
+            }
+            return (try? JSONDecoder().decode([Budget].self, from: data)) ?? []
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            UserDefaults.standard.set(data, forKey: budgetsKey)
+        }
+    }
+
+    /// Per-provider daily throttle for budget alerts.
+    static func budgetAlertPosted(provider: String, on day: String) -> Bool {
+        UserDefaults.standard.string(forKey: budgetAlertKey(provider)) == day
+    }
+
+    static func markBudgetAlertPosted(provider: String, on day: String) {
+        UserDefaults.standard.set(day, forKey: budgetAlertKey(provider))
+    }
+
+    private static func budgetAlertKey(_ provider: String) -> String {
+        "llmstats.budgetAlert.\(provider)"
     }
 
     /// Per-rule daily throttle for server-evaluated active alerts.

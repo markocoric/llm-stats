@@ -6,6 +6,7 @@
 
 pub mod alerts;
 pub mod auth;
+pub mod budgets;
 pub mod config;
 pub mod crypto;
 pub mod db;

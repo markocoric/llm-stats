@@ -168,7 +168,7 @@ object QuotaNotifier {
         now: Long = System.currentTimeMillis(),
     ): List<AlertRule> {
         if (!Channels.canPost(context)) return emptyList()
-        if (budgets.isNotEmpty()) {
+        if (budgets.isNotEmpty() || summary.budgetAlerts.isNotEmpty()) {
             BudgetChecker.notifyExceeded(context, summary, budgets)
         }
         val evaluation = evaluateAlerts(summary, rules, now)

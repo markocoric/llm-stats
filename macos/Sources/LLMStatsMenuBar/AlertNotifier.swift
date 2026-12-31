@@ -65,6 +65,27 @@ final class AlertNotifier {
         UNUserNotificationCenter.current().add(request)
     }
 
+    /// Posts one notification for an exceeded budget.
+    func postBudgetAlert(account: AccountSummary?, alert: BudgetAlert) {
+        guard isBundled else { return }
+        requestAuthorizationIfNeeded()
+
+        let provider = ProviderCatalog.title(for: alert.provider)
+        let content = UNMutableNotificationContent()
+        content.title = account?.label.isEmpty == false
+            ? (account?.label ?? provider)
+            : provider
+        content.body = alert.message
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "budget-alert-\(alert.provider)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
     private func body(for account: AccountSummary, rule: AlertRule) -> String {
         let provider = ProviderCatalog.title(for: account.provider)
         switch rule.type {

@@ -18,6 +18,7 @@ import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.ActiveAlert
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.AlertType
+import com.llmstats.android.domain.BudgetAlert
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.warningSubject
@@ -165,9 +166,11 @@ object AlertNotifier {
     fun postBudgetAlert(context: Context, account: AccountSummary?, alert: BudgetAlert) {
         val provider = ProviderCatalog.title(alert.provider)
         val title = account?.label?.ifBlank { provider } ?: provider
-        val body = "$provider budget exceeded: " +
-            "${Format.value(alert.spent, alert.currency)} / " +
-            Format.value(alert.budget, alert.currency)
+        val body = alert.message.ifBlank {
+            "$provider budget exceeded: " +
+                "${Format.value(alert.spent, alert.currency)} / " +
+                Format.value(alert.amount, alert.currency)
+        }
         postAlertNotification(
             context = context,
             id = 4000 + (alert.provider.hashCode() and 0x3FFF),

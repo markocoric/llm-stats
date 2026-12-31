@@ -131,6 +131,11 @@ class SettingsStore(
         }
     }
 
+    /** Replaces the local cache with the budgets returned by the server. */
+    fun replaceBudgets(budgets: List<BudgetConfig>) {
+        update { settings -> settings.copy(budgets = budgets) }
+    }
+
     /** Interval the scheduler applies, clamped to what WorkManager accepts. */
     val intervalMinutes: Int
         get() = current.intervalMinutes.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)

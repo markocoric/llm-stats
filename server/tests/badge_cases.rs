@@ -128,6 +128,7 @@ impl From<SummaryFixture> for SummaryResponse {
                 .collect(),
             badge_text: None,
             active_alerts: Vec::new(),
+            budget_alerts: Vec::new(),
         }
     }
 }

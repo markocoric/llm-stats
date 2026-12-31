@@ -296,6 +296,7 @@ final class StatusViewModel {
                 preferredAccountID: preferredAccountID
             )
             apply(fetched)
+            await syncBudgets(baseURL: baseURL)
             logger.info("Fetched summary with \(fetched.accounts.count, privacy: .public) accounts")
         } catch {
             let message = message(for: error)
@@ -321,6 +322,7 @@ final class StatusViewModel {
         do {
             let fetched = try await client.refreshAll(baseURL: baseURL, token: token)
             apply(fetched)
+            await syncBudgets(baseURL: baseURL)
             logger.info("Refreshed all subscriptions")
         } catch {
             let message = message(for: error)
@@ -540,7 +542,8 @@ final class StatusViewModel {
             hasWarnings: existing.hasWarnings,
             accounts: existing.accounts,
             badgeText: nil,
-            activeAlerts: existing.activeAlerts
+            activeAlerts: existing.activeAlerts,
+            budgetAlerts: existing.budgetAlerts
         )
         summary = stripped
         AppSettings.saveCachedSummary(stripped)
@@ -552,6 +555,43 @@ final class StatusViewModel {
         lastError = nil
         AppSettings.saveCachedSummary(fetched)
         evaluateAlerts(for: fetched)
+        evaluateBudgets(for: fetched)
+    }
+
+    /// Pulls the server-stored budgets, or uploads local budgets on first run.
+    private func syncBudgets(baseURL: URL) async {
+        do {
+            let remote = try await client.budgets(baseURL: baseURL, token: token)
+            if !remote.isEmpty {
+                AppSettings.budgets = remote
+            } else {
+                let local = AppSettings.budgets
+                for budget in local {
+                    try? await client.saveBudget(budget, baseURL: baseURL, token: token)
+                }
+            }
+        } catch {
+            // Older servers have no /budgets endpoint: keep local budgets.
+        }
+    }
+
+    private func evaluateBudgets(for summary: Summary) {
+        guard alertsEnabled else { return }
+        let alerts = BudgetChecker.checkBudgets(
+            summary: summary,
+            budgets: AppSettings.budgets
+        )
+        guard !alerts.isEmpty else { return }
+
+        let day = Self.alertDay()
+        for alert in alerts {
+            if AppSettings.budgetAlertPosted(provider: alert.provider, on: day) { continue }
+            let account = summary.accounts.first {
+                $0.provider == alert.provider && $0.enabled
+            } ?? summary.accounts.first { $0.provider == alert.provider }
+            AlertNotifier.shared.postBudgetAlert(account: account, alert: alert)
+            AppSettings.markBudgetAlertPosted(provider: alert.provider, on: day)
+        }
     }
 
     private func evaluateAlerts(for summary: Summary) {

@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod alert_rules;
+pub mod budgets;
 pub mod snapshots;
 
 use std::path::Path;
@@ -14,6 +15,7 @@ use crate::config::Config;
 
 const MIGRATION_SQL: &str = include_str!("../../migrations/001_initial.sql");
 const ALERT_RULES_MIGRATION_SQL: &str = include_str!("../../migrations/002_alert_rules.sql");
+const BUDGETS_MIGRATION_SQL: &str = include_str!("../../migrations/003_budgets.sql");
 
 /// Errors raised by the persistence layer.
 #[derive(Debug, Error)]
@@ -94,6 +96,7 @@ impl Database {
         let conn = database.connect()?;
         conn.execute_batch(MIGRATION_SQL).await?;
         conn.execute_batch(ALERT_RULES_MIGRATION_SQL).await?;
+        conn.execute_batch(BUDGETS_MIGRATION_SQL).await?;
 
         // Foreign keys default to OFF in SQLite. Turso honours this pragma, but
         // account deletion also removes snapshots explicitly so a no-op pragma

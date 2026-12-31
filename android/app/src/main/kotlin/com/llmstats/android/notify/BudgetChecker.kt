@@ -2,26 +2,20 @@ package com.llmstats.android.notify
 
 import android.content.Context
 import com.llmstats.android.container
+import com.llmstats.android.domain.BudgetAlert
 import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Summary
 import java.time.LocalDate
 import java.time.ZoneId
-
-/** A configured budget whose provider spend has reached the limit. */
-data class BudgetAlert(
-    val provider: String,
-    val spent: Double,
-    val budget: Double,
-    val currency: String,
-)
+import java.util.Locale
 
 /**
  * Evaluates user-defined per-provider budgets against the latest snapshots.
  *
- * Spend is derived client-side from providers that publish a `limit_total`
- * (credit plans such as Mistral and Ollama Credit): `limit_total - remaining`.
- * Providers without a reliable monthly baseline (PAYG, e.g. DeepSeek) are
- * skipped and render as "N/A" in the UI.
+ * The server is authoritative: when a summary carries `budget_alerts`, those are
+ * returned as-is. Older servers omit the field, so the client falls back to its
+ * local limit-based calculation (`limit_total - remaining`); prepaid providers
+ * have no reliable monthly baseline and render as "N/A" in the UI.
  */
 object BudgetChecker {
 
@@ -46,8 +40,25 @@ object BudgetChecker {
         return if (hasData) total else null
     }
 
-    /** Pure evaluation of all configured budgets against a fresh summary. */
-    fun checkBudgets(summary: Summary, budgets: List<BudgetConfig>): List<BudgetAlert> {
+    /**
+     * Prefers the server's `budget_alerts` when present; older servers omit the
+     * field and fall back to local evaluation.
+     */
+    fun checkBudgets(
+        summary: Summary,
+        budgets: List<BudgetConfig> = emptyList(),
+    ): List<BudgetAlert> {
+        if (summary.budgetAlerts.isNotEmpty()) {
+            return summary.budgetAlerts
+        }
+        return evaluateLocalBudgets(summary, budgets)
+    }
+
+    /** Local backward-compatible evaluation used when the server has no alerts. */
+    fun evaluateLocalBudgets(
+        summary: Summary,
+        budgets: List<BudgetConfig> = emptyList(),
+    ): List<BudgetAlert> {
         val alerts = mutableListOf<BudgetAlert>()
         for (budget in budgets) {
             if (!budget.amount.isFinite() || budget.amount <= 0.0) continue
@@ -55,10 +66,19 @@ object BudgetChecker {
             if (spent >= budget.amount) {
                 alerts.add(
                     BudgetAlert(
+                        budgetId = budget.id,
                         provider = budget.provider,
+                        amount = budget.amount,
                         spent = spent,
-                        budget = budget.amount,
                         currency = budget.currency,
+                        message = String.format(
+                            Locale.ROOT,
+                            "%s budget exceeded: %.2f / %.2f %s",
+                            budget.provider,
+                            spent,
+                            budget.amount,
+                            budget.currency,
+                        ),
                     ),
                 )
             }

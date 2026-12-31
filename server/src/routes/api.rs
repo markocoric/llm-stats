@@ -12,9 +12,11 @@ use serde_json::Value;
 
 use crate::alerts::{self, ActiveAlert};
 use crate::auth::{self, SESSION_COOKIE_NAME};
+use crate::budgets::BudgetAlert;
 use crate::db;
 use crate::db::accounts::{self, Account, AccountChanges, NewAccount};
 use crate::db::alert_rules::{self, AlertRule};
+use crate::db::budgets::{self, Budget};
 use crate::db::snapshots::{self, Bucket, Snapshot};
 use crate::error::ApiError;
 use crate::poller::{RefreshAllOutcome, RefreshOutcome};
@@ -115,6 +117,9 @@ pub struct SummaryResponse {
     /// Rules currently firing on the server. Older servers omit this field and
     /// clients fall back to local evaluation.
     pub active_alerts: Vec<ActiveAlert>,
+    /// Budgets whose spend has reached the configured amount. Older servers
+    /// omit this field and clients fall back to local evaluation.
+    pub budget_alerts: Vec<BudgetAlert>,
 }
 
 #[derive(Debug, Serialize)]
@@ -253,9 +258,12 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
     let accounts = accounts::list(&state.db, false).await?;
     let mut latest = snapshots::latest_all(&state.db).await?;
 
+    let all_budgets = budgets::list_all(&state.db).await?;
+
     let mut totals_by_currency: BTreeMap<String, f64> = BTreeMap::new();
     let mut has_warnings = false;
     let mut active_alerts = Vec::new();
+    let mut budget_alerts = Vec::new();
     let mut views = Vec::with_capacity(accounts.len());
 
     for account in &accounts {
@@ -282,6 +290,16 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
                 let triggered =
                     alerts::active_alerts_for_snapshot(&state.db, &account.id, snapshot).await?;
                 active_alerts.extend(triggered);
+
+                if !all_budgets.is_empty() {
+                    let normalized = crate::budgets::normalized_snapshot(snapshot);
+                    budget_alerts.extend(crate::budgets::evaluate_budgets(
+                        &all_budgets,
+                        &account.id,
+                        &account.provider,
+                        &normalized,
+                    ));
+                }
             }
         }
 
@@ -295,6 +313,7 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
         accounts: views,
         badge_text: None,
         active_alerts,
+        budget_alerts,
     })
 }
 
@@ -561,6 +580,65 @@ fn validate_alert_rule(rule: &AlertRule) -> Result<(), ApiError> {
     if !rule.threshold.is_finite() || rule.threshold < 0.0 {
         return Err(ApiError::BadRequest(
             "threshold must be a finite number >= 0".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Budgets CRUD
+// ---------------------------------------------------------------------------
+
+pub async fn list_budgets(State(state): State<AppState>) -> Result<Json<Vec<Budget>>, ApiError> {
+    let budgets = budgets::list_all(&state.db).await?;
+    Ok(Json(budgets))
+}
+
+pub async fn create_budget(
+    State(state): State<AppState>,
+    Json(mut budget): Json<Budget>,
+) -> Result<StatusCode, ApiError> {
+    if budget.id.trim().is_empty() {
+        budget.id = uuid::Uuid::new_v4().to_string();
+    }
+    if budget.created_at <= 0 {
+        budget.created_at = chrono::Utc::now().timestamp_millis();
+    }
+    validate_budget(&budget)?;
+    budgets::upsert(&state.db, &budget).await?;
+    Ok(StatusCode::CREATED)
+}
+
+pub async fn delete_budget(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    budgets::delete(&state.db, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn validate_budget(budget: &Budget) -> Result<(), ApiError> {
+    if budget.provider.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "provider must not be empty".to_string(),
+        ));
+    }
+    if !budget.amount.is_finite() || budget.amount <= 0.0 {
+        return Err(ApiError::BadRequest(
+            "amount must be a finite number > 0".to_string(),
+        ));
+    }
+    if budget.currency.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "currency must not be empty".to_string(),
+        ));
+    }
+    if budget
+        .start_balance
+        .is_some_and(|value| !value.is_finite() || value < 0.0)
+    {
+        return Err(ApiError::BadRequest(
+            "start_balance must be a finite number >= 0".to_string(),
         ));
     }
     Ok(())

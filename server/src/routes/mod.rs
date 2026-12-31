@@ -53,6 +53,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/accounts/{id}/refresh", post(api::refresh_account))
         .route("/alerts", get(api::list_alerts).post(api::create_alert))
         .route("/alerts/{id}", axum::routing::delete(api::delete_alert))
+        .route("/budgets", get(api::list_budgets).post(api::create_budget))
+        .route("/budgets/{id}", axum::routing::delete(api::delete_budget))
         .route("/refresh", post(api::refresh_all))
         .route("/logout", post(api::logout))
         .route_layer(middleware::from_fn_with_state(

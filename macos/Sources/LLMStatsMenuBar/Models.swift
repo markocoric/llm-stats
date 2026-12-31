@@ -23,6 +23,27 @@ struct ActiveAlert: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// A server-evaluated budget whose spend has reached the configured amount.
+struct BudgetAlert: Codable, Identifiable, Equatable, Sendable {
+    let budgetID: String
+    let provider: String
+    let amount: Double
+    let spent: Double
+    let currency: String
+    let message: String
+
+    var id: String { budgetID }
+
+    enum CodingKeys: String, CodingKey {
+        case budgetID = "budget_id"
+        case provider
+        case amount
+        case spent
+        case currency
+        case message
+    }
+}
+
 struct Summary: Codable, Sendable {
     let generatedAt: String
     let totalsByCurrency: [String: Double]
@@ -33,6 +54,9 @@ struct Summary: Codable, Sendable {
     /// Alerts currently active on the server; empty on older servers so the
     /// client falls back to local evaluation.
     let activeAlerts: [ActiveAlert]
+    /// Budgets exceeded on the server; empty on older servers so the client
+    /// falls back to local evaluation.
+    let budgetAlerts: [BudgetAlert]
 
     init(
         generatedAt: String,
@@ -40,7 +64,8 @@ struct Summary: Codable, Sendable {
         hasWarnings: Bool,
         accounts: [AccountSummary],
         badgeText: String? = nil,
-        activeAlerts: [ActiveAlert] = []
+        activeAlerts: [ActiveAlert] = [],
+        budgetAlerts: [BudgetAlert] = []
     ) {
         self.generatedAt = generatedAt
         self.totalsByCurrency = totalsByCurrency
@@ -48,6 +73,7 @@ struct Summary: Codable, Sendable {
         self.accounts = accounts
         self.badgeText = badgeText
         self.activeAlerts = activeAlerts
+        self.budgetAlerts = budgetAlerts
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +84,7 @@ struct Summary: Codable, Sendable {
         accounts = try container.decode([AccountSummary].self, forKey: .accounts)
         badgeText = try container.decodeIfPresent(String.self, forKey: .badgeText)
         activeAlerts = try container.decodeIfPresent([ActiveAlert].self, forKey: .activeAlerts) ?? []
+        budgetAlerts = try container.decodeIfPresent([BudgetAlert].self, forKey: .budgetAlerts) ?? []
     }
 
     enum CodingKeys: String, CodingKey {
@@ -67,6 +94,7 @@ struct Summary: Codable, Sendable {
         case accounts
         case badgeText = "badge_text"
         case activeAlerts = "active_alerts"
+        case budgetAlerts = "budget_alerts"
     }
 }
 

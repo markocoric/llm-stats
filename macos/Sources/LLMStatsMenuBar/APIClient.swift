@@ -80,6 +80,39 @@ struct APIClient {
         )
     }
 
+    func budgets(baseURL: URL, token: String) async throws -> [Budget] {
+        try await request(
+            baseURL: baseURL,
+            path: "api/v1/budgets",
+            method: "GET",
+            token: token,
+            timeout: 20
+        )
+    }
+
+    func saveBudget(_ budget: Budget, baseURL: URL, token: String) async throws {
+        let body = try JSONEncoder().encode(budget)
+        try await requestNoContent(
+            baseURL: baseURL,
+            path: "api/v1/budgets",
+            method: "POST",
+            token: token,
+            timeout: 20,
+            body: body
+        )
+    }
+
+    func deleteBudget(id: String, baseURL: URL, token: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        try await requestNoContent(
+            baseURL: baseURL,
+            path: "api/v1/budgets/\(encoded)",
+            method: "DELETE",
+            token: token,
+            timeout: 20
+        )
+    }
+
     func refreshAll(baseURL: URL, token: String) async throws -> Summary {
         try await request(
             baseURL: baseURL,
@@ -106,14 +139,64 @@ struct APIClient {
         method: String,
         token: String,
         timeout: TimeInterval,
-        queryItems: [URLQueryItem] = []
+        queryItems: [URLQueryItem] = [],
+        body: Data? = nil
     ) async throws -> T {
+        let data = try await perform(
+            baseURL: baseURL,
+            path: path,
+            method: method,
+            token: token,
+            timeout: timeout,
+            queryItems: queryItems,
+            body: body
+        )
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.decoding(error.localizedDescription)
+        }
+    }
+
+    private func requestNoContent(
+        baseURL: URL,
+        path: String,
+        method: String,
+        token: String,
+        timeout: TimeInterval,
+        queryItems: [URLQueryItem] = [],
+        body: Data? = nil
+    ) async throws {
+        _ = try await perform(
+            baseURL: baseURL,
+            path: path,
+            method: method,
+            token: token,
+            timeout: timeout,
+            queryItems: queryItems,
+            body: body
+        )
+    }
+
+    private func perform(
+        baseURL: URL,
+        path: String,
+        method: String,
+        token: String,
+        timeout: TimeInterval,
+        queryItems: [URLQueryItem] = [],
+        body: Data? = nil
+    ) async throws -> Data {
         let url = buildURL(baseURL: baseURL, path: path, queryItems: queryItems)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
 
         let data: Data
         let response: URLResponse
@@ -129,11 +212,7 @@ struct APIClient {
 
         switch http.statusCode {
         case 200...299:
-            do {
-                return try decoder.decode(T.self, from: data)
-            } catch {
-                throw APIError.decoding(error.localizedDescription)
-            }
+            return data
         case 401, 403:
             throw APIError.unauthorized
         case 429:
