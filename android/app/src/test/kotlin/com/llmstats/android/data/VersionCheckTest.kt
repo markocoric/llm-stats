@@ -75,13 +75,15 @@ class VersionCheckTest {
 
         assertFalse(version.isSupported())
         assertFalse(ServerVersion(version = "0.1.0").isSupported())
+        assertFalse(ServerVersion(version = "1.0.0").isSupported())
+        assertFalse(ServerVersion(version = "1.0.1").isSupported())
     }
 
     @Test
     fun currentAndNewerServerVersionsAreAllowed() {
-        assertTrue(ServerVersion(version = "1.0.0").isSupported())
-        assertTrue(ServerVersion(version = "1.0.1").isSupported())
         assertTrue(ServerVersion(version = "1.1.0").isSupported())
+        assertTrue(ServerVersion(version = "1.1.1").isSupported())
+        assertTrue(ServerVersion(version = "1.2.0").isSupported())
         assertTrue(ServerVersion(version = "10.0.0").isSupported())
     }
 

@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 ///
 /// Clients require at least this version; bump it whenever the wire contract
 /// changes in a way that removes compatibility fallbacks.
-pub const SERVER_VERSION: &str = "1.0.0";
+pub const SERVER_VERSION: &str = "1.1.0";
 
 /// Errors raised while reading and validating the process environment.
 #[derive(Debug, Error)]
