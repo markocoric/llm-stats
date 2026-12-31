@@ -17,6 +17,7 @@ pub mod zai;
 use std::fmt;
 use std::str::FromStr;
 
+use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -173,7 +174,37 @@ pub struct NormalizedSnapshot {
     pub reset_at: Option<String>,
     pub usage_24h_usd: Option<f64>,
     pub usage_24h_tokens: Option<i64>,
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+    pub rate_limit_remaining: Option<i64>,
+    pub rate_limit_limit: Option<i64>,
+    pub rate_limit_reset: Option<i64>,
     pub raw_json: Value,
+}
+
+/// Rate limit state reported through `x-ratelimit-*` response headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateLimitInfo {
+    pub remaining: i64,
+    pub limit: i64,
+    /// Epoch seconds when the window resets.
+    pub reset: i64,
+}
+
+/// Parses the request rate limit headers sent by OpenAI-compatible providers.
+pub fn parse_rate_limit_headers(headers: &HeaderMap) -> Option<RateLimitInfo> {
+    let remaining = header_i64(headers, "x-ratelimit-remaining-requests")?;
+    let limit = header_i64(headers, "x-ratelimit-limit-requests")?;
+    let reset = header_i64(headers, "x-ratelimit-reset-requests")?;
+    Some(RateLimitInfo {
+        remaining,
+        limit,
+        reset,
+    })
+}
+
+fn header_i64(headers: &HeaderMap, name: &str) -> Option<i64> {
+    headers.get(name)?.to_str().ok()?.trim().parse().ok()
 }
 
 /// An additional quota window reported by a provider.
@@ -295,18 +326,40 @@ pub(crate) async fn get_json_with(
     request_json(client, url, authorize, true).await
 }
 
+/// Bearer-authenticated GET that also returns rate limit headers when present,
+/// keeping HTTP 403 as `HttpStatus`.
+pub(crate) async fn get_json_keep_forbidden_meta(
+    client: &reqwest::Client,
+    url: &str,
+    secret: &str,
+) -> Result<(Value, Option<RateLimitInfo>), ProviderError> {
+    request_json_meta(client, url, |request| request.bearer_auth(secret), false).await
+}
+
 async fn request_json(
     client: &reqwest::Client,
     url: &str,
     authorize: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     forbidden_is_unauthorized: bool,
 ) -> Result<Value, ProviderError> {
+    request_json_meta(client, url, authorize, forbidden_is_unauthorized)
+        .await
+        .map(|(value, _)| value)
+}
+
+async fn request_json_meta(
+    client: &reqwest::Client,
+    url: &str,
+    authorize: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    forbidden_is_unauthorized: bool,
+) -> Result<(Value, Option<RateLimitInfo>), ProviderError> {
     let response = authorize(client.get(url))
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await?;
 
     let status = response.status();
+    let rate_limit = parse_rate_limit_headers(response.headers());
     let body = response.text().await?;
 
     if status == reqwest::StatusCode::UNAUTHORIZED
@@ -327,12 +380,13 @@ async fn request_json(
         });
     }
 
-    serde_json::from_str(&body).map_err(|error| {
+    let value = serde_json::from_str(&body).map_err(|error| {
         ProviderError::InvalidResponse(format!(
             "{error} while parsing {}",
             sanitize_error_text(&body, 200)
         ))
-    })
+    })?;
+    Ok((value, rate_limit))
 }
 
 /// Truncates by characters (never bytes) so multi-byte input cannot panic.
@@ -1026,6 +1080,29 @@ mod tests {
         let sanitized = sanitize_error_text(raw, 20);
         assert!(!sanitized.contains("abcdef"), "{sanitized}");
         assert!(sanitized.contains("[REDACTED]"), "{sanitized}");
+    }
+
+    #[test]
+    fn parses_rate_limit_headers() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-ratelimit-remaining-requests", "45".parse().expect("hdr"));
+        headers.insert("x-ratelimit-limit-requests", "60".parse().expect("hdr"));
+        headers.insert(
+            "x-ratelimit-reset-requests",
+            "1700000000".parse().expect("hdr"),
+        );
+        assert_eq!(
+            parse_rate_limit_headers(&headers),
+            Some(RateLimitInfo {
+                remaining: 45,
+                limit: 60,
+                reset: 1_700_000_000,
+            })
+        );
+
+        let mut partial = HeaderMap::new();
+        partial.insert("x-ratelimit-remaining-requests", "45".parse().expect("hdr"));
+        assert_eq!(parse_rate_limit_headers(&partial), None);
     }
 
     #[test]

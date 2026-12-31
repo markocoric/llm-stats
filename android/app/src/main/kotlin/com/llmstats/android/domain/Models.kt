@@ -36,6 +36,9 @@ data class AnalyticsResponse(
     val range: String = "",
     @SerialName("total_spend_usd") val totalSpendUsd: Double = 0.0,
     @SerialName("total_tokens") val totalTokens: Long = 0,
+    @SerialName("total_input_tokens") val totalInputTokens: Long = 0,
+    @SerialName("total_output_tokens") val totalOutputTokens: Long = 0,
+    @SerialName("tokens_per_dollar") val tokensPerDollar: Double = 0.0,
     @SerialName("daily_data") val dailyData: List<DailyDataPoint> = emptyList(),
     @SerialName("provider_breakdown") val providerBreakdown: List<ProviderBreakdown> = emptyList(),
 )
@@ -46,6 +49,8 @@ data class DailyDataPoint(
     val date: String = "",
     @SerialName("spend_usd") val spendUsd: Double = 0.0,
     val tokens: Long = 0,
+    @SerialName("input_tokens") val inputTokens: Long = 0,
+    @SerialName("output_tokens") val outputTokens: Long = 0,
 )
 
 /** One provider's share of spend in the selected analytics range. */
@@ -114,6 +119,9 @@ data class Snapshot(
     @SerialName("reset_at") val resetAt: String? = null,
     @SerialName("usage_24h_usd") val usage24hUsd: Double? = null,
     @SerialName("usage_24h_tokens") val usage24hTokens: Long? = null,
+    @SerialName("rate_limit_remaining") val rateLimitRemaining: Long? = null,
+    @SerialName("rate_limit_limit") val rateLimitLimit: Long? = null,
+    @SerialName("rate_limit_reset") val rateLimitReset: Long? = null,
     val windows: List<QuotaWindow> = emptyList(),
     @SerialName("model_usage") val modelUsage: List<ModelUsage> = emptyList(),
     /** Server-sorted, percentage-annotated breakdown. */

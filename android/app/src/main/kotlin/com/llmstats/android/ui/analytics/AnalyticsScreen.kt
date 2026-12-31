@@ -56,6 +56,12 @@ private val DotShape = CircleShape
 private val QueryRanges = listOf("24h", "7d", "30d", "90d")
 private const val DefaultRange = "7d"
 
+/** Analytics views: monetary spend and token breakdown. */
+private enum class AnalyticsTab(val label: String) {
+    Spend("Spend"),
+    Tokens("Tokens"),
+}
+
 /** What the analytics screen renders; kept separate from the network outcome. */
 private sealed interface AnalyticsViewState {
     data object Loading : AnalyticsViewState
@@ -77,6 +83,7 @@ fun AnalyticsScreen(
     modifier: Modifier = Modifier,
 ) {
     var range by remember { mutableStateOf(DefaultRange) }
+    var tab by remember { mutableStateOf(AnalyticsTab.Spend) }
     var viewState by remember { mutableStateOf<AnalyticsViewState>(AnalyticsViewState.Loading) }
     val requestSeq = remember { intArrayOf(0) }
 
@@ -111,6 +118,16 @@ fun AnalyticsScreen(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in AnalyticsTab.entries) {
+                FilterChip(
+                    selected = option == tab,
+                    onClick = { tab = option },
+                    label = { Text(option.label) },
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
 
         when (val current = viewState) {
@@ -141,14 +158,19 @@ fun AnalyticsScreen(
 
             is AnalyticsViewState.Ready -> {
                 val response = current.response
-                TotalSpend(response)
-                val chart = response.toSpendChartData()
-                if (chart != null) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    SpendChart(chart)
+                when (tab) {
+                    AnalyticsTab.Spend -> {
+                        TotalSpend(response)
+                        val chart = response.toSpendChartData()
+                        if (chart != null) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            SpendChart(chart)
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        ProviderUsageList(response.providerBreakdown)
+                    }
+                    AnalyticsTab.Tokens -> TokensContent(response)
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                ProviderUsageList(response.providerBreakdown)
             }
         }
     }
@@ -188,6 +210,152 @@ private fun TotalSpend(response: AnalyticsResponse) {
                     text = "${Format.compactTokens(response.totalTokens)} tokens",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TokensContent(response: AnalyticsResponse) {
+    val hasTokens = response.totalTokens > 0 ||
+        response.totalInputTokens > 0 ||
+        response.totalOutputTokens > 0
+    if (!hasTokens) {
+        Text(
+            text = "No token data available",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    TokenSummary(response)
+    if (response.dailyData.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(16.dp))
+        TokenStackedChart(response.dailyData)
+    }
+}
+
+@Composable
+private fun TokenSummary(response: AnalyticsResponse) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = DashboardColors.cardColor(LocalDarkTheme.current),
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Tokens · ${response.range.ifBlank { DefaultRange }}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = Format.compactTokens(response.totalTokens),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    text = "Input: ${Format.compactTokens(response.totalInputTokens)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Output: ${Format.compactTokens(response.totalOutputTokens)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (response.tokensPerDollar.isFinite() && response.tokensPerDollar > 0.0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${Format.compactName(response.tokensPerDollar)} tokens per dollar",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TokenStackedChart(days: List<com.llmstats.android.domain.DailyDataPoint>) {
+    val usable = days.filter { it.date.isNotBlank() }
+    if (usable.isEmpty()) return
+
+    val totals = usable.map { day ->
+        val split = day.inputTokens + day.outputTokens
+        if (split > 0) {
+            day.inputTokens.coerceAtLeast(0) to day.outputTokens.coerceAtLeast(0)
+        } else {
+            0L to day.tokens.coerceAtLeast(0)
+        }
+    }
+    val maxTotal = totals.maxOf { (input, output) -> (input + output).toFloat() }
+        .takeIf { it > 0f } ?: 1f
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = DashboardColors.cardColor(LocalDarkTheme.current),
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Daily Tokens (Input vs Output)",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(160.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                for ((input, output) in totals) {
+                    val total = (input + output).toFloat()
+                    val totalHeight = 160.dp * (total / maxTotal)
+                    val outputHeight = if (total > 0f) totalHeight * (output.toFloat() / total) else 0.dp
+                    val inputHeight = totalHeight - outputHeight
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.Bottom,
+                    ) {
+                        if (outputHeight > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(outputHeight)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                        if (inputHeight > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(inputHeight)
+                                    .background(MaterialTheme.colorScheme.tertiary),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    text = "■ Input",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+                Text(
+                    text = "■ Output",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }

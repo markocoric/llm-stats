@@ -479,6 +479,9 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
             reset_at: Some("2026-10-01T07:00:00Z".to_string()),
             usage_24h_usd: None,
             usage_24h_tokens: None,
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
             raw_json: legacy_raw.to_string(),
         },
     )
@@ -504,6 +507,9 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
             reset_at: Some("2026-10-15T09:30:00Z".to_string()),
             usage_24h_usd: Some(1.42),
             usage_24h_tokens: Some(165_600),
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
             raw_json: standard_raw.to_string(),
         },
     )
@@ -604,6 +610,9 @@ async fn summary_aggregates_provider_usage_24h_usd() {
                 reset_at: None,
                 usage_24h_usd,
                 usage_24h_tokens: None,
+                rate_limit_remaining: None,
+                rate_limit_limit: None,
+                rate_limit_reset: None,
                 raw_json: "{}".to_string(),
             },
         )
@@ -672,6 +681,9 @@ async fn kimi_prepaid_snapshot_has_no_windows_and_warns_on_low_balance() {
             reset_at: None,
             usage_24h_usd: None,
             usage_24h_tokens: None,
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
             raw_json: raw.to_string(),
         },
     )
@@ -772,6 +784,9 @@ async fn prepaid_providers_report_balances_without_windows() {
                 reset_at: None,
                 usage_24h_usd: None,
                 usage_24h_tokens: None,
+                rate_limit_remaining: None,
+                rate_limit_limit: None,
+                rate_limit_reset: None,
                 raw_json: raw.to_string(),
             },
         )
@@ -857,6 +872,9 @@ async fn minimax_token_plan_windows_are_exposed_and_deduplicated() {
             reset_at: Some("2024-04-12T21:00:00Z".to_string()),
             usage_24h_usd: None,
             usage_24h_tokens: None,
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
             raw_json: raw.to_string(),
         },
     )
@@ -950,6 +968,9 @@ async fn history_ranges_use_hour_and_six_hour_buckets() {
                 reset_at: None,
                 usage_24h_usd: None,
                 usage_24h_tokens: None,
+                rate_limit_remaining: None,
+                rate_limit_limit: None,
+                rate_limit_reset: None,
                 raw_json: "{}".to_string(),
             },
         )

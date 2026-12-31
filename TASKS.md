@@ -4,67 +4,54 @@ Ovaj dokument sadrži predloge za nove funkcionalnosti, rangirane po prioritetu 
 
 ---
 
-## 🎯 Visok prioritet (velika korisnost, umerena složenost)
+## 🚀 Cost Intelligence Roadmap
 
-### 1. Smart Alerts sa push notifikacijama
+### Faza 1: Dublja analitika (Data Depth)
 
-**Opis:**
-Napredniji sistem upozorenja koji šalje push notifikacije na osnovu quota stanja.
+#### 10. ✅ Vremenski intervali (24h/7d/30d/90d)
+**Status:** ✅ Završeno (`eba458b`)
+- Server-side agregacija u `daily_usage` tabeli
+- `GET /api/v1/analytics?range=24h|7d|30d|90d`
+- Android + Web dashboard u paritetu
 
-**Funkcionalnosti:**
-- Push notifikacije kad quota padne ispod 25%, 10%, 5%
-- "Quota exhausted" alert kad se quota potpuno potroši
-- Daily/weekly summary notifikacije
-- Configurable po nalogu (neki nalozi su manje kritični)
-- Integracija sa postojećim warning threshold sistemom
+#### 11. 🎯 Token Analitika (Input vs Output)
+**Status:** 🔄 U implementaciji
+- Parsiranje token podataka iz provider odgovora
+- Razdvajanje input/output gde je dostupno (OpenAI, Anthropic)
+- Agregacija u `daily_usage` tabeli
+- Prikaz u Analytics ekranu (tab "Tokens")
+- "Tokens per dollar" metrika
 
-**Zašto je korisno:**
-Korisno za izbegavanje iznenađenja kad se quota potroši, posebno za paid planove gde overage može biti skup.
-
-**Složenost:** Srednja (već postoji notification infrastruktura)
-
+#### 12. 🎯 Rate Limit Traker
 **Status:** ⏳ Planned
+- Parsiranje `x-ratelimit-*` headera iz API odgovora
+- Čuvanje u `snapshots` tabeli (`rate_limit_remaining`, `rate_limit_reset`)
+- Prikaz u AccountCard (npr. "RPM: 45/60")
+- Alert kad je preostalo < 20%
 
 ---
 
-### 2. Usage trends grafikon
+### Faza 2: Inteligencija i Optimizacija (Cost Intelligence)
 
-**Opis:**
-Grafikon potrošnje kroz vreme, ne samo preostale quota.
-
-**Funkcionalnosti:**
-- Grafikon **potrošnje** kroz vreme (koliko si potrošio dnevno/nedeljno)
-- "Burn rate" — koliko brzo trošiš quota
-- Predviđanje kada će se quota potrošiti ("At this rate, you'll run out in 12 days")
-- Prikaz u History ekranu pored existing remaining chart
-
-**Zašto je korisno:**
-Pomaže u planiranju i optimizaciji korišćenja. Korisnici mogu videti trendove i prilagoditi usage.
-
-**Složenost:** Srednja (zahteva dodatnu analitiku na serveru ili klijentu)
-
+#### 13. 🎯 Poređenje servisa (Cost per 1M tokens)
 **Status:** ⏳ Planned
+- `pricing.json` baza sa cenama po modelu
+- `GET /api/v1/pricing` endpoint
+- Tabela: Provajder | Model | Input/Output cena | Tvoji tokeni | Tvoj trošak
+- "Najjeftiniji za tvoj use case" preporuka
 
----
-
-### 3. Budget tracking po provajderu
-
-**Opis:**
-Praćenje potrošnje protiv korisnički definisanog budžeta.
-
-**Funkcionalnosti:**
-- Postaviš mesečni budžet po provajderu (npr. $50 za Mistral, $30 za OpenAI)
-- App prati potrošnju protiv budžeta
-- Alert kad potrošiš 80%, 90%, 100% budžeta
-- Grafikon budžet vs. stvarna potrošnja
-- Reset budžeta na početku svakog meseca
-
-**Zašto je korisno:**
-Mnogi ljudi imaju više LLM subscription-a i teško je pratiti ukupnu potrošnju. Ovo daje kontrolu nad troškovima.
-
-**Složenost:** Srednja (zahteva storage za budžete i alert logiku)
-
+#### 14. 🎯 Preporuka plana (PAYG vs Subscription)
 **Status:** ⏳ Planned
+- Analiza 90-dnevne potrošnje
+- Poređenje sa subscription cenama
+- Preporuka: "Prebaci se na X, uštedećeš $Y/mesečno"
+- Break-even analiza
+
+#### 15. ⏳ Istorija cenovnika
+**Status:** ⏳ Planned (nakon #13)
+- Snapshot cena sa timestamp-om
+- Timeline promena cena
+- Notifikacija kad se cena promeni
 
 ---
 

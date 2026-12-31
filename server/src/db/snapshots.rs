@@ -11,7 +11,8 @@ pub const STATUS_ERROR: &str = "error";
 
 const SNAPSHOT_COLUMNS: &str = "id, account_id, fetched_at, status, error_message, unit, \
      remaining, limit_total, used, secondary_balance, secondary_label, reset_at, \
-     usage_24h_usd, usage_24h_tokens, raw_json";
+     usage_24h_usd, usage_24h_tokens, rate_limit_remaining, rate_limit_limit, \
+     rate_limit_reset, raw_json";
 
 /// A persisted, normalized provider reading.
 #[derive(Debug, Clone)]
@@ -30,6 +31,9 @@ pub struct Snapshot {
     pub reset_at: Option<String>,
     pub usage_24h_usd: Option<f64>,
     pub usage_24h_tokens: Option<i64>,
+    pub rate_limit_remaining: Option<i64>,
+    pub rate_limit_limit: Option<i64>,
+    pub rate_limit_reset: Option<i64>,
     pub raw_json: String,
 }
 
@@ -55,6 +59,9 @@ pub struct NewSnapshot {
     pub reset_at: Option<String>,
     pub usage_24h_usd: Option<f64>,
     pub usage_24h_tokens: Option<i64>,
+    pub rate_limit_remaining: Option<i64>,
+    pub rate_limit_limit: Option<i64>,
+    pub rate_limit_reset: Option<i64>,
     pub raw_json: String,
 }
 
@@ -63,8 +70,9 @@ pub async fn insert(db: &Database, snapshot: &NewSnapshot) -> Result<(), DbError
         .execute(
             "INSERT INTO snapshots \
              (account_id, fetched_at, status, error_message, unit, remaining, limit_total, used, \
-              secondary_balance, secondary_label, reset_at, usage_24h_usd, usage_24h_tokens, raw_json) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              secondary_balance, secondary_label, reset_at, usage_24h_usd, usage_24h_tokens, \
+              rate_limit_remaining, rate_limit_limit, rate_limit_reset, raw_json) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 snapshot.account_id.clone(),
                 snapshot.fetched_at.clone(),
@@ -79,6 +87,9 @@ pub async fn insert(db: &Database, snapshot: &NewSnapshot) -> Result<(), DbError
                 snapshot.reset_at.clone(),
                 snapshot.usage_24h_usd,
                 snapshot.usage_24h_tokens,
+                snapshot.rate_limit_remaining,
+                snapshot.rate_limit_limit,
+                snapshot.rate_limit_reset,
                 snapshot.raw_json.clone(),
             ],
         )
@@ -223,6 +234,9 @@ fn row_to_snapshot(row: &libsql::Row) -> Result<Snapshot, DbError> {
         reset_at: row.get(11)?,
         usage_24h_usd: row.get(12)?,
         usage_24h_tokens: row.get(13)?,
-        raw_json: row.get(14)?,
+        rate_limit_remaining: row.get(14)?,
+        rate_limit_limit: row.get(15)?,
+        rate_limit_reset: row.get(16)?,
+        raw_json: row.get(17)?,
     })
 }

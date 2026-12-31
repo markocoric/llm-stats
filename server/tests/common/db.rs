@@ -88,6 +88,9 @@ pub fn snapshot(
         reset_at: Some("2026-12-15T09:30:00Z".to_string()),
         usage_24h_usd: Some(1.42),
         usage_24h_tokens: Some(165_600),
+        rate_limit_remaining: None,
+        rate_limit_limit: None,
+        rate_limit_reset: None,
         raw_json: r#"{"fixture":true}"#.to_string(),
     }
 }

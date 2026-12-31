@@ -95,6 +95,11 @@ fn normalize(value: &Value, has_secret: bool) -> Result<NormalizedSnapshot, Prov
         reset_at: None,
         usage_24h_usd: None,
         usage_24h_tokens: None,
+        input_tokens: None,
+        output_tokens: None,
+        rate_limit_remaining: None,
+        rate_limit_limit: None,
+        rate_limit_reset: None,
         raw_json: raw,
     })
 }

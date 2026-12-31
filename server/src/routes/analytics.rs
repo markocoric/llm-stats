@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::db::accounts;
 use crate::db::daily_usage;
 use crate::error::ApiError;
-use crate::providers::safe_add;
+use crate::providers::{safe_add, safe_div};
 use crate::state::AppState;
 
 #[derive(Debug, Default, Deserialize)]
@@ -31,6 +31,8 @@ pub struct DailyDataPoint {
     pub date: String,
     pub spend_usd: f64,
     pub tokens: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -45,6 +47,10 @@ pub struct AnalyticsResponse {
     pub range: String,
     pub total_spend_usd: f64,
     pub total_tokens: i64,
+    pub total_input_tokens: i64,
+    pub total_output_tokens: i64,
+    /// Total tokens divided by total spend, or `0.0` when there is no spend.
+    pub tokens_per_dollar: f64,
     pub daily_data: Vec<DailyDataPoint>,
     pub provider_breakdown: Vec<ProviderBreakdown>,
 }
@@ -61,6 +67,8 @@ pub async fn get_analytics(
     let mut provider_map: BTreeMap<String, f64> = BTreeMap::new();
     let mut total_spend = 0.0;
     let mut total_tokens = 0i64;
+    let mut total_input_tokens = 0i64;
+    let mut total_output_tokens = 0i64;
 
     for account in &accounts {
         let records =
@@ -73,11 +81,15 @@ pub async fn get_analytics(
                     date: record.date.clone(),
                     spend_usd: 0.0,
                     tokens: 0,
+                    input_tokens: 0,
+                    output_tokens: 0,
                 });
             if let Some(sum) = safe_add(entry.spend_usd, record.max_usage_24h_usd) {
                 entry.spend_usd = sum;
             }
             entry.tokens = entry.tokens.saturating_add(record.max_usage_24h_tokens);
+            entry.input_tokens = entry.input_tokens.saturating_add(record.input_tokens);
+            entry.output_tokens = entry.output_tokens.saturating_add(record.output_tokens);
 
             let provider = provider_map.entry(record.provider).or_insert(0.0);
             if let Some(sum) = safe_add(*provider, record.max_usage_24h_usd) {
@@ -88,6 +100,8 @@ pub async fn get_analytics(
                 total_spend = sum;
             }
             total_tokens = total_tokens.saturating_add(record.max_usage_24h_tokens);
+            total_input_tokens = total_input_tokens.saturating_add(record.input_tokens);
+            total_output_tokens = total_output_tokens.saturating_add(record.output_tokens);
         }
     }
 
@@ -112,10 +126,15 @@ pub async fn get_analytics(
             .then_with(|| left.provider.cmp(&right.provider))
     });
 
+    let tokens_per_dollar = safe_div(total_tokens as f64, total_spend).unwrap_or(0.0);
+
     Ok(Json(AnalyticsResponse {
         range,
         total_spend_usd: total_spend,
         total_tokens,
+        total_input_tokens,
+        total_output_tokens,
+        tokens_per_dollar,
         daily_data,
         provider_breakdown,
     }))

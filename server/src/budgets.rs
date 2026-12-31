@@ -113,6 +113,11 @@ pub fn normalized_snapshot(snapshot: &Snapshot) -> NormalizedSnapshot {
         reset_at: snapshot.reset_at.clone(),
         usage_24h_usd: snapshot.usage_24h_usd,
         usage_24h_tokens: snapshot.usage_24h_tokens,
+        input_tokens: None,
+        output_tokens: None,
+        rate_limit_remaining: snapshot.rate_limit_remaining,
+        rate_limit_limit: snapshot.rate_limit_limit,
+        rate_limit_reset: snapshot.rate_limit_reset,
         raw_json,
     }
 }

@@ -6,7 +6,7 @@ use libsql::params;
 use super::{Database, DbError};
 
 const DAILY_USAGE_COLUMNS: &str = "id, account_id, provider, date, max_usage_24h_usd, \
-     max_usage_24h_tokens, snapshot_count, created_at";
+     max_usage_24h_tokens, input_tokens, output_tokens, snapshot_count, created_at";
 
 /// One materialized day of usage for an account.
 #[derive(Debug, Clone)]
@@ -17,6 +17,8 @@ pub struct DailyUsage {
     pub date: String,
     pub max_usage_24h_usd: f64,
     pub max_usage_24h_tokens: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
     pub snapshot_count: i64,
     pub created_at: i64,
 }
@@ -28,6 +30,8 @@ pub async fn upsert_daily_usage(
     provider: &str,
     usage_24h_usd: Option<f64>,
     usage_24h_tokens: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
 ) -> Result<(), DbError> {
     let today = Utc::now().format("%Y-%m-%d").to_string();
     upsert_daily_usage_for_date(
@@ -37,6 +41,8 @@ pub async fn upsert_daily_usage(
         &today,
         usage_24h_usd,
         usage_24h_tokens,
+        input_tokens,
+        output_tokens,
     )
     .await
 }
@@ -45,6 +51,7 @@ pub async fn upsert_daily_usage(
 ///
 /// Exposed separately so backfills and tests do not have to depend on the
 /// current wall clock.
+#[allow(clippy::too_many_arguments)]
 pub async fn upsert_daily_usage_for_date(
     db: &Database,
     account_id: &str,
@@ -52,22 +59,35 @@ pub async fn upsert_daily_usage_for_date(
     date: &str,
     usage_24h_usd: Option<f64>,
     usage_24h_tokens: Option<i64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
 ) -> Result<(), DbError> {
     let now = Utc::now().timestamp_millis();
     let usage_usd = usage_24h_usd
         .filter(|value| value.is_finite())
         .unwrap_or(0.0);
     let usage_tokens = usage_24h_tokens.unwrap_or(0);
+    // Providers without an explicit split report the whole total in
+    // `output_tokens`, so input + output still equals the total.
+    let split_input = input_tokens.unwrap_or(0).max(0);
+    let split_output = match (input_tokens, output_tokens) {
+        (_, Some(output)) => output.max(0),
+        (Some(_), None) => 0,
+        (None, None) => usage_tokens.max(0),
+    };
 
     db.conn()
         .execute(
             "INSERT INTO daily_usage \
-             (id, account_id, provider, date, max_usage_24h_usd, max_usage_24h_tokens, snapshot_count, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, 1, ?) \
+             (id, account_id, provider, date, max_usage_24h_usd, max_usage_24h_tokens, \
+              input_tokens, output_tokens, snapshot_count, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) \
              ON CONFLICT(account_id, date) DO UPDATE SET \
                 provider = excluded.provider, \
                 max_usage_24h_usd = MAX(daily_usage.max_usage_24h_usd, excluded.max_usage_24h_usd), \
                 max_usage_24h_tokens = MAX(daily_usage.max_usage_24h_tokens, excluded.max_usage_24h_tokens), \
+                input_tokens = daily_usage.input_tokens + COALESCE(excluded.input_tokens, 0), \
+                output_tokens = daily_usage.output_tokens + COALESCE(excluded.output_tokens, 0), \
                 snapshot_count = daily_usage.snapshot_count + 1",
             params![
                 format!("{account_id}-{date}"),
@@ -76,6 +96,8 @@ pub async fn upsert_daily_usage_for_date(
                 date.to_string(),
                 usage_usd,
                 usage_tokens,
+                split_input,
+                split_output,
                 now,
             ],
         )
@@ -117,8 +139,10 @@ pub async fn get_daily_usage(
             date: row.get(3)?,
             max_usage_24h_usd: row.get(4)?,
             max_usage_24h_tokens: row.get(5)?,
-            snapshot_count: row.get(6)?,
-            created_at: row.get(7)?,
+            input_tokens: row.get(6)?,
+            output_tokens: row.get(7)?,
+            snapshot_count: row.get(8)?,
+            created_at: row.get(9)?,
         });
     }
 

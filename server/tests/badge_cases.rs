@@ -176,6 +176,9 @@ impl From<SnapshotFixture> for SnapshotView {
                 .collect(),
             model_usage: Vec::<ModelUsage>::new(),
             model_breakdown: Vec::<ModelBreakdownItem>::new(),
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
         }
     }
 }
@@ -299,6 +302,9 @@ async fn summary_endpoint_computes_badge_text_from_query_preferences() {
             reset_at: None,
             usage_24h_usd: None,
             usage_24h_tokens: None,
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
             raw_json: json!({}).to_string(),
         },
     )

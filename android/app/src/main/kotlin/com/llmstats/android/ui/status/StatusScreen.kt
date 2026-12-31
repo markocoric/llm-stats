@@ -58,6 +58,7 @@ import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.planLabel
 import com.llmstats.android.domain.warningSubject
 import com.llmstats.android.theme.DashboardColors
+import java.time.Instant
 import com.llmstats.android.theme.LocalDarkTheme
 import com.llmstats.android.theme.dashboardWarnColor
 
@@ -418,6 +419,7 @@ private fun AccountCard(
                 PrimaryLine(snapshot, accent, warning)
                 WindowLines(snapshot, accent, warning)
                 SecondaryLine(snapshot)
+                RateLimitLine(snapshot)
                 ResetLine(snapshot)
                 if (warning) {
                     Text(
@@ -563,6 +565,24 @@ private fun SecondaryLine(snapshot: Snapshot) {
         text = Format.secondary(balance, snapshot.secondaryLabel, snapshot.unit),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+
+@Composable
+private fun RateLimitLine(snapshot: Snapshot) {
+    val remaining = snapshot.rateLimitRemaining ?: return
+    val limit = snapshot.rateLimitLimit ?: return
+    val reset = snapshot.rateLimitReset ?: return
+    if (limit <= 0) return
+
+    val percentage = (remaining.toDouble() / limit.toDouble()) * 100.0
+    val resetText = Format.reset(Instant.ofEpochSecond(reset).toString())
+    Text(
+        text = "RPM: $remaining/$limit ($resetText)",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (percentage < 20.0) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp),
     )
 }

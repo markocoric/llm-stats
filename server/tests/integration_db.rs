@@ -452,3 +452,17 @@ async fn concurrent_delete_of_same_account_is_idempotent() {
         "cascade must not leave orphan snapshots"
     );
 }
+
+#[tokio::test]
+async fn reopening_a_database_reapplies_migrations_cleanly() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join("reopen.db");
+    let first = llm_stats_server::db::Database::open_local(&path)
+        .await
+        .expect("first open");
+    drop(first);
+    let second = llm_stats_server::db::Database::open_local(&path)
+        .await
+        .expect("reopen must tolerate existing columns");
+    drop(second);
+}

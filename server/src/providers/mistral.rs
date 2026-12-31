@@ -23,8 +23,8 @@
 use serde_json::Value;
 
 use super::{
-    as_amount, get_json_keep_forbidden, safe_div, safe_mul, safe_sub, NormalizedSnapshot,
-    ProviderError, QuotaWindow, Unit,
+    as_amount, get_json_keep_forbidden, get_json_keep_forbidden_meta, safe_div, safe_mul, safe_sub,
+    NormalizedSnapshot, ProviderError, QuotaWindow, RateLimitInfo, Unit,
 };
 
 const BASE_URL: &str = "https://api.mistral.ai";
@@ -66,14 +66,16 @@ async fn fetch_with_base(
     }
 
     let budget_url = format!("{base_url}{BUDGET_PATH}");
-    let budget = match get_json_keep_forbidden(client, &budget_url, secret).await {
-        Ok(value) => value,
+    let (budget, rate_limit) = match get_json_keep_forbidden_meta(client, &budget_url, secret).await
+    {
+        Ok(result) => result,
         Err(ProviderError::HttpStatus { status: 403, .. }) => {
             return Err(ProviderError::Config(FORBIDDEN_HINT.to_string()));
         }
         Err(error) => return Err(error),
     };
     let mut snapshot = normalize(&budget)?;
+    apply_rate_limit(&mut snapshot, rate_limit);
 
     // Subscription details are a bonus; a failure there must not hide a valid
     // budget reading.
@@ -98,6 +100,14 @@ async fn fetch_with_base(
     }
 
     Ok(snapshot)
+}
+
+fn apply_rate_limit(snapshot: &mut NormalizedSnapshot, rate_limit: Option<RateLimitInfo>) {
+    if let Some(info) = rate_limit {
+        snapshot.rate_limit_remaining = Some(info.remaining);
+        snapshot.rate_limit_limit = Some(info.limit);
+        snapshot.rate_limit_reset = Some(info.reset);
+    }
 }
 
 /// Turns a Mistral budget payload into a snapshot.
@@ -143,6 +153,11 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
         reset_at,
         usage_24h_usd: None,
         usage_24h_tokens: None,
+        input_tokens: None,
+        output_tokens: None,
+        rate_limit_remaining: None,
+        rate_limit_limit: None,
+        rate_limit_reset: None,
         raw_json: raw,
     })
 }

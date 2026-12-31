@@ -196,11 +196,18 @@ fn normalize(
         reset_at,
         usage_24h_usd: None,
         usage_24h_tokens: None,
+        input_tokens: None,
+        output_tokens: None,
+        rate_limit_remaining: None,
+        rate_limit_limit: None,
+        rate_limit_reset: None,
         raw_json: Value::Null,
     };
 
     if let Some(totals) = usage.and_then(|usage| usage.totals.as_ref()) {
         snapshot.usage_24h_usd = totals.usage_usd.filter(|value| value.is_finite());
+        snapshot.input_tokens = totals.input_tokens.filter(|value| *value >= 0);
+        snapshot.output_tokens = totals.output_tokens.filter(|value| *value >= 0);
         snapshot.usage_24h_tokens = match (totals.input_tokens, totals.output_tokens) {
             (Some(input), Some(output)) => input.checked_add(output).filter(|total| *total >= 0),
             (Some(input), None) => Some(input).filter(|total| *total >= 0),

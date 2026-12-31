@@ -18,6 +18,8 @@ const MIGRATION_SQL: &str = include_str!("../../migrations/001_initial.sql");
 const ALERT_RULES_MIGRATION_SQL: &str = include_str!("../../migrations/002_alert_rules.sql");
 const BUDGETS_MIGRATION_SQL: &str = include_str!("../../migrations/003_budgets.sql");
 const DAILY_USAGE_MIGRATION_SQL: &str = include_str!("../../migrations/004_daily_usage.sql");
+const TOKEN_SPLIT_MIGRATION_SQL: &str = include_str!("../../migrations/005_token_split.sql");
+const RATE_LIMITS_MIGRATION_SQL: &str = include_str!("../../migrations/006_rate_limits.sql");
 
 /// Errors raised by the persistence layer.
 #[derive(Debug, Error)]
@@ -100,6 +102,8 @@ impl Database {
         conn.execute_batch(ALERT_RULES_MIGRATION_SQL).await?;
         conn.execute_batch(BUDGETS_MIGRATION_SQL).await?;
         conn.execute_batch(DAILY_USAGE_MIGRATION_SQL).await?;
+        apply_alter_migration(&conn, TOKEN_SPLIT_MIGRATION_SQL).await?;
+        apply_alter_migration(&conn, RATE_LIMITS_MIGRATION_SQL).await?;
 
         // Foreign keys default to OFF in SQLite. Turso honours this pragma, but
         // account deletion also removes snapshots explicitly so a no-op pragma
@@ -118,6 +122,31 @@ impl Database {
     pub(crate) fn conn(&self) -> &libsql::Connection {
         &self.conn
     }
+}
+
+/// Applies a migration made of `ALTER TABLE ... ADD COLUMN` statements.
+///
+/// SQLite has no `ADD COLUMN IF NOT EXISTS`, and migrations run on every
+/// connection, so a column that already exists is treated as applied rather
+/// than failing the whole startup.
+async fn apply_alter_migration(conn: &libsql::Connection, sql: &str) -> Result<(), DbError> {
+    let body: String = sql
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for statement in body
+        .split(';')
+        .map(str::trim)
+        .filter(|statement| !statement.is_empty())
+    {
+        if let Err(error) = conn.execute(statement, ()).await {
+            if !error.to_string().contains("duplicate column name") {
+                return Err(error.into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Current UTC timestamp in the canonical storage format.

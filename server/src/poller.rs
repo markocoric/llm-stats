@@ -216,6 +216,9 @@ impl Poller {
             reset_at: normalized.reset_at.clone(),
             usage_24h_usd: normalized.usage_24h_usd,
             usage_24h_tokens: normalized.usage_24h_tokens,
+            rate_limit_remaining: normalized.rate_limit_remaining,
+            rate_limit_limit: normalized.rate_limit_limit,
+            rate_limit_reset: normalized.rate_limit_reset,
             raw_json: normalized.raw_json.to_string(),
         };
 
@@ -227,6 +230,8 @@ impl Poller {
                     &account.provider,
                     snapshot.usage_24h_usd,
                     snapshot.usage_24h_tokens,
+                    normalized.input_tokens,
+                    normalized.output_tokens,
                 )
                 .await
                 {
@@ -297,6 +302,9 @@ impl Poller {
             reset_at: None,
             usage_24h_usd: None,
             usage_24h_tokens: None,
+            rate_limit_remaining: None,
+            rate_limit_limit: None,
+            rate_limit_reset: None,
             raw_json: json!({ "error": message }).to_string(),
         };
 
