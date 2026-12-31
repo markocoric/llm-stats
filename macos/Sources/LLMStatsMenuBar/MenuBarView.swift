@@ -7,18 +7,49 @@ struct MenuBarView: View {
     let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            if let error = model.lastError {
-                errorBanner(error)
+        Group {
+            if let version = model.serverUpdateRequired {
+                serverUpdateView(version)
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    Divider()
+                    if let error = model.lastError {
+                        errorBanner(error)
+                    }
+                    content
+                    Divider()
+                    footer
+                }
             }
-            content
-            Divider()
-            footer
         }
         .frame(width: 360)
         .focusEffectDisabled()
+    }
+
+    private func serverUpdateView(_ version: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(.orange)
+            Text("Server update required")
+                .font(.headline)
+            Text(
+                "Your server is running version \(version), but this app requires " +
+                    "version \(ServerVersion.required) or higher.\n\n" +
+                    "Please update your server and try again."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            Button("OK") {
+                NSApplication.shared.terminate(nil)
+            }
+            .buttonStyle(.borderedProminent)
+            .menuBarControl()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Header

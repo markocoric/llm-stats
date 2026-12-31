@@ -1,11 +1,8 @@
 package com.llmstats.android.notify
 
 import com.llmstats.android.data.SettingsStore
-import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.AlertRule
 import com.llmstats.android.domain.AlertType
-import com.llmstats.android.domain.Snapshot
-import com.llmstats.android.domain.Summary
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,35 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Smart alert rule evaluation.
+ * Smart alert rule persistence.
  *
- * Pure JVM because the actual notification posting lives in AlertNotifier; the
- * interesting rules are threshold math, cooldowns and account filtering.
+ * Alert evaluation itself happens on the server; the client only stores the
+ * rule configuration and renders `summary.active_alerts`.
  */
 class SmartAlertsTest {
 
     private val now = 1_800_000_000_000L
-    private val day = 24L * 60 * 60 * 1000
-
-    private fun account(
-        id: String = "a",
-        remaining: Double? = 50.0,
-        limit: Double? = 100.0,
-        unit: String = "PERCENT",
-        status: String = "ok",
-        enabled: Boolean = true,
-    ) = AccountSummary(
-        id = id,
-        label = id,
-        provider = "ollama",
-        enabled = enabled,
-        latest = Snapshot(
-            status = status,
-            unit = unit,
-            remaining = remaining,
-            limitTotal = limit,
-        ),
-    )
 
     private fun rule(
         id: String = "r",
@@ -58,107 +34,6 @@ class SmartAlertsTest {
         enabled = enabled,
         lastTriggeredAt = lastTriggeredAt,
     )
-
-    private fun triggered(summary: Summary, rules: List<AlertRule>): List<TriggeredAlert> =
-        QuotaNotifier.triggeredAlerts(summary, rules, now)
-
-    @Test
-    fun percentThresholdFiresAtOrBelowTheThreshold() {
-        val below = triggered(
-            Summary(accounts = listOf(account(remaining = 24.0))),
-            listOf(rule(threshold = 25.0)),
-        )
-        assertEquals(1, below.size)
-        assertEquals(now, below.single().rule.lastTriggeredAt)
-    }
-
-    @Test
-    fun percentThresholdFiresAtExactBoundary() {
-        val atBoundary = triggered(
-            Summary(accounts = listOf(account(remaining = 25.0))),
-            listOf(rule(threshold = 25.0)),
-        )
-        assertEquals(1, atBoundary.size)
-    }
-
-    @Test
-    fun percentThresholdStaysQuietAfterFiringWithinTheCooldown() {
-        val summary = Summary(accounts = listOf(account(remaining = 5.0)))
-        val rules = listOf(rule(threshold = 25.0, lastTriggeredAt = now - day + 1))
-
-        assertTrue(triggered(summary, rules).isEmpty())
-    }
-
-    @Test
-    fun percentThresholdReArmsAfterTheCooldown() {
-        val summary = Summary(accounts = listOf(account(remaining = 5.0)))
-        val rules = listOf(rule(threshold = 25.0, lastTriggeredAt = now - day))
-
-        assertEquals(1, triggered(summary, rules).size)
-    }
-
-    @Test
-    fun multiplePercentPresetsFireIndependently() {
-        val summary = Summary(accounts = listOf(account(remaining = 4.0)))
-        val rules = listOf(
-            rule(id = "25", threshold = 25.0),
-            rule(id = "10", threshold = 10.0),
-            rule(id = "5", threshold = 5.0),
-        )
-
-        val ids = triggered(summary, rules).map { it.rule.id }
-        assertEquals(listOf("25", "10", "5"), ids)
-    }
-
-    @Test
-    fun exhaustedRuleRequiresZeroOrLess() {
-        val positive = Summary(accounts = listOf(account(remaining = 1.0)))
-        val zero = Summary(accounts = listOf(account(remaining = 0.0)))
-        val rules = listOf(rule(type = AlertType.QUOTA_EXHAUSTED, threshold = 0.0))
-
-        assertTrue(triggered(positive, rules).isEmpty())
-        assertEquals(1, triggered(zero, rules).size)
-    }
-
-    @Test
-    @Suppress("DEPRECATION")
-    fun legacySummaryRulesNeverTrigger() {
-        val summary = Summary(accounts = listOf(account(remaining = 80.0)))
-        val daily = rule(type = AlertType.DAILY_SUMMARY, threshold = 0.0)
-        val weekly = rule(type = AlertType.WEEKLY_SUMMARY, threshold = 0.0)
-
-        assertTrue(triggered(summary, listOf(daily, weekly)).isEmpty())
-        assertTrue(
-            triggered(
-                summary,
-                listOf(daily.copy(lastTriggeredAt = now - day), weekly.copy(lastTriggeredAt = now - 7 * day)),
-            ).isEmpty(),
-        )
-    }
-
-    @Test
-    fun disabledRulesAccountsAndErrorSnapshotsAreSkipped() {
-        val errorSummary = Summary(accounts = listOf(account(status = "error")))
-        assertTrue(
-            triggered(errorSummary, listOf(rule(threshold = 100.0))).isEmpty(),
-        )
-
-        val disabledAccount = Summary(accounts = listOf(account(enabled = false, remaining = 0.0)))
-        assertTrue(triggered(disabledAccount, listOf(rule(threshold = 100.0))).isEmpty())
-
-        val enabledSummary = Summary(accounts = listOf(account(remaining = 0.0)))
-        assertTrue(triggered(enabledSummary, listOf(rule(enabled = false, threshold = 100.0))).isEmpty())
-    }
-
-    @Test
-    fun nonPositiveOrMissingLimitDoesNotTriggerPercentRules() {
-        val noLimit = Summary(accounts = listOf(account(remaining = 5.0, limit = null)))
-        val zeroLimit = Summary(accounts = listOf(account(remaining = 5.0, limit = 0.0)))
-        val rules = listOf(rule(threshold = 25.0))
-
-        assertTrue(triggered(noLimit, rules).isEmpty())
-        assertTrue(triggered(zeroLimit, rules).isEmpty())
-    }
 
     @Test
     fun settingsStoreAddsUpdatesAndRemovesRules() {

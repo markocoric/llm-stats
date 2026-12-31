@@ -2,18 +2,14 @@ package com.llmstats.android.notify
 
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.ActiveAlert
-import com.llmstats.android.domain.AlertRule
-import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Server active_alerts take priority; empty/absent falls back to local rules. */
+/** Server active_alerts are the only source of smart alert notifications. */
 class ServerAlertsTest {
-
-    private val now = 1_800_000_000_000L
 
     private fun account(remaining: Double = 20.0) = AccountSummary(
         id = "a",
@@ -28,13 +24,6 @@ class ServerAlertsTest {
         ),
     )
 
-    private fun localRule() = AlertRule(
-        id = "local-1",
-        accountId = "a",
-        type = AlertType.PERCENT_THRESHOLD,
-        threshold = 25.0,
-    )
-
     private fun serverAlert() = ActiveAlert(
         ruleId = "server-1",
         accountId = "a",
@@ -45,28 +34,20 @@ class ServerAlertsTest {
     )
 
     @Test
-    fun serverAlertsAreUsedWhenPresentAndLocalEvaluationIsSkipped() {
+    fun summaryCarriesServerActiveAlerts() {
         val summary = Summary(
             accounts = listOf(account()),
             activeAlerts = listOf(serverAlert()),
         )
 
-        val evaluation = QuotaNotifier.evaluateAlerts(summary, listOf(localRule()), now)
-
-        assertEquals(listOf(serverAlert()), evaluation.serverAlerts)
-        assertTrue(evaluation.localAlerts.isEmpty())
+        assertEquals(listOf(serverAlert()), summary.activeAlerts)
     }
 
     @Test
-    fun missingOrEmptyServerAlertsFallBackToLocalRules() {
-        val legacySummary = Summary(accounts = listOf(account()))
+    fun emptyServerAlertsStayEmptyWithoutLocalEvaluation() {
+        val summary = Summary(accounts = listOf(account(remaining = 5.0)))
 
-        val evaluation = QuotaNotifier.evaluateAlerts(legacySummary, listOf(localRule()), now)
-
-        assertTrue(evaluation.serverAlerts.isEmpty())
-        assertEquals(1, evaluation.localAlerts.size)
-        assertEquals("local-1", evaluation.localAlerts.single().rule.id)
-        assertEquals(now, evaluation.localAlerts.single().rule.lastTriggeredAt)
+        assertTrue(summary.activeAlerts.isEmpty())
     }
 
     @Test

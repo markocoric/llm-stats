@@ -1,117 +1,22 @@
 package com.llmstats.android.data
 
-import com.llmstats.android.domain.AccountSummary
-import com.llmstats.android.domain.AlertRule
-import com.llmstats.android.domain.AlertType
-import com.llmstats.android.domain.BudgetConfig
-import com.llmstats.android.domain.Snapshot
-import com.llmstats.android.domain.Summary
 import com.llmstats.android.domain.ThemeMode
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ExportManagerTest {
 
-    private val summary = Summary(
-        generatedAt = "2026-12-30T10:00:00Z",
-        accounts = listOf(
-            AccountSummary(
-                id = "acc-1",
-                label = "Work, primary",
-                provider = "openai",
-                enabled = true,
-                latest = Snapshot(
-                    fetchedAt = "2026-12-30T09:55:00Z",
-                    status = "ok",
-                    unit = "USD",
-                    remaining = 12.5,
-                    limitTotal = 50.0,
-                    used = 37.5,
-                ),
-            ),
-        ),
-    )
-
-    private val settings = SettingsStore.Settings(
-        alertRules = listOf(
-            AlertRule(
-                id = "rule-1",
-                accountId = "acc-1",
-                type = AlertType.PERCENT_THRESHOLD,
-                threshold = 25.0,
-                enabled = true,
-                lastTriggeredAt = 1234L,
-            ),
-        ),
-        budgets = listOf(
-            BudgetConfig(id = "budget-1", provider = "openai", amount = 50.0, currency = "USD"),
-        ),
-    )
-
-    @Test
-    fun documentContainsAccountsSnapshotsRulesAndBudgets() {
-        val document = buildDocument(summary, settings, "2026-12-30T10:00:00Z")
-
-        assertEquals("2026-12-30T10:00:00Z", document.exportedAt)
-        assertEquals(1, document.accounts.size)
-        val account = document.accounts.single()
-        assertEquals("acc-1", account.id)
-        assertEquals("Work, primary", account.label)
-        assertEquals("openai", account.provider)
-        assertTrue(account.enabled)
-        val latest = account.latest!!
-        assertEquals("2026-12-30T09:55:00Z", latest.fetchedAt)
-        assertEquals(12.5, latest.remaining!!, 0.0)
-        assertEquals(50.0, latest.limitTotal!!, 0.0)
-        assertEquals(37.5, latest.used!!, 0.0)
-        assertEquals(1, document.alertRules.size)
-        assertEquals(1, document.budgets.size)
-    }
-
-    @Test
-    fun jsonRoundTripsThroughSerialization() {
-        val document = buildDocument(summary, settings, "2026-12-30T10:00:00Z")
-        val json = Json { prettyPrint = true; encodeDefaults = true }
-        val encoded = json.encodeToString(ExportDocument.serializer(), document)
-        val decoded = json.decodeFromString(ExportDocument.serializer(), encoded)
-
-        assertEquals(document, decoded)
-        assertTrue(encoded.contains("\"exported_at\""))
-        assertTrue(encoded.contains("\"alert_rules\""))
-        assertTrue(encoded.contains("\"limit_total\""))
-    }
-
-    @Test
-    fun csvEscapesSpecialCharactersAndIncludesAllSections() {
-        val csv = encodeCsv(buildDocument(summary, settings, "2026-12-30T10:00:00Z"))
-
-        assertTrue(csv.contains("# Accounts"))
-        assertTrue(csv.contains("\"Work, primary\",openai,true"))
-        assertTrue(csv.contains("# Latest snapshots"))
-        assertTrue(csv.contains("acc-1,2026-12-30T09:55:00Z,ok,USD,12.5,50.0,37.5"))
-        assertTrue(csv.contains("# Alert rules"))
-        assertTrue(csv.contains("rule-1,acc-1,PERCENT_THRESHOLD,25.0,true,1234"))
-        assertTrue(csv.contains("# Budgets"))
-        assertTrue(csv.contains("budget-1,openai,50.0,USD"))
-    }
-
     private fun exportFixture(
         dir: File,
         download: (String) -> ByteArray?,
-    ): Pair<ExportManager, SummaryRepository> {
+    ): ExportManager {
         val settings = SettingsStore(File(dir, "settings.json"))
-        settings.update {
-            it.copy(
-                serverUrl = "https://stats.example.test",
-                alertRules = this.settings.alertRules,
-                budgets = this.settings.budgets,
-            )
-        }
+        settings.update { it.copy(serverUrl = "https://stats.example.test") }
         val repository = SummaryRepository(
             cacheFile = File(dir, "cache.json"),
             settings = settings,
@@ -122,16 +27,16 @@ class ExportManagerTest {
                 }
             },
         )
-        return ExportManager(dir, settings, repository) to repository
+        return ExportManager(dir, repository)
     }
 
     @Test
-    fun exportUsesServerGeneratedBytesWhenAvailable() = runBlocking {
+    fun exportUsesServerGeneratedBytesForJson() = runBlocking {
         val dir = Files.createTempDirectory("export").toFile()
         try {
             val requested = mutableListOf<String>()
             val remote = "{\"server\":true}".encodeToByteArray()
-            val (manager, _) = exportFixture(dir) { format ->
+            val manager = exportFixture(dir) { format ->
                 requested += format
                 remote
             }
@@ -146,47 +51,54 @@ class ExportManagerTest {
     }
 
     @Test
-    fun exportFallsBackToLocalJsonWhenServerReturnsNotFound() = runBlocking {
+    fun exportUsesServerGeneratedBytesForCsv() = runBlocking {
         val dir = Files.createTempDirectory("export").toFile()
         try {
             val requested = mutableListOf<String>()
-            val (manager, _) = exportFixture(dir) { format ->
+            val remote = "id,label\nacc-1,Work\n".encodeToByteArray()
+            val manager = exportFixture(dir) { format ->
                 requested += format
-                null
+                remote
             }
 
-            val file = manager.exportToJSON()
-            val content = file.readText()
+            val file = manager.exportToCSV()
 
-            assertEquals("json", requested.single())
-            assertTrue(content.contains("\"exported_at\""))
-            assertTrue(content.contains("\"alert_rules\""))
-            assertTrue(content.contains("budget-1"))
-            assertTrue(content.contains("rule-1"))
+            assertEquals("csv", requested.single())
+            assertEquals("id,label\nacc-1,Work\n", file.readText())
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun exportFallsBackToLocalCsvWhenServerReturnsNotFound() = runBlocking {
+    fun exportJsonFailsWhenServerDoesNotSupportExport() = runBlocking {
         val dir = Files.createTempDirectory("export").toFile()
         try {
-            val requested = mutableListOf<String>()
-            val (manager, _) = exportFixture(dir) { format ->
-                requested += format
-                null
+            val manager = exportFixture(dir) { null }
+
+            try {
+                manager.exportToJSON()
+                fail("expected export to fail without server bytes")
+            } catch (error: IllegalStateException) {
+                assertTrue(error.message.orEmpty().contains("does not support export"))
             }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
-            val file = manager.exportToCSV()
-            val content = file.readText()
+    @Test
+    fun exportCsvFailsWhenServerDoesNotSupportExport() = runBlocking {
+        val dir = Files.createTempDirectory("export").toFile()
+        try {
+            val manager = exportFixture(dir) { null }
 
-            assertEquals("csv", requested.single())
-            assertTrue(content.contains("# Accounts"))
-            assertTrue(content.contains("# Latest snapshots"))
-            assertTrue(content.contains("# Alert rules"))
-            assertTrue(content.contains("# Budgets"))
-            assertTrue(content.contains("budget-1,openai,50.0,USD"))
+            try {
+                manager.exportToCSV()
+                fail("expected export to fail without server bytes")
+            } catch (error: IllegalStateException) {
+                assertTrue(error.message.orEmpty().contains("does not support export"))
+            }
         } finally {
             dir.deleteRecursively()
         }

@@ -7,10 +7,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import com.llmstats.android.BuildConfig
+import com.llmstats.android.data.ApiClient
 import com.llmstats.android.domain.BadgeMode
 import com.llmstats.android.domain.ThemeMode
 import com.llmstats.android.container
@@ -18,6 +27,14 @@ import com.llmstats.android.sync.SyncScheduler
 import com.llmstats.android.theme.LlmStatsTheme
 import com.llmstats.android.ui.settings.SettingsScreen
 import com.llmstats.android.ui.status.StatusScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private sealed interface ServerCheck {
+    data object Checking : ServerCheck
+    data object Allowed : ServerCheck
+    data class UpdateRequired(val version: String?) : ServerCheck
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -43,19 +60,50 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
+            var serverCheck by remember { mutableStateOf<ServerCheck>(ServerCheck.Checking) }
+            LaunchedEffect(Unit) {
+                val container = applicationContext.container
+                val url = container.settings.current.serverUrl
+                val token = container.tokenStore.load().orEmpty()
+                serverCheck = if (url.isBlank() || token.isBlank()) {
+                    // First run: the setup screen configures the server first.
+                    ServerCheck.Allowed
+                } else {
+                    val serverVersion = withContext(Dispatchers.IO) {
+                        ApiClient(url, token).getServerVersion()
+                    }
+                    if (serverVersion != null && serverVersion.isSupported()) {
+                        ServerCheck.Allowed
+                    } else {
+                        ServerCheck.UpdateRequired(serverVersion?.version)
+                    }
+                }
+            }
             LlmStatsTheme(darkTheme = darkTheme) {
-                AppRoot(
-                    repository = applicationContext.container.repository,
-                    settings = applicationContext.container.settings,
-                    tokenStore = applicationContext.container.tokenStore,
-                    navigation = currentNavigation,
-                    // Mark the refresh before enqueueing the job: the indicator
-                    // must not collapse while WorkManager starts the worker.
-                    onRefresh = {
-                        applicationContext.container.repository.requestRefresh()
-                        SyncScheduler.syncNow(applicationContext)
-                    },
-                )
+                when (val check = serverCheck) {
+                    ServerCheck.Checking -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
+
+                    ServerCheck.Allowed -> AppRoot(
+                        repository = applicationContext.container.repository,
+                        settings = applicationContext.container.settings,
+                        tokenStore = applicationContext.container.tokenStore,
+                        navigation = currentNavigation,
+                        // Mark the refresh before enqueueing the job: the indicator
+                        // must not collapse while WorkManager starts the worker.
+                        onRefresh = {
+                            applicationContext.container.repository.requestRefresh()
+                            SyncScheduler.syncNow(applicationContext)
+                        },
+                    )
+
+                    is ServerCheck.UpdateRequired -> ServerUpdateDialog(
+                        serverVersion = check.version,
+                        onDismiss = { finish() },
+                    )
+                }
             }
         }
     }

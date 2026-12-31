@@ -92,7 +92,7 @@ class BadgeVectorsTest {
     }
 
     @Test
-    fun serverBadgeTextTakesPrecedenceOverLocalCalculation() {
+    fun serverBadgeTextIsReturnedVerbatimForEveryMode() {
         val summary = Summary(
             totalsByCurrency = mapOf("USD" to 7.56),
             accounts = emptyList(),
@@ -100,7 +100,7 @@ class BadgeVectorsTest {
         )
         for (mode in BadgeMode.entries) {
             assertEquals(
-                "server badge must win in ${mode.storageKey} mode",
+                "server badge must be shown in ${mode.storageKey} mode",
                 "O 83%",
                 Badge.value(mode, summary, "ollama", "acc-1"),
             )
@@ -108,13 +108,13 @@ class BadgeVectorsTest {
     }
 
     @Test
-    fun missingServerBadgeTextFallsBackToLocalCalculation() {
+    fun missingServerBadgeTextReturnsNull() {
         val summary = Summary(
             totalsByCurrency = mapOf("USD" to 7.56),
             accounts = emptyList(),
             badgeText = null,
         )
-        assertEquals("7.56 USD", Badge.value(BadgeMode.TOTAL, summary, "", ""))
+        assertEquals(null, Badge.value(BadgeMode.TOTAL, summary, "", ""))
     }
 
     /**

@@ -16,8 +16,6 @@ import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.ActiveAlert
-import com.llmstats.android.domain.AlertRule
-import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.BudgetAlert
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
@@ -124,28 +122,6 @@ object AlertNotifier {
         runCatching { manager.notify(notificationId(account), notification) }
     }
 
-    /** Stable per-rule id, so the same alert replaces itself instead of stacking. */
-    private fun ruleNotificationId(rule: AlertRule): Int =
-        3000 + (rule.id.hashCode() and 0x3FFF)
-
-    /**
-     * Posts a notification for one configured smart alert rule. Kept separate
-     * from [evaluate] so both the server-driven warning and client-side rules use
-     * the same alerts channel and permission guard.
-     */
-    fun postRuleAlert(context: Context, account: AccountSummary, rule: AlertRule) {
-        val provider = ProviderCatalog.title(account.provider)
-        val title = account.label.ifBlank { provider }
-        postAlertNotification(
-            context = context,
-            id = ruleNotificationId(rule),
-            account = account,
-            provider = account.provider,
-            title = title,
-            body = alertBody(account, rule),
-        )
-    }
-
     /** Posts one server-evaluated active alert using its pre-rendered message. */
     fun postServerAlert(context: Context, account: AccountSummary, alert: ActiveAlert) {
         val provider = ProviderCatalog.title(account.provider)
@@ -235,18 +211,7 @@ object AlertNotifier {
             ?: PendingIntent.getActivity(context, requestCode, intent, flags)
     }
 
-    @Suppress("DEPRECATION")
-    private fun alertBody(account: AccountSummary, rule: AlertRule): String {
-        val provider = ProviderCatalog.title(account.provider)
-        return when (rule.type) {
-            AlertType.PERCENT_THRESHOLD ->
-                "$provider — ${Format.value(rule.threshold, "PERCENT")} or less remaining"
-            AlertType.QUOTA_EXHAUSTED -> "$provider — quota exhausted"
-            AlertType.DAILY_SUMMARY, AlertType.WEEKLY_SUMMARY ->
-                "$provider — summary alerts are no longer supported"
-            AlertType.BUDGET_EXCEEDED -> "$provider — budget exceeded"
-        }
-    }
+
 }
 
 /**

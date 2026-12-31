@@ -1,5 +1,44 @@
 import Foundation
 
+// MARK: - Server version
+
+/// Response of `GET /api/v1/version`.
+struct ServerVersion: Codable, Equatable, Sendable {
+    static let required = "2.0.0"
+
+    let version: String
+    let minClientVersion: String
+    let features: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case minClientVersion = "min_client_version"
+        case features
+    }
+
+    /// True when this server version satisfies `minimum`.
+    func isSupported(minimum: String = ServerVersion.required) -> Bool {
+        Self.compareVersions(version, minimum) >= 0
+    }
+
+    /// Compares dotted numeric versions; missing components count as zero.
+    static func compareVersions(_ left: String, _ right: String) -> Int {
+        let leftParts = left.trimmingCharacters(in: .whitespaces)
+            .split(separator: ".")
+            .map { Int($0) ?? 0 }
+        let rightParts = right.trimmingCharacters(in: .whitespaces)
+            .split(separator: ".")
+            .map { Int($0) ?? 0 }
+        let count = max(leftParts.count, rightParts.count)
+        for index in 0..<count {
+            let a = index < leftParts.count ? leftParts[index] : 0
+            let b = index < rightParts.count ? rightParts[index] : 0
+            if a != b { return a < b ? -1 : 1 }
+        }
+        return 0
+    }
+}
+
 // MARK: - API models (server contract /api/v1/summary)
 
 /// A server-evaluated alert rule that is currently firing.
@@ -49,13 +88,11 @@ struct Summary: Codable, Sendable {
     let totalsByCurrency: [String: Double]
     let hasWarnings: Bool
     let accounts: [AccountSummary]
-    /// Server-rendered badge for the requested mode; nil on older servers.
+    /// Server-rendered badge for the requested mode; nil means nothing to show.
     let badgeText: String?
-    /// Alerts currently active on the server; empty on older servers so the
-    /// client falls back to local evaluation.
+    /// Alerts currently active on the server.
     let activeAlerts: [ActiveAlert]
-    /// Budgets exceeded on the server; empty on older servers so the client
-    /// falls back to local evaluation.
+    /// Budgets exceeded on the server.
     let budgetAlerts: [BudgetAlert]
 
     init(
@@ -149,7 +186,7 @@ struct Snapshot: Codable, Sendable {
     let usage24hUsd: Double?
     let usage24hTokens: Int?
     let windows: [QuotaWindow]
-    /// Server-sorted, percentage-annotated breakdown; empty on older servers.
+    /// Server-sorted, percentage-annotated breakdown.
     let modelBreakdown: [ModelBreakdownItem]
 
     init(
@@ -261,8 +298,7 @@ struct UsageAnalytics: Codable, Equatable, Sendable {
 
 /// Mirrors `GET /api/v1/accounts/{id}/history`.
 ///
-/// `usageAnalytics` is computed on the server; it is `nil` on older servers so
-/// clients fall back to their local calculation.
+/// `usageAnalytics` is computed on the server and required by the client.
 struct HistoryResponse: Codable, Sendable {
     let accountID: String
     let range: String

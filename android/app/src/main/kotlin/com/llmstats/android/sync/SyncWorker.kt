@@ -46,13 +46,10 @@ class SyncWorker(
                 if (it.dismissalCount == 0) it else it.copy(dismissalCount = 0)
             }
             if (container.settings.current.alertsEnabled) {
-                val triggered = QuotaNotifier.checkAlerts(
+                QuotaNotifier.checkAlerts(
                     context = applicationContext,
                     summary = state.summary,
-                    rules = container.settings.current.alertRules,
-                    budgets = container.settings.current.budgets,
                 )
-                for (rule in triggered) container.settings.updateAlertRule(rule)
             }
         }
 

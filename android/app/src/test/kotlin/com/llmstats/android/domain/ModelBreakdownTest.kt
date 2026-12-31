@@ -46,37 +46,6 @@ class ModelBreakdownTest {
     }
 
     @Test
-    fun breakdownSortsByUsageAndNormalizesBars() {
-        val breakdown = listOf(
-            ModelUsage("MiniMax-M1", 20.0, "PERCENT"),
-            ModelUsage("MiniMax-M2.7", 80.0, "PERCENT"),
-        ).toModelBreakdown()
-
-        assertEquals(2, breakdown.size)
-        assertEquals("MiniMax-M2.7", breakdown[0].modelName)
-        assertEquals(1f, breakdown[0].fractionOfMax, 0.0001f)
-        assertEquals(0.25f, breakdown[1].fractionOfMax, 0.0001f)
-        assertEquals(80.0, breakdown[0].sharePercent, 0.0001)
-        assertEquals(20.0, breakdown[1].sharePercent, 0.0001)
-    }
-
-    @Test
-    fun invalidAndBlankEntriesAreDropped() {
-        val breakdown = listOf(
-            ModelUsage("", 10.0, "TOKENS"),
-            ModelUsage("bad", Double.NaN, "TOKENS"),
-            ModelUsage("negative", -1.0, "TOKENS"),
-        ).toModelBreakdown()
-        assertTrue(breakdown.isEmpty())
-    }
-
-    @Test
-    fun zeroUsageHasNoBreakdown() {
-        val breakdown = listOf(ModelUsage("idle", 0.0, "PERCENT")).toModelBreakdown()
-        assertTrue("a zero-only breakdown has nothing to draw", breakdown.isEmpty())
-    }
-
-    @Test
     fun decodesServerModelBreakdownFromSnapshot() {
         val snapshot = json.decodeFromString<Snapshot>(
             """
@@ -137,7 +106,7 @@ class ModelBreakdownTest {
     }
 
     @Test
-    fun fallsBackToLocalModelUsageWhenServerBreakdownIsEmpty() {
+    fun emptyServerBreakdownDoesNotUseLocalModelUsage() {
         val snapshot = json.decodeFromString<Snapshot>(
             """
             {
@@ -153,8 +122,6 @@ class ModelBreakdownTest {
         )
 
         val breakdown = snapshot.toModelBreakdown()
-        assertEquals(2, breakdown.size)
-        assertEquals("MiniMax-M2.7", breakdown[0].modelName)
-        assertEquals(80.0, breakdown[0].sharePercent, 0.0001)
+        assertTrue(breakdown.isEmpty())
     }
 }

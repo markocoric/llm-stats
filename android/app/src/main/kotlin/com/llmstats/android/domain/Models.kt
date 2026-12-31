@@ -18,17 +18,11 @@ data class Summary(
     @SerialName("totals_by_currency") val totalsByCurrency: Map<String, Double> = emptyMap(),
     @SerialName("has_warnings") val hasWarnings: Boolean = false,
     val accounts: List<AccountSummary> = emptyList(),
-    /** Server-computed badge for the requested mode; null on older servers. */
+    /** Server-computed badge for the requested mode; null means nothing to show. */
     @SerialName("badge_text") val badgeText: String? = null,
-    /**
-     * Alerts currently active on the server. Empty on older servers, in which
-     * case the client falls back to evaluating its local rules.
-     */
+    /** Alerts currently active on the server. */
     @SerialName("active_alerts") val activeAlerts: List<ActiveAlert> = emptyList(),
-    /**
-     * Budgets exceeded according to the server. Empty on older servers, in
-     * which case the client falls back to local budget evaluation.
-     */
+    /** Budgets exceeded according to the server. */
     @SerialName("budget_alerts") val budgetAlerts: List<BudgetAlert> = emptyList(),
 )
 
@@ -85,10 +79,7 @@ data class Snapshot(
     @SerialName("usage_24h_tokens") val usage24hTokens: Long? = null,
     val windows: List<QuotaWindow> = emptyList(),
     @SerialName("model_usage") val modelUsage: List<ModelUsage> = emptyList(),
-    /**
-     * Server-sorted, percentage-annotated breakdown. Empty on older servers,
-     * in which case the UI falls back to [modelUsage].
-     */
+    /** Server-sorted, percentage-annotated breakdown. */
     @SerialName("model_breakdown") val modelBreakdown: List<ModelBreakdownItem> = emptyList(),
     @SerialName("raw_json") val rawJson: JsonElement? = null,
 ) {
@@ -145,10 +136,7 @@ data class HistoryResponse(
     @SerialName("account_id") val accountId: String = "",
     val range: String = "",
     val points: List<Snapshot> = emptyList(),
-    /**
-     * Server-computed usage stats (total used, burn rate, days left). Null on
-     * older servers, in which case the client falls back to local calculation.
-     */
+    /** Server-computed usage stats (total used, burn rate, days left). */
     @SerialName("usage_analytics") val usageAnalytics: UsageAnalytics? = null,
 )
 

@@ -1,6 +1,7 @@
 //! HTTP routing.
 
 pub mod api;
+pub mod version;
 pub mod web;
 
 use std::time::Duration;
@@ -65,6 +66,7 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/api/v1/health", get(api::health))
+        .route("/api/v1/version", get(version::get_version))
         .route("/api/v1/login", post(api::login))
         .nest("/api/v1", protected)
         .route("/", get(web::index))

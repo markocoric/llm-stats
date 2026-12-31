@@ -304,17 +304,24 @@ struct SettingsView: View {
 
     private func export(_ format: ExportFormat) {
         Task {
-            let data = await model.exportData(format: format)
-            await MainActor.run {
-                let panel = NSSavePanel()
-                panel.nameFieldStringValue = "llm-stats-export.\(format.rawValue)"
-                panel.canCreateDirectories = true
-                guard panel.runModal() == .OK, let url = panel.url else { return }
-                do {
-                    try data.write(to: url)
-                    statusMessage = "Export saved."
-                    statusIsError = false
-                } catch {
+            do {
+                let data = try await model.exportData(format: format)
+                await MainActor.run {
+                    let panel = NSSavePanel()
+                    panel.nameFieldStringValue = "llm-stats-export.\(format.rawValue)"
+                    panel.canCreateDirectories = true
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    do {
+                        try data.write(to: url)
+                        statusMessage = "Export saved."
+                        statusIsError = false
+                    } catch {
+                        statusMessage = "Export failed: \(error.localizedDescription)"
+                        statusIsError = true
+                    }
+                }
+            } catch {
+                await MainActor.run {
                     statusMessage = "Export failed: \(error.localizedDescription)"
                     statusIsError = true
                 }

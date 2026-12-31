@@ -3,19 +3,15 @@ package com.llmstats.android.notify
 import android.content.Context
 import com.llmstats.android.container
 import com.llmstats.android.domain.BudgetAlert
-import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Summary
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 
 /**
- * Evaluates user-defined per-provider budgets against the latest snapshots.
+ * Displays budgets exceeded according to the server.
  *
- * The server is authoritative: when a summary carries `budget_alerts`, those are
- * returned as-is. Older servers omit the field, so the client falls back to its
- * local limit-based calculation (`limit_total - remaining`); prepaid providers
- * have no reliable monthly baseline and render as "N/A" in the UI.
+ * The server is authoritative: `summary.budget_alerts` is returned as-is.
+ * `spentForProvider` remains for the budget screen's live spend preview.
  */
 object BudgetChecker {
 
@@ -40,59 +36,16 @@ object BudgetChecker {
         return if (hasData) total else null
     }
 
-    /**
-     * Prefers the server's `budget_alerts` when present; older servers omit the
-     * field and fall back to local evaluation.
-     */
-    fun checkBudgets(
-        summary: Summary,
-        budgets: List<BudgetConfig> = emptyList(),
-    ): List<BudgetAlert> {
-        if (summary.budgetAlerts.isNotEmpty()) {
-            return summary.budgetAlerts
-        }
-        return evaluateLocalBudgets(summary, budgets)
-    }
-
-    /** Local backward-compatible evaluation used when the server has no alerts. */
-    fun evaluateLocalBudgets(
-        summary: Summary,
-        budgets: List<BudgetConfig> = emptyList(),
-    ): List<BudgetAlert> {
-        val alerts = mutableListOf<BudgetAlert>()
-        for (budget in budgets) {
-            if (!budget.amount.isFinite() || budget.amount <= 0.0) continue
-            val spent = spentForProvider(summary, budget.provider) ?: continue
-            if (spent >= budget.amount) {
-                alerts.add(
-                    BudgetAlert(
-                        budgetId = budget.id,
-                        provider = budget.provider,
-                        amount = budget.amount,
-                        spent = spent,
-                        currency = budget.currency,
-                        message = String.format(
-                            Locale.ROOT,
-                            "%s budget exceeded: %.2f / %.2f %s",
-                            budget.provider,
-                            spent,
-                            budget.amount,
-                            budget.currency,
-                        ),
-                    ),
-                )
-            }
-        }
-        return alerts
-    }
+    /** Returns the server-evaluated budget alerts for the summary. */
+    fun checkBudgets(summary: Summary): List<BudgetAlert> = summary.budgetAlerts
 
     /**
      * Posts one notification per exceeded budget, throttled to once per provider
      * per day so a 15-minute poll cannot buzz repeatedly while spend sits over
      * the limit. Returns the alerts that were detected, not only those posted.
      */
-    fun notifyExceeded(context: Context, summary: Summary, budgets: List<BudgetConfig>): List<BudgetAlert> {
-        val alerts = checkBudgets(summary, budgets)
+    fun notifyExceeded(context: Context, summary: Summary): List<BudgetAlert> {
+        val alerts = checkBudgets(summary)
         if (alerts.isEmpty() || !Channels.canPost(context)) return alerts
 
         val store = context.container.alertLog

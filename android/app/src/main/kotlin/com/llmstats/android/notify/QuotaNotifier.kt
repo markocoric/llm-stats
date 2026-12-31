@@ -20,13 +20,9 @@ import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.summaryOrNull
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.ActiveAlert
-import com.llmstats.android.domain.AlertRule
-import com.llmstats.android.domain.AlertType
 import com.llmstats.android.domain.Badge
-import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ProviderCatalog
-import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import com.llmstats.android.ui.MainActivity
 import java.time.LocalDate
@@ -42,23 +38,6 @@ internal data class ExpandedRow(
 )
 
 internal enum class RowKind { ACCOUNT, STATUS, MORE }
-
-/** An alert rule whose conditions currently hold, paired with its account. */
-internal data class TriggeredAlert(
-    val account: AccountSummary,
-    val rule: AlertRule,
-)
-
-/**
- * Result of choosing between server-evaluated and locally evaluated alerts.
- *
- * Exactly one list is non-empty in normal use: when the server includes
- * `active_alerts`, those are authoritative and local rules are skipped.
- */
-internal data class AlertEvaluation(
-    val serverAlerts: List<ActiveAlert>,
-    val localAlerts: List<TriggeredAlert>,
-)
 
 /**
  * The persistent badge notification.
@@ -86,7 +65,6 @@ object QuotaNotifier {
 
     private const val SEPARATOR = " · "
 
-    private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 
     /** Dashboard `--warn`, readable on both light and dark notification shades. */
     private const val WARN_COLOR = 0xFFF59E0B.toInt()
@@ -153,54 +131,20 @@ object QuotaNotifier {
     }
 
     /**
-     * Evaluates the configured smart alert rules and posts one notification per
-     * rule that fires. Returns the rules with their new [AlertRule.lastTriggeredAt]
-     * so the caller can persist them.
-     *
-     * Rules that cannot post (permission revoked) are not marked as triggered, so
-     * they retry on the next sync instead of being silently swallowed.
+     * Posts notifications for the alerts evaluated by the server: one per active
+     * alert rule and one per exceeded budget.
      */
     fun checkAlerts(
         context: Context,
         summary: Summary,
-        rules: List<AlertRule>,
-        budgets: List<BudgetConfig> = emptyList(),
-        now: Long = System.currentTimeMillis(),
-    ): List<AlertRule> {
-        if (!Channels.canPost(context)) return emptyList()
-        if (budgets.isNotEmpty() || summary.budgetAlerts.isNotEmpty()) {
-            BudgetChecker.notifyExceeded(context, summary, budgets)
+    ) {
+        if (!Channels.canPost(context)) return
+        if (summary.budgetAlerts.isNotEmpty()) {
+            BudgetChecker.notifyExceeded(context, summary)
         }
-        val evaluation = evaluateAlerts(summary, rules, now)
-        if (evaluation.serverAlerts.isNotEmpty()) {
-            notifyServerAlerts(context, summary, evaluation.serverAlerts)
-            return emptyList()
-        }
-        val triggered = evaluation.localAlerts
-        if (triggered.isEmpty()) return emptyList()
-
-        for (alert in triggered) {
-            AlertNotifier.postRuleAlert(context, alert.account, alert.rule)
-        }
-        return triggered.map { it.rule }
-    }
-
-    /**
-     * Prefers the server's `active_alerts` when present; older servers omit the
-     * field and fall back to local rule evaluation.
-     */
-    internal fun evaluateAlerts(
-        summary: Summary,
-        rules: List<AlertRule>,
-        now: Long,
-    ): AlertEvaluation {
         if (summary.activeAlerts.isNotEmpty()) {
-            return AlertEvaluation(serverAlerts = summary.activeAlerts, localAlerts = emptyList())
+            notifyServerAlerts(context, summary, summary.activeAlerts)
         }
-        return AlertEvaluation(
-            serverAlerts = emptyList(),
-            localAlerts = triggeredAlerts(summary, rules, now),
-        )
     }
 
     private fun notifyServerAlerts(
@@ -216,62 +160,6 @@ object QuotaNotifier {
             val account = summary.accounts.firstOrNull { it.id == alert.accountId } ?: continue
             AlertNotifier.postServerAlert(context, account, alert)
             store.markAlerted(key, today)
-        }
-    }
-
-    /**
-     * Pure evaluation of all enabled rules against a fresh summary.
-     *
-     * Quota rules are re-armed by a 24-hour cooldown after firing, which keeps a
-     * 15-minute poll from buzzing 96 times a day while a quota sits at its
-     * threshold.
-     */
-    internal fun triggeredAlerts(
-        summary: Summary,
-        rules: List<AlertRule>,
-        now: Long,
-    ): List<TriggeredAlert> {
-        val triggered = mutableListOf<TriggeredAlert>()
-
-        for (account in summary.accounts) {
-            if (!account.enabled) continue
-            val snapshot = account.latest ?: continue
-            if (!snapshot.isOK) continue
-
-            val accountRules = rules.filter { it.accountId == account.id && it.enabled }
-            for (rule in accountRules) {
-                if (!shouldTrigger(rule, snapshot, now)) continue
-                triggered += TriggeredAlert(account, rule.copy(lastTriggeredAt = now))
-            }
-        }
-        return triggered
-    }
-
-    @Suppress("DEPRECATION")
-    private fun shouldTrigger(rule: AlertRule, snapshot: Snapshot, now: Long): Boolean {
-        val lastTriggered = rule.lastTriggeredAt ?: 0L
-        val elapsed = now - lastTriggered
-
-        return when (rule.type) {
-            AlertType.PERCENT_THRESHOLD -> {
-                val remaining = snapshot.remaining ?: return false
-                val limit = snapshot.limitTotal ?: return false
-                if (!remaining.isFinite() || !limit.isFinite() || limit <= 0.0) return false
-                val percent = (remaining / limit) * 100.0
-                percent <= rule.threshold && elapsed >= DAY_MILLIS
-            }
-
-            AlertType.QUOTA_EXHAUSTED -> {
-                val remaining = snapshot.remaining ?: return false
-                remaining <= 0.0 && elapsed >= DAY_MILLIS
-            }
-
-            // Legacy summary rules are no longer offered or scheduled.
-            AlertType.DAILY_SUMMARY, AlertType.WEEKLY_SUMMARY -> false
-
-            // Budgets are evaluated by BudgetChecker, which needs the budget
-            // amount; the quota path must not fire them.
-            AlertType.BUDGET_EXCEEDED -> false
         }
     }
 

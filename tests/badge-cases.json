@@ -1,5 +1,5 @@
 {
-  "comment": "Cross-platform badge vectors. Consumed by macos/Tests (BadgeVectorsTests) and android/app/src/test (BadgeTest). The expected strings MUST be identical on both platforms: this file is the only defence against the menu bar and the phone showing different numbers. Regenerate summary payloads from a real /api/v1/summary capture, then hand-check every expected value.",
+  "comment": "Cross-platform badge vectors. Consumed by macos/Tests (BadgeVectorsTests) and android/app/src/test (BadgeVectorsTest). The server renders badge_text for the requested mode; both clients must display it verbatim. The expected strings MUST be identical on both platforms. Regenerate summary payloads from a real /api/v1/summary capture, then hand-check every expected value.",
   "captured": "2026-12-09",
   "cases": [
     {
@@ -45,7 +45,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "O 83% · 75%"
       },
       "expected": "O 83% · 75%"
     },
@@ -101,7 +102,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "O 98% · 75%"
       },
       "expected": "O 98% · 75%"
     },
@@ -148,7 +150,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "O 40% · 88%"
       },
       "expected": "O 40% · 88%"
     },
@@ -195,7 +198,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "Q 56%"
       },
       "expected": "Q 56%"
     },
@@ -243,7 +247,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "Q 56%"
       },
       "expected": "Q 56%"
     },
@@ -283,7 +288,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": "DS 7.56 USD"
       },
       "expected": "DS 7.56 USD"
     },
@@ -348,7 +354,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": "K 49.6 USD"
       },
       "expected": "K 49.6 USD"
     },
@@ -395,7 +402,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "MM 7% · 78%"
       },
       "expected": "MM 7% · 78%"
     },
@@ -411,7 +419,8 @@
           "CNY": 15.0
         },
         "has_warnings": false,
-        "accounts": []
+        "accounts": [],
+        "badge_text": "7.56 USD"
       },
       "expected": "7.56 USD"
     },
@@ -452,7 +461,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": "75%"
       },
       "expected": "75%"
     },
@@ -524,7 +534,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": "75%"
       },
       "expected": "75%"
     },
@@ -586,7 +597,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": "56%"
       },
       "expected": "56%"
     },
@@ -666,7 +678,8 @@
               ]
             }
           }
-        ]
+        ],
+        "badge_text": "O 40%"
       },
       "expected": "O 40%"
     },
@@ -730,7 +743,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": "DS 7.56 USD"
       },
       "expected": "DS 7.56 USD"
     },
@@ -745,7 +759,8 @@
           "USD": 42.0
         },
         "has_warnings": false,
-        "accounts": []
+        "accounts": [],
+        "badge_text": "42.0 USD"
       },
       "expected": "42.0 USD"
     },
@@ -784,7 +799,8 @@
               "windows": []
             }
           }
-        ]
+        ],
+        "badge_text": null
       },
       "expected": null
     }

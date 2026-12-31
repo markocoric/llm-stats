@@ -103,7 +103,7 @@ fun SettingsScreen(
     var dialog by remember { mutableStateOf<PrefDialog?>(null) }
     val scope = rememberCoroutineScope()
     val exportManager = remember(context) {
-        ExportManager(context.applicationContext, settings, repository)
+        ExportManager(context.applicationContext, repository)
     }
     val exportJson = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -345,7 +345,6 @@ fun SettingsScreen(
             selected = mode.storageKey,
             onSelect = { key ->
                 settings.update { it.copy(badgeMode = key) }
-                repository.invalidateServerBadge()
                 repaint(context, repository)
                 SyncScheduler.syncNow(context)
             },
@@ -365,7 +364,6 @@ fun SettingsScreen(
             selected = current.preferredProvider,
             onSelect = { value ->
                 settings.update { it.copy(preferredProvider = value) }
-                repository.invalidateServerBadge()
                 repaint(context, repository)
                 SyncScheduler.syncNow(context)
             },
@@ -381,7 +379,6 @@ fun SettingsScreen(
             selected = current.preferredAccountId,
             onSelect = { value ->
                 settings.update { it.copy(preferredAccountId = value) }
-                repository.invalidateServerBadge()
                 repaint(context, repository)
                 SyncScheduler.syncNow(context)
             },

@@ -93,61 +93,30 @@ class BudgetCheckerTest {
     }
 
     @Test
-    fun checkBudgetsFiresAtOrAboveTheAmount() {
+    fun checkBudgetsReturnsOnlyServerAlerts() {
+        val serverAlert = com.llmstats.android.domain.BudgetAlert(
+            budgetId = "server-budget",
+            provider = "mistral",
+            amount = 50.0,
+            spent = 60.0,
+            currency = "USD",
+            message = "mistral budget exceeded: 60.00 / 50.00 USD",
+        )
+        val summary = Summary(
+            accounts = listOf(account(remaining = 50.0, limit = 100.0)),
+            budgetAlerts = listOf(serverAlert),
+        )
+
+        assertEquals(listOf(serverAlert), BudgetChecker.checkBudgets(summary))
+    }
+
+    @Test
+    fun checkBudgetsDoesNotEvaluateLocalBudgets() {
         val summary = Summary(
             accounts = listOf(account(remaining = 50.0, limit = 100.0)),
         )
 
-        val atLimit = BudgetChecker.checkBudgets(summary, listOf(budget(amount = 50.0)))
-        assertEquals(1, atLimit.size)
-        val alert = atLimit.single()
-        assertEquals("mistral", alert.provider)
-        assertEquals(50.0, alert.spent, 0.0001)
-        assertEquals(50.0, alert.budget, 0.0001)
-        assertEquals("USD", alert.currency)
-
-        assertTrue(BudgetChecker.checkBudgets(summary, listOf(budget(amount = 51.0))).isEmpty())
-        assertEquals(
-            1,
-            BudgetChecker.checkBudgets(summary, listOf(budget(amount = 49.0))).size,
-        )
-    }
-
-    @Test
-    fun checkBudgetsSkipsInvalidAmountsAndProvidersWithoutData() {
-        val summary = Summary(
-            accounts = listOf(
-                account(provider = "mistral", remaining = 50.0, limit = 100.0),
-                account(id = "ds", provider = "deepseek", remaining = 5.0, limit = null),
-            ),
-        )
-        val budgets = listOf(
-            budget(id = "zero", amount = 0.0),
-            budget(id = "negative", amount = -10.0),
-            budget(id = "nan", amount = Double.NaN),
-            budget(id = "payg", provider = "deepseek", amount = 1.0),
-        )
-
-        assertTrue(BudgetChecker.checkBudgets(summary, budgets).isEmpty())
-    }
-
-    @Test
-    fun checkBudgetsReportsEachExceededProviderWithItsCurrency() {
-        val summary = Summary(
-            accounts = listOf(
-                account(id = "m", provider = "mistral", remaining = 10.0, limit = 100.0),
-                account(id = "o", provider = "ollama", remaining = 10.0, limit = 20.0),
-            ),
-        )
-        val budgets = listOf(
-            budget(id = "b1", provider = "mistral", amount = 50.0, currency = "USD"),
-            budget(id = "b2", provider = "ollama", amount = 5.0, currency = "EUR"),
-            budget(id = "b3", provider = "mistral", amount = 500.0, currency = "USD"),
-        )
-
-        val alerts = BudgetChecker.checkBudgets(summary, budgets)
-        assertEquals(listOf("mistral", "ollama"), alerts.map { it.provider })
-        assertEquals(listOf("USD", "EUR"), alerts.map { it.currency })
+        assertTrue(BudgetChecker.checkBudgets(summary).isEmpty())
     }
 
     @Test

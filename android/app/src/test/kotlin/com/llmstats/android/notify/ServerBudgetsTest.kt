@@ -2,7 +2,6 @@ package com.llmstats.android.notify
 
 import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.BudgetAlert
-import com.llmstats.android.domain.BudgetConfig
 import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import kotlinx.serialization.json.Json
@@ -10,7 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Server budget_alerts take priority; empty/absent falls back to local budgets. */
+/** Server budget_alerts are the only source of budget alerts. */
 class ServerBudgetsTest {
 
     private fun account(remaining: Double = 40.0) = AccountSummary(
@@ -26,13 +25,6 @@ class ServerBudgetsTest {
         ),
     )
 
-    private fun localBudget() = BudgetConfig(
-        id = "local-budget",
-        provider = "mistral",
-        amount = 50.0,
-        currency = "USD",
-    )
-
     private fun serverAlert() = BudgetAlert(
         budgetId = "server-budget",
         provider = "mistral",
@@ -43,31 +35,26 @@ class ServerBudgetsTest {
     )
 
     @Test
-    fun serverBudgetAlertsAreUsedWhenPresentAndLocalEvaluationIsSkipped() {
+    fun serverBudgetAlertsAreReturnedAsIs() {
         val summary = Summary(
             accounts = listOf(account()),
             budgetAlerts = listOf(serverAlert()),
         )
 
-        val alerts = BudgetChecker.checkBudgets(summary, listOf(localBudget()))
+        val alerts = BudgetChecker.checkBudgets(summary)
 
         assertEquals(listOf(serverAlert()), alerts)
     }
 
     @Test
-    fun missingOrEmptyServerBudgetAlertsFallBackToLocalLogic() {
-        val legacySummary = Summary(accounts = listOf(account()))
+    fun emptyServerBudgetAlertsStayEmptyWithoutLocalEvaluation() {
+        val summary = Summary(
+            accounts = listOf(account(remaining = 10.0)),
+        )
 
-        val alerts = BudgetChecker.checkBudgets(legacySummary, listOf(localBudget()))
+        val alerts = BudgetChecker.checkBudgets(summary)
 
-        assertEquals(1, alerts.size)
-        val alert = alerts.single()
-        assertEquals("local-budget", alert.budgetId)
-        assertEquals("mistral", alert.provider)
-        assertEquals(50.0, alert.amount, 0.0001)
-        assertEquals(60.0, alert.spent, 0.0001)
-        assertEquals("USD", alert.currency)
-        assertTrue(alert.message.contains("mistral budget exceeded"))
+        assertTrue(alerts.isEmpty())
     }
 
     @Test

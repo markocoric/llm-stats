@@ -31,8 +31,11 @@ final class StatusViewModel {
     private(set) var isRefreshing = false
     private(set) var lastError: String?
     private(set) var lastUpdated: Date?
+    /// Non-nil when the configured server is missing `/version` or is too old.
+    private(set) var serverUpdateRequired: String?
 
     @ObservationIgnored private let client = APIClient()
+    @ObservationIgnored private var serverVersionChecked = false
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     init() {
@@ -287,6 +290,23 @@ final class StatusViewModel {
             isRefreshing = false
         }
 
+        if serverUpdateRequired != nil { return }
+
+        if !serverVersionChecked {
+            do {
+                let version = try await client.serverVersion(baseURL: baseURL, token: token)
+                guard version.isSupported() else {
+                    serverUpdateRequired = version.version
+                    return
+                }
+                serverVersionChecked = true
+            } catch {
+                // A server without /api/v1/version is older than this client.
+                serverUpdateRequired = "unknown"
+                return
+            }
+        }
+
         do {
             let fetched = try await client.summary(
                 baseURL: baseURL,
@@ -360,18 +380,14 @@ final class StatusViewModel {
         }
     }
 
-    /// Exports the current data, preferring the server-generated file and
-    /// falling back to local generation when the endpoint is unavailable.
-    func exportData(format: ExportFormat) async -> Data {
+    /// Exports the current data using the server-generated file.
+    func exportData(format: ExportFormat) async throws -> Data {
         let baseURL = isConfigured ? AppSettings.normalizeServerURL(serverURL) : nil
         let manager = ExportManager(client: client)
-        return await manager.export(
+        return try await manager.export(
             format: format,
             baseURL: baseURL,
-            token: token,
-            summary: summary,
-            alertRules: alertRules,
-            budgets: AppSettings.budgets
+            token: token
         )
     }
 
@@ -415,9 +431,6 @@ final class StatusViewModel {
         }
 
         let previousServer = serverURL
-        let previousBadgeMode = menuBarBadgeMode
-        let previousPreferredProvider = self.preferredProvider
-        let previousPreferredAccountID = self.preferredAccountID
         let interval = max(30, interval)
         let provider = ProviderCatalog.order.contains(preferredProvider) ? preferredProvider : ""
 
@@ -440,15 +453,11 @@ final class StatusViewModel {
         self.alertsEnabled = alertsEnabled
         self.alertRules = alertRules
 
-        if previousBadgeMode != menuBarBadgeMode
-            || previousPreferredProvider != provider
-            || previousPreferredAccountID != preferredAccountID {
-            clearServerBadge()
-        }
-
         if previousServer != url.absoluteString {
             summary = nil
             lastUpdated = nil
+            serverVersionChecked = false
+            serverUpdateRequired = nil
             AppSettings.clearCachedSummary()
         }
 
@@ -547,23 +556,6 @@ final class StatusViewModel {
 
     // MARK: Private
 
-    /// Drops the server-rendered badge so the local fallback renders changed
-    /// badge preferences immediately until the next fetch returns a fresh one.
-    private func clearServerBadge() {
-        guard let existing = summary, existing.badgeText != nil else { return }
-        let stripped = Summary(
-            generatedAt: existing.generatedAt,
-            totalsByCurrency: existing.totalsByCurrency,
-            hasWarnings: existing.hasWarnings,
-            accounts: existing.accounts,
-            badgeText: nil,
-            activeAlerts: existing.activeAlerts,
-            budgetAlerts: existing.budgetAlerts
-        )
-        summary = stripped
-        AppSettings.saveCachedSummary(stripped)
-    }
-
     private func apply(_ fetched: Summary) {
         summary = fetched
         lastUpdated = Format.date(from: fetched.generatedAt) ?? Date()
@@ -592,10 +584,7 @@ final class StatusViewModel {
 
     private func evaluateBudgets(for summary: Summary) {
         guard alertsEnabled else { return }
-        let alerts = BudgetChecker.checkBudgets(
-            summary: summary,
-            budgets: AppSettings.budgets
-        )
+        let alerts = BudgetChecker.checkBudgets(summary: summary)
         guard !alerts.isEmpty else { return }
 
         let day = Self.alertDay()
@@ -612,38 +601,18 @@ final class StatusViewModel {
     private func evaluateAlerts(for summary: Summary) {
         guard alertsEnabled else { return }
 
-        let currentRules = alertRules
-        let evaluation = AlertEvaluator.evaluate(
-            summary: summary,
-            rules: currentRules,
-            now: AlertEvaluator.nowMillis()
-        )
+        let alerts = AlertEvaluator.evaluate(summary: summary)
+        guard !alerts.isEmpty else { return }
 
-        if !evaluation.serverAlerts.isEmpty {
-            let day = Self.alertDay()
-            for alert in evaluation.serverAlerts {
-                guard let account = summary.accounts.first(where: { $0.id == alert.accountID }) else {
-                    continue
-                }
-                if AppSettings.serverAlertPosted(ruleID: alert.ruleID, on: day) { continue }
-                AlertNotifier.shared.post(account: account, alert: alert)
-                AppSettings.markServerAlertPosted(ruleID: alert.ruleID, on: day)
+        let day = Self.alertDay()
+        for alert in alerts {
+            guard let account = summary.accounts.first(where: { $0.id == alert.accountID }) else {
+                continue
             }
-            return
+            if AppSettings.serverAlertPosted(ruleID: alert.ruleID, on: day) { continue }
+            AlertNotifier.shared.post(account: account, alert: alert)
+            AppSettings.markServerAlertPosted(ruleID: alert.ruleID, on: day)
         }
-
-        let triggered = evaluation.localAlerts
-        guard !triggered.isEmpty else { return }
-
-        var updated = currentRules
-        for item in triggered {
-            AlertNotifier.shared.post(account: item.account, rule: item.rule)
-            if let index = updated.firstIndex(where: { $0.id == item.rule.id }) {
-                updated[index] = item.rule
-            }
-        }
-        alertRules = updated
-        AppSettings.alertRules = updated
     }
 
     private static func alertDay(_ date: Date = Date()) -> String {

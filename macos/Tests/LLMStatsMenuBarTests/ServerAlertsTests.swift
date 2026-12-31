@@ -3,8 +3,6 @@ import XCTest
 @testable import LLMStatsMenuBar
 
 final class ServerAlertsTests: XCTestCase {
-    private let now: Int64 = 1_800_000_000_000
-
     private func account(remaining: Double = 20) -> AccountSummary {
         AccountSummary(
             id: "a",
@@ -43,17 +41,7 @@ final class ServerAlertsTests: XCTestCase {
         )
     }
 
-    private func localRule() -> AlertRule {
-        AlertRule(
-            id: "local-1",
-            accountID: "a",
-            type: .percentThreshold,
-            threshold: 25,
-            enabled: true
-        )
-    }
-
-    func testServerAlertsTakePriorityOverLocalEvaluation() {
+    func testServerAlertsAreReturnedFromSummary() {
         let summary = Summary(
             generatedAt: "2026-12-31T09:00:00Z",
             totalsByCurrency: [:],
@@ -62,37 +50,21 @@ final class ServerAlertsTests: XCTestCase {
             activeAlerts: [serverAlert()]
         )
 
-        let evaluation = AlertEvaluator.evaluate(
-            summary: summary,
-            rules: [localRule()],
-            now: now
-        )
-
-        XCTAssertEqual(evaluation.serverAlerts, [serverAlert()])
-        XCTAssertTrue(evaluation.localAlerts.isEmpty)
+        XCTAssertEqual(AlertEvaluator.evaluate(summary: summary), [serverAlert()])
     }
 
-    func testMissingOrEmptyServerAlertsFallBackToLocalRules() {
+    func testEmptyServerAlertsStayEmptyWithoutLocalEvaluation() {
         let summary = Summary(
             generatedAt: "2026-12-31T09:00:00Z",
             totalsByCurrency: [:],
             hasWarnings: false,
-            accounts: [account()]
+            accounts: [account(remaining: 5)]
         )
 
-        let evaluation = AlertEvaluator.evaluate(
-            summary: summary,
-            rules: [localRule()],
-            now: now
-        )
-
-        XCTAssertTrue(evaluation.serverAlerts.isEmpty)
-        XCTAssertEqual(evaluation.localAlerts.count, 1)
-        XCTAssertEqual(evaluation.localAlerts.first?.rule.id, "local-1")
-        XCTAssertEqual(evaluation.localAlerts.first?.rule.lastTriggeredAt, now)
+        XCTAssertTrue(AlertEvaluator.evaluate(summary: summary).isEmpty)
     }
 
-    func testLegacySummaryWithoutActiveAlertsDecodes() throws {
+    func testMissingActiveAlertsDecodesAsEmpty() throws {
         let json = """
         {
           "generated_at": "2026-12-31T09:00:00Z",

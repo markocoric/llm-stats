@@ -30,15 +30,6 @@ final class ServerBudgetsTests: XCTestCase {
         )
     }
 
-    private func localBudget() -> Budget {
-        Budget(
-            id: "local-budget",
-            provider: "mistral",
-            amount: 50,
-            currency: "USD"
-        )
-    }
-
     private func serverAlert() -> BudgetAlert {
         BudgetAlert(
             budgetID: "server-budget",
@@ -50,7 +41,7 @@ final class ServerBudgetsTests: XCTestCase {
         )
     }
 
-    func testServerBudgetAlertsTakePriorityOverLocalEvaluation() {
+    func testServerBudgetAlertsAreReturnedAsIs() {
         let summary = Summary(
             generatedAt: "2026-12-31T09:00:00Z",
             totalsByCurrency: [:],
@@ -59,70 +50,21 @@ final class ServerBudgetsTests: XCTestCase {
             budgetAlerts: [serverAlert()]
         )
 
-        let alerts = BudgetChecker.checkBudgets(summary: summary, budgets: [localBudget()])
-
-        XCTAssertEqual(alerts, [serverAlert()])
+        XCTAssertEqual(BudgetChecker.checkBudgets(summary: summary), [serverAlert()])
     }
 
-    func testMissingOrEmptyServerBudgetAlertsFallBackToLocalBudgets() {
+    func testEmptyServerBudgetAlertsStayEmptyWithoutLocalEvaluation() {
         let summary = Summary(
             generatedAt: "2026-12-31T09:00:00Z",
             totalsByCurrency: [:],
             hasWarnings: false,
-            accounts: [account()]
+            accounts: [account(remaining: 10)]
         )
 
-        let alerts = BudgetChecker.checkBudgets(summary: summary, budgets: [localBudget()])
-
-        XCTAssertEqual(alerts.count, 1)
-        let alert = alerts[0]
-        XCTAssertEqual(alert.budgetID, "local-budget")
-        XCTAssertEqual(alert.provider, "mistral")
-        XCTAssertEqual(alert.amount, 50)
-        XCTAssertEqual(alert.spent, 60)
-        XCTAssertEqual(alert.currency, "USD")
-        XCTAssertTrue(alert.message.contains("mistral budget exceeded"))
+        XCTAssertTrue(BudgetChecker.checkBudgets(summary: summary).isEmpty)
     }
 
-    func testLocalEvaluationSkipsLimitlessAccounts() {
-        let payg = AccountSummary(
-            id: "p",
-            label: "DeepSeek",
-            provider: "deepseek",
-            enabled: true,
-            sortOrder: 0,
-            warnThreshold: nil,
-            isWarning: false,
-            latest: Snapshot(
-                fetchedAt: "2026-12-31T09:00:00Z",
-                status: "ok",
-                errorMessage: nil,
-                unit: "USD",
-                remaining: 5,
-                limitTotal: nil,
-                used: nil,
-                secondaryBalance: nil,
-                secondaryLabel: nil,
-                resetAt: nil,
-                usage24hUsd: nil,
-                usage24hTokens: nil,
-                windows: []
-            )
-        )
-        let summary = Summary(
-            generatedAt: "2026-12-31T09:00:00Z",
-            totalsByCurrency: [:],
-            hasWarnings: false,
-            accounts: [payg]
-        )
-        let budget = Budget(id: "b", provider: "deepseek", amount: 1, currency: "USD")
-
-        XCTAssertTrue(
-            BudgetChecker.checkBudgets(summary: summary, budgets: [budget]).isEmpty
-        )
-    }
-
-    func testLegacySummaryWithoutBudgetAlertsDecodes() throws {
+    func testMissingBudgetAlertsDecodesAsEmpty() throws {
         let json = """
         {
           "generated_at": "2026-12-31T09:00:00Z",

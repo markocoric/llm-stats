@@ -33,10 +33,26 @@ class HistoryChartDataTest {
         limitTotal = limitTotal,
     )
 
-    private fun response(vararg points: Snapshot) = HistoryResponse(
+    private fun response(
+        vararg points: Snapshot,
+        analytics: UsageAnalytics? = null,
+    ) = HistoryResponse(
         accountId = "a1",
         range = "7d",
         points = points.toList(),
+        usageAnalytics = analytics,
+    )
+
+    private fun analytics(
+        totalUsed: Double,
+        avgDailyUsage: Double,
+        daysUntilExhaustion: Double?,
+        unit: String,
+    ) = UsageAnalytics(
+        totalUsed = totalUsed,
+        avgDailyUsage = avgDailyUsage,
+        daysUntilExhaustion = daysUntilExhaustion,
+        unit = unit,
     )
 
     @Test
@@ -291,7 +307,7 @@ class HistoryChartDataTest {
     }
 
     @Test
-    fun usageChartComputesBurnRateAndDaysUntilExhaustion() {
+    fun usageChartUsesServerBurnRateAndDaysUntilExhaustion() {
         val usage = response(
             point(
                 "2026-12-07T00:00:00Z",
@@ -307,6 +323,7 @@ class HistoryChartDataTest {
                 used = 14.0,
                 limitTotal = 100.0,
             ),
+            analytics = analytics(4.0, 2.0, 7.0, "USD"),
         ).toUsageChartData()!!
 
         assertEquals(2, usage.okCount)
@@ -322,6 +339,7 @@ class HistoryChartDataTest {
         val usage = response(
             point("2026-12-07T00:00:00Z", unit = "PERCENT", remaining = 80.0, used = 20.0),
             point("2026-12-09T00:00:00Z", unit = "PERCENT", remaining = 60.0, used = 40.0),
+            analytics = analytics(20.0, 10.0, null, "PERCENT"),
         ).toUsageChartData()!!
 
         assertEquals(20.0, usage.totalUsed, 0.0001)
@@ -348,6 +366,7 @@ class HistoryChartDataTest {
                 used = 0.0,
                 limitTotal = 100.0,
             ),
+            analytics = analytics(0.0, 0.0, null, "USD"),
         ).toUsageChartData()!!
 
         assertEquals(0.0, usage.totalUsed, 0.0001)
@@ -367,13 +386,21 @@ class HistoryChartDataTest {
                 used = null,
             ),
             point("2026-12-09T09:00:00Z", unit = "USD", remaining = 3.0, used = 7.0),
+            analytics = analytics(2.0, 1.0, null, "USD"),
         ).toUsageChartData()!!
 
         assertEquals(2, usage.okCount)
         assertEquals(3, usage.points.size)
         assertNull("a failed snapshot must be a gap", usage.points[1].remaining)
-        assertNull(response().toUsageChartData())
-        assertNull(response(point("2026-12-09T07:00:00Z", used = null)).toUsageChartData())
+        assertNull(
+            response(analytics = analytics(0.0, 0.0, null, "USD")).toUsageChartData(),
+        )
+        assertNull(
+            response(
+                point("2026-12-09T07:00:00Z", used = null),
+                analytics = analytics(0.0, 0.0, null, "USD"),
+            ).toUsageChartData(),
+        )
     }
 
     @Test
@@ -411,7 +438,7 @@ class HistoryChartDataTest {
     }
 
     @Test
-    fun usageChartFallsBackToLocalCalculationWhenServerAnalyticsIsNull() {
+    fun usageChartIsNullWhenServerAnalyticsIsMissing() {
         val usage = HistoryResponse(
             accountId = "a1",
             range = "7d",
@@ -432,11 +459,9 @@ class HistoryChartDataTest {
                 ),
             ),
             usageAnalytics = null,
-        ).toUsageChartData()!!
+        ).toUsageChartData()
 
-        assertEquals(4.0, usage.totalUsed, 0.0001)
-        assertEquals(2.0, usage.avgDailyUsage, 0.0001)
-        assertEquals(7.0, usage.daysUntilExhaustion!!, 0.0001)
+        assertNull(usage)
     }
 
     @Test

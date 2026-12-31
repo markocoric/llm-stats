@@ -18,6 +18,12 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
+/// Version advertised by `GET /api/v1/version`.
+///
+/// Clients require at least this version; bump it whenever the wire contract
+/// changes in a way that removes compatibility fallbacks.
+pub const SERVER_VERSION: &str = "2.0.0";
+
 /// Errors raised while reading and validating the process environment.
 #[derive(Debug, Error)]
 pub enum ConfigError {

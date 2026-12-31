@@ -6,6 +6,8 @@ import com.llmstats.android.domain.Summary
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -129,6 +131,28 @@ open class ApiClient(
         }
     }
 
+    /**
+     * Reads `/api/v1/version`. Returns `null` when the endpoint is missing,
+     * unreachable, or returns an unusable payload.
+     */
+    open fun getServerVersion(): ServerVersion? {
+        val url = apiUrl("/version") ?: return null
+        val request = authorized(url).get().build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    json.decodeFromString(ServerVersion.serializer(), response.body.string())
+                } else {
+                    null
+                }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Lists the server-stored budgets. Failures degrade to an empty list. */
     open fun getBudgets(): List<Budget> {
         val url = apiUrl("/budgets") ?: return emptyList()
@@ -162,9 +186,8 @@ open class ApiClient(
     /**
      * Downloads a server-generated export (`GET /api/v1/export?format=...`).
      *
-     * Returns `null` on 404 so callers can fall back to local generation on an
-     * older server. Transport errors and other non-2xx responses also return
-     * `null`: an export must remain possible from cached data while offline.
+     * Any transport error or non-2xx response returns `null`; callers surface
+     * the failure instead of generating the document locally.
      */
     open fun downloadExport(format: String): ByteArray? {
         val url = apiUrl("/export?format=${encode(format)}") ?: return null
@@ -294,4 +317,32 @@ open class ApiClient(
             .retryOnConnectionFailure(true)
             .build()
     }
+}
+
+/** Minimum server version required by this client. */
+const val REQUIRED_SERVER_VERSION = "2.0.0"
+
+/** Response of `GET /api/v1/version`. */
+@Serializable
+data class ServerVersion(
+    val version: String = "",
+    @SerialName("min_client_version") val minClientVersion: String = "",
+    val features: List<String> = emptyList(),
+) {
+    /** True when this server version satisfies [minimum]. */
+    fun isSupported(minimum: String = REQUIRED_SERVER_VERSION): Boolean =
+        compareVersions(version, minimum) >= 0
+}
+
+/** Compares dotted numeric versions; missing components count as zero. */
+internal fun compareVersions(left: String, right: String): Int {
+    val leftParts = left.trim().split(".").map { it.toIntOrNull() ?: 0 }
+    val rightParts = right.trim().split(".").map { it.toIntOrNull() ?: 0 }
+    val size = maxOf(leftParts.size, rightParts.size)
+    for (index in 0 until size) {
+        val a = leftParts.getOrElse(index) { 0 }
+        val b = rightParts.getOrElse(index) { 0 }
+        if (a != b) return a.compareTo(b)
+    }
+    return 0
 }

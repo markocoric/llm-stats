@@ -62,6 +62,16 @@ struct APIClient {
         return URLSession(configuration: configuration)
     }
 
+    func serverVersion(baseURL: URL, token: String) async throws -> ServerVersion {
+        try await request(
+            baseURL: baseURL,
+            path: "api/v1/version",
+            method: "GET",
+            token: token,
+            timeout: 20
+        )
+    }
+
     func summary(
         baseURL: URL,
         token: String,
@@ -89,8 +99,8 @@ struct APIClient {
         )
     }
 
-    /// Fetches a server-generated export. Returns `nil` for a 404 (older server)
-    /// or any other failure so the caller can fall back to local generation.
+    /// Fetches a server-generated export. Returns `nil` on any failure; the
+    /// caller surfaces the error instead of generating the document locally.
     func downloadExport(format: String, baseURL: URL, token: String) async -> Data? {
         do {
             return try await perform(
