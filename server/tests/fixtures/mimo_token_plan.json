@@ -1,0 +1,17 @@
+{
+  "code": 0,
+  "message": "",
+  "data": {
+    "monthUsage": {
+      "percent": 0.1661,
+      "items": [
+        {
+          "name": "month_total_token",
+          "used": 265741632,
+          "limit": 1600000000,
+          "percent": 0.1661
+        }
+      ]
+    }
+  }
+}

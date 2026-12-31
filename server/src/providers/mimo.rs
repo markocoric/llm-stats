@@ -1,21 +1,109 @@
-//! Xiaomi MiMo pay-as-you-go balance adapter.
+//! Xiaomi MiMo adapter for both surfaces: pay-as-you-go balance and Token Plan.
 //!
-//! Official endpoint: <https://mimo.mi.com/docs/en-US/api/asset/balance-get>.
-//! Unlike the other adapters this API documents an `api-key` header (an
-//! `Authorization: Bearer` key is accepted too), so the request is built here
-//! instead of through [`super::get_json`].
-//!
-//! The MiMo *Token Plan* is a separate, undocumented surface
-//! (`token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage`) and is not implemented
-//! yet; it needs a captured response first. See `docs/provider-research.md` §3.2
-//! and the verification procedure in §7.6.
+//! * **PAYG balance** (default, `config_json.product = "payg"`): official
+//!   endpoint <https://mimo.mi.com/docs/en-US/api/asset/balance-get>,
+//!   authenticated with the `api-key` header.
+//! * **Token Plan** (`config_json.product = "token_plan"`): community-observed
+//!   endpoint (`token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` or
+//!   `platform.xiaomimimo.com/api/v1/tokenPlan/usage` via `config_json.host`).
+//!   Defaults to Bearer auth; set `config_json.auth_mode = "cookie"` to send
+//!   `Cookie: api-platform_serviceToken="<secret>"`. No live capture exists yet,
+//!   so parsing is defensive. See `docs/provider-research.md` §3.2.
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{as_amount, get_json_with, NormalizedSnapshot, ProviderError, Unit};
+use super::{
+    as_amount, clamp_percent, get_json_with, ratio_to_percent, safe_sub, sanitize_error_text,
+    NormalizedSnapshot, ProviderError, QuotaWindow, Unit,
+};
 
 const BALANCE_URL: &str = "https://api.xiaomimimo.com/v1/platform/balance";
+const TOKEN_PLAN_SGP_URL: &str = "https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage";
+const TOKEN_PLAN_PLATFORM_URL: &str = "https://platform.xiaomimimo.com/api/v1/tokenPlan/usage";
+
+const PRODUCT_KEY: &str = "llm_stats_product";
+const PRODUCT_PAYG: &str = "payg";
+const PRODUCT_TOKEN_PLAN: &str = "token_plan";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Product {
+    Payg,
+    TokenPlan,
+}
+
+impl Product {
+    fn resolve(config: &Value) -> Result<Self, ProviderError> {
+        match config.get("product") {
+            None | Some(Value::Null) => Ok(Self::Payg),
+            Some(Value::String(text)) => match text.trim().to_ascii_lowercase().as_str() {
+                "" | "payg" | "pay_as_you_go" | "balance" => Ok(Self::Payg),
+                "token_plan" | "token-plan" | "plan" | "subscription" => Ok(Self::TokenPlan),
+                other => Err(ProviderError::Config(format!(
+                    "unknown MiMo product {other:?} (expected \"payg\" or \"token_plan\")"
+                ))),
+            },
+            Some(other) => Err(ProviderError::Config(format!(
+                "config_json.product must be a string, got {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TokenPlanHost {
+    Sgp,
+    Platform,
+}
+
+impl TokenPlanHost {
+    fn resolve(config: &Value) -> Result<Self, ProviderError> {
+        match config.get("host").or_else(|| config.get("region")) {
+            None | Some(Value::Null) => Ok(Self::Sgp),
+            Some(Value::String(text)) => match text.trim().to_ascii_lowercase().as_str() {
+                "" | "sgp" | "intl" | "token-plan" | "token_plan" => Ok(Self::Sgp),
+                "platform" | "cn" => Ok(Self::Platform),
+                other => Err(ProviderError::Config(format!(
+                    "unknown MiMo Token Plan host {other:?} (expected \"sgp\" or \"platform\")"
+                ))),
+            },
+            Some(other) => Err(ProviderError::Config(format!(
+                "config_json.host must be a string, got {other}"
+            ))),
+        }
+    }
+
+    fn url(self) -> &'static str {
+        match self {
+            Self::Sgp => TOKEN_PLAN_SGP_URL,
+            Self::Platform => TOKEN_PLAN_PLATFORM_URL,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TokenPlanAuthMode {
+    Bearer,
+    Cookie,
+}
+
+impl TokenPlanAuthMode {
+    fn resolve(config: &Value) -> Result<Self, ProviderError> {
+        match config.get("auth_mode") {
+            None | Some(Value::Null) => Ok(Self::Bearer),
+            Some(Value::String(text)) => match text.trim().to_ascii_lowercase().as_str() {
+                "" | "bearer" | "api_key" => Ok(Self::Bearer),
+                "cookie" => Ok(Self::Cookie),
+                other => Err(ProviderError::Config(format!(
+                    "unknown MiMo auth_mode {other:?} (expected \"bearer\" or \"cookie\")"
+                ))),
+            },
+            Some(other) => Err(ProviderError::Config(format!(
+                "config_json.auth_mode must be a string, got {other}"
+            ))),
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct BalanceResponse {
@@ -53,18 +141,46 @@ struct BalanceInfo {
 pub async fn fetch(
     client: &reqwest::Client,
     secret: &str,
+    config: &Value,
 ) -> Result<NormalizedSnapshot, ProviderError> {
-    if secret.trim().is_empty() {
+    let token = secret.trim();
+    if token.is_empty() {
         return Err(ProviderError::Config(
             "a Xiaomi MiMo API key is required".to_string(),
         ));
     }
 
-    let value = get_json_with(client, BALANCE_URL, |request| {
-        request.header(reqwest::header::HeaderName::from_static("api-key"), secret)
+    match Product::resolve(config)? {
+        Product::Payg => {
+            let value = get_json_with(client, BALANCE_URL, |request| {
+                request.header(reqwest::header::HeaderName::from_static("api-key"), token)
+            })
+            .await?;
+            normalize(&value)
+        }
+        Product::TokenPlan => {
+            let host = TokenPlanHost::resolve(config)?;
+            let auth_mode = TokenPlanAuthMode::resolve(config)?;
+            fetch_token_plan_with_url(client, host.url(), token, auth_mode).await
+        }
+    }
+}
+
+async fn fetch_token_plan_with_url(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    auth_mode: TokenPlanAuthMode,
+) -> Result<NormalizedSnapshot, ProviderError> {
+    let value = get_json_with(client, url, |request| match auth_mode {
+        TokenPlanAuthMode::Bearer => request.bearer_auth(token),
+        TokenPlanAuthMode::Cookie => request.header(
+            reqwest::header::COOKIE,
+            format!("api-platform_serviceToken=\"{token}\""),
+        ),
     })
     .await?;
-    normalize(&value)
+    normalize_token_plan(&value)
 }
 
 /// Turns a MiMo balance payload into a snapshot.
@@ -97,6 +213,10 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
 
     let mut raw = value.clone();
     if let Some(object) = raw.as_object_mut() {
+        object.insert(
+            PRODUCT_KEY.to_string(),
+            Value::String(PRODUCT_PAYG.to_string()),
+        );
         // The frozen portion is not broken out of `total_available` but explains
         // why `is_available` can be false while a balance is still reported.
         if let Some(frozen) = info.frozen_balance.as_ref().and_then(as_amount) {
@@ -153,6 +273,129 @@ fn currency_to_unit(raw: &str) -> Result<Unit, ProviderError> {
             "unsupported MiMo balance currency {other:?}"
         ))),
     }
+}
+
+fn month_usage_object(payload: &Value) -> Option<&serde_json::Map<String, Value>> {
+    let data = payload.get("data").unwrap_or(payload);
+    data.get("monthUsage")
+        .or_else(|| data.get("month_usage"))
+        .and_then(Value::as_object)
+}
+
+fn select_token_item(month_usage: &serde_json::Map<String, Value>) -> Option<(f64, f64)> {
+    let items = month_usage.get("items").and_then(Value::as_array)?;
+    let preferred = items.iter().find(|item| {
+        item.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case("month_total_token"))
+    });
+
+    let candidates = preferred.into_iter().chain(items.iter());
+    for item in candidates {
+        let Some(limit) = item.get("limit").and_then(as_amount) else {
+            continue;
+        };
+        let Some(used) = item.get("used").and_then(as_amount) else {
+            continue;
+        };
+        if limit.is_finite() && limit > 0.0 && used.is_finite() && used >= 0.0 {
+            return Some((used, limit));
+        }
+    }
+    None
+}
+
+fn parse_token_plan_window(payload: &Value) -> Option<QuotaWindow> {
+    let month_usage = month_usage_object(payload)?;
+    if let Some((used, limit)) = select_token_item(month_usage) {
+        let remaining = safe_sub(limit, used)?.max(0.0);
+        return Some(QuotaWindow {
+            label: "Monthly".to_string(),
+            unit: Unit::Tokens,
+            remaining: Some(remaining),
+            limit_total: Some(limit),
+            used: Some(used),
+            reset_at: None,
+        });
+    }
+
+    // Fallback when `items[]` is absent: `percent` is documented as a 0..=1 ratio.
+    let pct_raw = month_usage.get("percent").and_then(as_amount)?;
+    let used_pct = if (0.0..=1.0).contains(&pct_raw) {
+        ratio_to_percent(pct_raw)?
+    } else {
+        clamp_percent(pct_raw)?
+    };
+    let remaining_pct = clamp_percent(100.0 - used_pct)?;
+    Some(QuotaWindow {
+        label: "Monthly".to_string(),
+        unit: Unit::Percent,
+        remaining: Some(remaining_pct),
+        limit_total: Some(100.0),
+        used: Some(used_pct),
+        reset_at: None,
+    })
+}
+
+/// Extracts monthly Token Plan window from a stored MiMo payload.
+/// PAYG balance snapshots have no reset windows and return an empty list.
+pub fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
+    if raw.get(PRODUCT_KEY).and_then(Value::as_str) == Some(PRODUCT_PAYG) {
+        return Vec::new();
+    }
+    match parse_token_plan_window(raw) {
+        Some(window) => vec![window],
+        None => Vec::new(),
+    }
+}
+
+/// Turns a MiMo Token Plan payload into a normalized snapshot.
+fn normalize_token_plan(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
+    if let Some(code) = value.get("code").and_then(Value::as_i64) {
+        if code != 0 {
+            let msg = value
+                .get("message")
+                .or_else(|| value.get("msg"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error");
+            return Err(ProviderError::InvalidResponse(format!(
+                "mimo token plan error (code {code}): {}",
+                sanitize_error_text(msg, 200)
+            )));
+        }
+    }
+
+    let window = parse_token_plan_window(value).ok_or_else(|| {
+        ProviderError::InvalidResponse(
+            "mimo token plan payload missing monthUsage items or percent".to_string(),
+        )
+    })?;
+
+    let mut raw = value.clone();
+    if let Some(object) = raw.as_object_mut() {
+        object.insert(
+            PRODUCT_KEY.to_string(),
+            Value::String(PRODUCT_TOKEN_PLAN.to_string()),
+        );
+    }
+
+    Ok(NormalizedSnapshot {
+        unit: window.unit,
+        remaining: window.remaining,
+        limit_total: window.limit_total,
+        used: window.used,
+        secondary_balance: None,
+        secondary_label: None,
+        reset_at: window.reset_at,
+        usage_24h_usd: None,
+        usage_24h_tokens: None,
+        input_tokens: None,
+        output_tokens: None,
+        rate_limit_remaining: None,
+        rate_limit_limit: None,
+        rate_limit_reset: None,
+        raw_json: raw,
+    })
 }
 
 #[cfg(test)]
@@ -332,5 +575,166 @@ mod tests {
     fn an_available_account_is_not_flagged() {
         let snapshot = normalize(&fixture()).expect("documented payload");
         assert_eq!(snapshot.raw_json.get("llm_stats_blocked"), None);
+        assert!(quota_windows(&snapshot.raw_json).is_empty());
+    }
+
+    const TOKEN_PLAN_FIXTURE: &str = include_str!("../../tests/fixtures/mimo_token_plan.json");
+
+    #[test]
+    fn normalizes_documented_token_plan() {
+        let payload: Value =
+            serde_json::from_str(TOKEN_PLAN_FIXTURE).expect("token plan fixture is valid JSON");
+        let snapshot = normalize_token_plan(&payload).expect("token plan payload");
+
+        assert_eq!(snapshot.unit, Unit::Tokens);
+        assert_eq!(snapshot.used, Some(265_741_632.0));
+        assert_eq!(snapshot.limit_total, Some(1_600_000_000.0));
+        assert_eq!(snapshot.remaining, Some(1_334_258_368.0));
+        assert_eq!(snapshot.reset_at, None);
+        assert_eq!(
+            snapshot.raw_json[PRODUCT_KEY].as_str(),
+            Some(PRODUCT_TOKEN_PLAN)
+        );
+
+        let windows = quota_windows(&snapshot.raw_json);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].label, "Monthly");
+        assert_eq!(windows[0].unit, Unit::Tokens);
+        assert_eq!(windows[0].remaining, Some(1_334_258_368.0));
+    }
+
+    #[test]
+    fn token_plan_clamps_remaining_at_zero() {
+        let payload = json!({
+            "code": 0,
+            "data": {
+                "monthUsage": {
+                    "items": [{ "name": "month_total_token", "used": 2000, "limit": 1000 }]
+                }
+            }
+        });
+        let snapshot = normalize_token_plan(&payload).expect("over-limit clamps to zero");
+        assert_eq!(snapshot.remaining, Some(0.0));
+        assert_eq!(snapshot.used, Some(2000.0));
+        assert_eq!(snapshot.limit_total, Some(1000.0));
+    }
+
+    #[test]
+    fn token_plan_falls_back_to_percent_when_items_missing() {
+        let payload = json!({
+            "code": 0,
+            "data": {
+                "monthUsage": {
+                    "percent": 0.25
+                }
+            }
+        });
+        let snapshot = normalize_token_plan(&payload).expect("percent fallback");
+        assert_eq!(snapshot.unit, Unit::Percent);
+        assert_eq!(snapshot.used, Some(25.0));
+        assert_eq!(snapshot.remaining, Some(75.0));
+    }
+
+    #[test]
+    fn token_plan_rejects_nonzero_code() {
+        let payload = json!({
+            "code": 401,
+            "message": "unauthorized"
+        });
+        assert!(matches!(
+            normalize_token_plan(&payload),
+            Err(ProviderError::InvalidResponse(_))
+        ));
+    }
+
+    #[test]
+    fn resolves_product_host_and_auth_mode_config() {
+        assert_eq!(Product::resolve(&json!({})).ok(), Some(Product::Payg));
+        assert_eq!(
+            Product::resolve(&json!({"product": "token_plan"})).ok(),
+            Some(Product::TokenPlan)
+        );
+        assert!(matches!(
+            Product::resolve(&json!({"product": "bogus"})),
+            Err(ProviderError::Config(_))
+        ));
+        assert_eq!(
+            TokenPlanHost::resolve(&json!({})).ok(),
+            Some(TokenPlanHost::Sgp)
+        );
+        assert_eq!(
+            TokenPlanHost::resolve(&json!({"host": "platform"})).ok(),
+            Some(TokenPlanHost::Platform)
+        );
+        assert!(matches!(
+            TokenPlanHost::resolve(&json!({"host": "evil.example"})),
+            Err(ProviderError::Config(_))
+        ));
+        assert_eq!(
+            TokenPlanAuthMode::resolve(&json!({"auth_mode": "cookie"})).ok(),
+            Some(TokenPlanAuthMode::Cookie)
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_token_plan_sends_bearer_and_cookie_headers() {
+        use axum::{http::HeaderMap, routing::get, Router};
+
+        let app = Router::new()
+            .route(
+                "/bearer",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(
+                        headers
+                            .get(reqwest::header::AUTHORIZATION)
+                            .and_then(|v| v.to_str().ok()),
+                        Some("Bearer test-key")
+                    );
+                    TOKEN_PLAN_FIXTURE
+                }),
+            )
+            .route(
+                "/cookie",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(
+                        headers
+                            .get(reqwest::header::COOKIE)
+                            .and_then(|v| v.to_str().ok()),
+                        Some("api-platform_serviceToken=\"sess-tok\"")
+                    );
+                    TOKEN_PLAN_FIXTURE
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let bearer_snap = fetch_token_plan_with_url(
+            &client,
+            &format!("http://{addr}/bearer"),
+            "test-key",
+            TokenPlanAuthMode::Bearer,
+        )
+        .await
+        .expect("bearer fetch ok");
+        assert_eq!(bearer_snap.unit, Unit::Tokens);
+
+        let cookie_snap = fetch_token_plan_with_url(
+            &client,
+            &format!("http://{addr}/cookie"),
+            "sess-tok",
+            TokenPlanAuthMode::Cookie,
+        )
+        .await
+        .expect("cookie fetch ok");
+        assert_eq!(cookie_snap.remaining, Some(1_334_258_368.0));
+
+        server.abort();
     }
 }

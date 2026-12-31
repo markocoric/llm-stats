@@ -30,7 +30,7 @@
 | Kimi | For Coding | `GET https://api.kimi.com/coding/v1/usages` | Bearer `sk-kimi-*` | 5h + weekly + monthly ratio | **Implemented** (community shape) | done |
 | Z.ai | GLM Coding Plan | `GET https://api.z.ai/api/monitor/usage/quota/limit` | Bearer | 5h + weekly + monthly MCP | **Implemented** (community shape) | done |
 | Xiaomi | MiMo PAYG | `GET https://api.xiaomimimo.com/v1/platform/balance` | `api-key:` | cash / gift / frozen / credit | **Implemented** (documented shape) | done |
-| Xiaomi | MiMo Token Plan | `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` | Bearer | monthly tokens `used/limit` | **Unverified** | low |
+| Xiaomi | MiMo Token Plan | `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage` | Bearer (or `auth_mode: "cookie"`) | monthly tokens `used/limit` | **Implemented** (community shape, no live capture) | done |
 | MiniMax | PAYG | `GET https://api.minimax.io/account/query_balance` | Bearer `sk-api-*` | available / cash / voucher / owed | **Implemented** (community shape) | done |
 | MiniMax | Token Plan | `GET https://api.minimax.io/v1/token_plan/remains` | Bearer | 5h + weekly request counts | **Implemented** (community shape) | done |
 | OpenCode | Go (subscription) | `GET https://opencode.ai/zen/go/v1/usage` | Bearer | rolling + weekly + monthly % | **Implemented** (community shape) | done |
@@ -288,7 +288,17 @@ the primary metric; keep the rest as windows. Never derive remaining from
     currency is an error, not an implicit CNY.
   - `balance_infos` is an array but currently has exactly one element.
 
-### 3.2 Token Plan — Unverified (bearer path)
+### 3.2 Token Plan — Implemented (community shape, no live capture)
+
+> **Implementation:** `server/src/providers/mimo.rs` (`config_json.product =
+> "token_plan"`, optional `config_json.host = "sgp" | "platform"`, optional
+> `config_json.auth_mode = "bearer" | "cookie"`). No `base_url` override: hosts
+> are fixed to the two allowlisted URLs. `code != 0` inside HTTP 200 maps to
+> `ProviderError::InvalidResponse`; `limit - used` is clamped at 0 and exposed
+> as `Unit::Tokens` plus a `"Monthly"` `QuotaWindow` (falling back to
+> `monthUsage.percent` if `items[]` is absent). Fixture
+> `server/tests/fixtures/mimo_token_plan.json` is a documented sample, not a
+> live capture.
 
 - **Endpoints:**
   - `GET https://token-plan-sgp.xiaomimimo.com/v1/tokenPlan/usage`
@@ -708,7 +718,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | Kimi Coding | `region`. No `base_url` override: see the note below. |
 | Z.ai | `region: "intl" \| "cn"` (aliases `zai` / `bigmodel_cn`) — **implemented**; team headers (`organization_id`, `project_id`) not wired |
 | Xiaomi MiMo PAYG | none needed (currency comes from the payload) — **implemented** |
-| Xiaomi MiMo Token Plan | would need a host choice; blocked on a live capture |
+| Xiaomi MiMo Token Plan | `product: "token_plan"`, optional `host: "sgp" \| "platform"`, optional `auth_mode: "bearer" \| "cookie"` — **implemented** (community shape, no live capture) |
 | MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
 | OpenCode Go | none needed — **implemented**; no host or region, the key comes from the OpenCode CLI login (Zen would need a separate `cookie` auth mode) |
 | Mistral | none needed — **implemented**; fixed `api.mistral.ai` host, no `base_url` override |

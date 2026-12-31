@@ -288,8 +288,10 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::OpenAiCodex => openai_codex::quota_windows(&value),
         ProviderKind::OpenRouter => openrouter::quota_windows(&value),
         ProviderKind::KimiCoding => kimi_coding::quota_windows(&value),
+        // Only the Token Plan surface has windows; PAYG balance has none.
+        ProviderKind::MiMo => mimo::quota_windows(&value),
         // Prepaid balances: no reset windows.
-        ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
+        ProviderKind::DeepSeek | ProviderKind::Kimi => Vec::new(),
     }
 }
 
@@ -305,7 +307,7 @@ pub async fn fetch(
         ProviderKind::DeepSeek => deepseek::fetch(client, secret).await,
         ProviderKind::Kimi => kimi::fetch(client, secret, config).await,
         ProviderKind::KimiCoding => kimi_coding::fetch(client, secret, config).await,
-        ProviderKind::MiMo => mimo::fetch(client, secret).await,
+        ProviderKind::MiMo => mimo::fetch(client, secret, config).await,
         ProviderKind::MiniMax => minimax::fetch(client, secret, config).await,
         ProviderKind::Mistral => mistral::fetch(client, secret, config).await,
         ProviderKind::Zai => zai::fetch(client, secret, config).await,

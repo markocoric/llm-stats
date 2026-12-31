@@ -973,7 +973,7 @@
       kimi:
         'API key from platform.kimi.ai (region "intl", USD) or platform.kimi.com (region "cn", CNY). Keys do not work across regions.',
       mimo:
-        'API key from the Xiaomi MiMo platform. The balance comes from /v1/platform/balance in the currency reported by the account.',
+        'API key from the Xiaomi MiMo platform. Defaults to PAYG balance (/v1/platform/balance); set {"product": "token_plan"} (optional "host": "sgp" | "platform", "auth_mode": "bearer" | "cookie") for the monthly Token Plan.',
       minimax:
         'Works for both products: an sk-api-* key reads the pay-as-you-go balance, any other key is treated as a Token Plan key. Override with product: "payg" or "token_plan".',
       zai:
