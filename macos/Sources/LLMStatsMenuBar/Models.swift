@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Response of `GET /api/v1/version`.
 struct ServerVersion: Codable, Equatable, Sendable {
-    static let required = "1.1.0"
+    static let required = "1.1.1"
 
     let version: String
     let minClientVersion: String
