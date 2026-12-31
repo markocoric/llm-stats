@@ -65,6 +65,7 @@ import com.llmstats.android.data.ApiClient
 import com.llmstats.android.data.ExportManager
 import com.llmstats.android.data.LocalOllamaSync
 import com.llmstats.android.data.SettingsStore
+import com.llmstats.android.data.SmartRefreshMode
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.TokenStore
 import com.llmstats.android.data.summaryOrNull
@@ -80,7 +81,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class PrefDialog { BadgeMode, Provider, Account, Interval, AccountTags }
+private enum class PrefDialog {
+    BadgeMode,
+    Provider,
+    Account,
+    Interval,
+    SmartRefresh,
+    AccountTags,
+}
 
 /**
  * Material 3 preference screen.
@@ -230,6 +238,22 @@ fun SettingsScreen(
                 )
                 InfoText(
                     "Exports never include the access token, which stays in the Android Keystore.",
+                )
+            }
+        }
+
+        item(key = "smart-refresh") {
+            SettingsSection(title = "Smart Refresh", icon = Icons.Filled.Refresh) {
+                val smartMode = current.smartRefreshMode
+                PreferenceRow(
+                    icon = Icons.Filled.Refresh,
+                    title = "Smart Refresh",
+                    summary = smartMode.title,
+                    onClick = { dialog = PrefDialog.SmartRefresh },
+                )
+                InfoText(
+                    "Adjusts the sync interval from battery level and quota stability. " +
+                        "Android never runs periodic sync more often than every 15 minutes.",
                 )
             }
         }
@@ -439,6 +463,19 @@ fun SettingsScreen(
             selected = current.intervalMinutes.toString(),
             onSelect = { value ->
                 settings.update { it.copy(intervalMinutes = value.toIntOrNull() ?: 15) }
+                SyncScheduler.ensurePeriodic(context)
+            },
+            onDismiss = { dialog = null },
+        )
+
+        PrefDialog.SmartRefresh -> SingleChoiceDialog(
+            title = "Smart Refresh",
+            options = SmartRefreshMode.entries.map { it.name to it.title },
+            selected = current.smartRefreshMode.name,
+            onSelect = { value ->
+                val picked = SmartRefreshMode.entries.firstOrNull { it.name == value }
+                    ?: SmartRefreshMode.DISABLED
+                settings.update { it.copy(smartRefreshMode = picked) }
                 SyncScheduler.ensurePeriodic(context)
             },
             onDismiss = { dialog = null },
@@ -804,6 +841,13 @@ private val ThemeMode.title: String
         ThemeMode.SYSTEM -> "System"
         ThemeMode.LIGHT -> "Light"
         ThemeMode.DARK -> "Dark"
+    }
+
+private val SmartRefreshMode.title: String
+    get() = when (this) {
+        SmartRefreshMode.DISABLED -> "Off (fixed interval)"
+        SmartRefreshMode.BATTERY_FRIENDLY -> "Battery-friendly"
+        SmartRefreshMode.ADAPTIVE -> "Adaptive"
     }
 
 private fun previewBadge(

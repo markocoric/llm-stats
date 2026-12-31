@@ -12,6 +12,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
+ * How the periodic sync interval adapts to battery level and quota stability.
+ *
+ * [DISABLED] keeps the user-selected interval; the other modes only ever lengthen
+ * or shorten the base interval within what WorkManager can schedule.
+ */
+@Serializable
+enum class SmartRefreshMode {
+    /** Fixed interval chosen by the user. */
+    DISABLED,
+
+    /** Use a longer interval when the battery is low. */
+    BATTERY_FRIENDLY,
+
+    /** Adapt to how quickly the quota changes, and slow down on low battery. */
+    ADAPTIVE,
+}
+
+/**
  * User preferences, persisted as plain JSON in app-private storage.
  *
  * Deliberately not `DataStore`: the settings are a handful of primitives that are
@@ -36,6 +54,8 @@ class SettingsStore(
         val preferredProvider: String = "",
         val preferredAccountId: String = "",
         val intervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
+        /** Adaptive refresh strategy; see [SmartRefreshMode]. */
+        val smartRefreshMode: SmartRefreshMode = SmartRefreshMode.DISABLED,
         val alertsEnabled: Boolean = true,
         /**
          * Re-post the badge when the user swipes it away.

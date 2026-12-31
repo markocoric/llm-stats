@@ -1,6 +1,7 @@
 package com.llmstats.android.data
 
 import com.llmstats.android.domain.BudgetConfig
+import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.Summary
 import com.llmstats.android.domain.toConfig
 import com.llmstats.android.domain.toServerBudget
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
@@ -31,10 +33,19 @@ class SummaryRepository(
     private val tokens: TokenProvider,
     private val clientFactory: (url: String, token: String) -> ApiClient = ::ApiClient,
     private val json: Json = Json { ignoreUnknownKeys = true; prettyPrint = false },
+    private val recentSnapshotsFile: File =
+        File(cacheFile.parentFile, "recent-snapshots.json"),
 ) {
 
     private val mutable = MutableStateFlow<RenderState>(bootState())
     val state: StateFlow<RenderState> = mutable.asStateFlow()
+
+    private val recentSnapshotsLock = Any()
+    private val recentSnapshots = mutableListOf<Snapshot>()
+
+    init {
+        recentSnapshots += readRecentSnapshots()
+    }
 
     private val mutableRefreshing = MutableStateFlow(false)
 
@@ -101,6 +112,7 @@ class SummaryRepository(
             val next = when (outcome) {
                 is ApiClient.Outcome.Success -> {
                     writeCache(outcome.summary)
+                    recordRecentSnapshot(outcome.summary)
                     RenderState.Fresh(outcome.summary)
                 }
 
@@ -170,6 +182,70 @@ class SummaryRepository(
     }
 
     /**
+     * The most recent aggregate quota readings, oldest first.
+     *
+     * Each successful sync contributes one reading: the sum of the accounts'
+     * finite `remaining` values. Smart Refresh compares consecutive readings to
+     * decide whether the quota is stable or being consumed quickly.
+     */
+    fun getRecentSnapshots(limit: Int): List<Snapshot> {
+        if (limit <= 0) return emptyList()
+        return synchronized(recentSnapshotsLock) {
+            recentSnapshots.takeLast(limit)
+        }
+    }
+
+    private fun recordRecentSnapshot(summary: Summary) {
+        val latest = summary.accounts.mapNotNull { it.latest }.filter { it.isOK }
+        val remaining = latest
+            .mapNotNull { it.remaining?.takeIf { value -> value.isFinite() } }
+            .takeIf { it.isNotEmpty() }
+            ?.sum()
+            ?: return
+        val used = latest
+            .mapNotNull { it.used?.takeIf { value -> value.isFinite() } }
+            .takeIf { it.isNotEmpty() }
+            ?.sum()
+        val snapshot = Snapshot(
+            fetchedAt = summary.generatedAt,
+            status = "ok",
+            unit = latest.first().unit,
+            remaining = remaining,
+            used = used,
+        )
+        synchronized(recentSnapshotsLock) {
+            recentSnapshots += snapshot
+            while (recentSnapshots.size > MAX_RECENT_SNAPSHOTS) {
+                recentSnapshots.removeAt(0)
+            }
+            persistRecentSnapshots()
+        }
+    }
+
+    private fun readRecentSnapshots(): List<Snapshot> = runCatching {
+        if (recentSnapshotsFile.isFile) {
+            json.decodeFromString(
+                RecentSnapshots.serializer(),
+                recentSnapshotsFile.readText(),
+            ).snapshots
+        } else {
+            emptyList()
+        }
+    }.getOrDefault(emptyList())
+
+    private fun persistRecentSnapshots() {
+        runCatching {
+            recentSnapshotsFile.parentFile?.mkdirs()
+            recentSnapshotsFile.writeText(
+                json.encodeToString(
+                    RecentSnapshots.serializer(),
+                    RecentSnapshots(recentSnapshots.toList()),
+                ),
+            )
+        }
+    }
+
+    /**
      * Synchronises budgets with the server: pulls the server list when it has
      * entries, otherwise uploads the local budgets so a first run migrates them.
      */
@@ -220,9 +296,22 @@ class SummaryRepository(
     fun signOut() {
         (tokens as? TokenStore)?.clear()
         runCatching { cacheFile.delete() }
+        synchronized(recentSnapshotsLock) {
+            recentSnapshots.clear()
+            runCatching { recentSnapshotsFile.delete() }
+        }
         publish(RenderState.NotConfigured)
     }
+
+    private companion object {
+        /** Enough history for Smart Refresh while keeping the file tiny. */
+        const val MAX_RECENT_SNAPSHOTS = 10
+    }
 }
+
+/** On-disk envelope for [SummaryRepository.getRecentSnapshots]. */
+@Serializable
+private data class RecentSnapshots(val snapshots: List<Snapshot> = emptyList())
 
 /**
  * What a surface should show.

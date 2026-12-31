@@ -1,6 +1,7 @@
 package com.llmstats.android
 
 import android.content.Context
+import android.os.BatteryManager
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.TokenStore
@@ -21,6 +22,10 @@ class AppContainer(context: Context) {
     }
 
     val tokenStore: TokenStore by lazy { TokenStore(context) }
+
+    val batteryManager: BatteryManager by lazy {
+        context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    }
 
     val alertLog: AlertLog by lazy { AlertLog(File(context.filesDir, "alert-log.txt")) }
 

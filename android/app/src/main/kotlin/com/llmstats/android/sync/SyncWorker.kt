@@ -56,6 +56,11 @@ class SyncWorker(
 
         publish(state)
 
+        // Re-evaluate the adaptive interval after the reading was recorded. When
+        // the effective interval is unchanged this is a no-op (KEEP), so the
+        // current schedule is not reset on every run.
+        SyncScheduler.ensurePeriodic(applicationContext)
+
         return when (state) {
             is RenderState.Unreachable, is RenderState.Invalid -> Result.retry()
             else -> Result.success()

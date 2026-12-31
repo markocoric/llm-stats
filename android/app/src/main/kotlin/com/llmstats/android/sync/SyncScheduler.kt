@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.llmstats.android.container
+import com.llmstats.android.data.SettingsStore
 import java.util.concurrent.TimeUnit
 
 /**
@@ -35,11 +36,24 @@ object SyncScheduler {
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-    /** Idempotent: keeps the existing schedule unless the interval changed. */
+    /** Idempotent: keeps the existing schedule unless the effective interval changed. */
     fun ensurePeriodic(context: Context) {
-        val settings = context.container.settings
-        val minutes = settings.intervalMinutes.toLong()
-        val unchanged = settings.current.appliedIntervalMinutes == settings.intervalMinutes
+        val container = context.container
+        val settings = container.settings
+        val intervalMillis = SmartRefreshScheduler.calculateNextInterval(
+            context = context,
+            settings = settings,
+            repository = container.repository,
+            batteryManager = container.batteryManager,
+        )
+        // WorkManager floors periodic work at 15 minutes. Clamp here so the
+        // "aggressive" cadence degrades to the platform floor instead of
+        // throwing from PeriodicWorkRequestBuilder.
+        val minutes = ceilMinutes(intervalMillis)
+            .coerceAtLeast(SettingsStore.MIN_INTERVAL_MINUTES.toLong())
+            .coerceAtMost(SettingsStore.MAX_INTERVAL_MINUTES.toLong())
+        val appliedMinutes = minutes.toInt()
+        val unchanged = settings.current.appliedIntervalMinutes == appliedMinutes
 
         val request = PeriodicWorkRequestBuilder<SyncWorker>(
             // (interval, unit, flexInterval, flexUnit): run in the last part of
@@ -67,7 +81,7 @@ object SyncScheduler {
         )
 
         if (!unchanged) {
-            settings.update { it.copy(appliedIntervalMinutes = settings.intervalMinutes) }
+            settings.update { it.copy(appliedIntervalMinutes = appliedMinutes) }
         }
     }
 
@@ -96,4 +110,6 @@ object SyncScheduler {
     }
 
     private fun min(a: Long, b: Long): Long = if (a < b) a else b
+
+    private fun ceilMinutes(millis: Long): Long = (millis + 59_999L) / 60_000L
 }
