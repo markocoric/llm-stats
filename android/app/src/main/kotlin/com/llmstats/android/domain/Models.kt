@@ -85,6 +85,11 @@ data class Snapshot(
     @SerialName("usage_24h_tokens") val usage24hTokens: Long? = null,
     val windows: List<QuotaWindow> = emptyList(),
     @SerialName("model_usage") val modelUsage: List<ModelUsage> = emptyList(),
+    /**
+     * Server-sorted, percentage-annotated breakdown. Empty on older servers,
+     * in which case the UI falls back to [modelUsage].
+     */
+    @SerialName("model_breakdown") val modelBreakdown: List<ModelBreakdownItem> = emptyList(),
     @SerialName("raw_json") val rawJson: JsonElement? = null,
 ) {
     val isOK: Boolean get() = status == "ok"
@@ -102,6 +107,15 @@ data class ModelUsage(
     @SerialName("model_name") val modelName: String = "",
     val usage: Double = 0.0,
     val unit: String = "",
+)
+
+/** One row of the server-computed model breakdown. */
+@Serializable
+data class ModelBreakdownItem(
+    @SerialName("model_name") val modelName: String = "",
+    val usage: Double = 0.0,
+    val unit: String = "",
+    @SerialName("share_percentage") val sharePercentage: Double = 0.0,
 )
 
 @Serializable

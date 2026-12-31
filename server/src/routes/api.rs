@@ -20,6 +20,7 @@ use crate::db::alert_rules::{self, AlertRule};
 use crate::db::budgets::{self, Budget};
 use crate::db::snapshots::{self, Bucket, Snapshot};
 use crate::error::ApiError;
+use crate::model_breakdown::ModelBreakdownItem;
 use crate::poller::{RefreshAllOutcome, RefreshOutcome};
 use crate::providers::{safe_add, safe_sub, ModelUsage, ProviderKind, QuotaWindow};
 use crate::state::{self, AppState};
@@ -156,15 +157,19 @@ pub struct SnapshotView {
     pub windows: Vec<QuotaWindow>,
     /// Per-model (or per-tool) usage when the provider exposes a breakdown.
     pub model_usage: Vec<ModelUsage>,
+    /// Sorted, percentage-annotated model breakdown ready for rendering.
+    pub model_breakdown: Vec<ModelBreakdownItem>,
 }
 
 impl SnapshotView {
     fn for_provider(snapshot: &Snapshot, provider: &str) -> Self {
         let mut view = Self::from(snapshot);
         view.windows = visible_windows(provider, snapshot);
-        view.model_usage = ProviderKind::from_str(provider)
+        let raw_models = ProviderKind::from_str(provider)
             .map(|kind| crate::providers::model_usage(kind, &snapshot.raw_json))
             .unwrap_or_default();
+        view.model_breakdown = crate::model_breakdown::calculate_model_breakdown(&raw_models);
+        view.model_usage = raw_models;
         view
     }
 }
@@ -186,6 +191,7 @@ impl From<&Snapshot> for SnapshotView {
             usage_24h_tokens: snapshot.usage_24h_tokens,
             windows: Vec::new(),
             model_usage: Vec::new(),
+            model_breakdown: Vec::new(),
         }
     }
 }
@@ -1231,9 +1237,13 @@ mod tests {
         assert_eq!(view.model_usage.len(), 1);
         assert_eq!(view.model_usage[0].model_name, "MiniMax-M2.7");
         assert!((view.model_usage[0].usage - 75.0).abs() < 1e-6);
+        assert_eq!(view.model_breakdown.len(), 1);
+        assert_eq!(view.model_breakdown[0].model_name, "MiniMax-M2.7");
+        assert!((view.model_breakdown[0].share_percentage - 100.0).abs() < 1e-6);
 
         let ollama_view = SnapshotView::for_provider(&snapshot, "ollama");
         assert!(ollama_view.model_usage.is_empty());
+        assert!(ollama_view.model_breakdown.is_empty());
     }
 
     #[test]

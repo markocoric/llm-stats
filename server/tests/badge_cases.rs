@@ -12,6 +12,7 @@ use axum::http::{Method, StatusCode};
 use llm_stats_server::db;
 use llm_stats_server::db::accounts::{self, NewAccount};
 use llm_stats_server::db::snapshots::{self, NewSnapshot, STATUS_OK};
+use llm_stats_server::model_breakdown::ModelBreakdownItem;
 use llm_stats_server::providers::{ModelUsage, QuotaWindow, Unit};
 use llm_stats_server::routes::api::{
     compute_badge_text, AccountView, SnapshotView, SummaryResponse,
@@ -172,6 +173,7 @@ impl From<SnapshotFixture> for SnapshotView {
                 .map(QuotaWindow::from)
                 .collect(),
             model_usage: Vec::<ModelUsage>::new(),
+            model_breakdown: Vec::<ModelBreakdownItem>::new(),
         }
     }
 }

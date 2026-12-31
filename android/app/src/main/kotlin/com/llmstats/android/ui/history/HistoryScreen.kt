@@ -148,7 +148,7 @@ fun HistoryScreen(
 
         if (showModels) {
             ModelBreakdownSection(
-                modelUsage = account.latest?.modelUsage.orEmpty(),
+                snapshot = account.latest,
                 accent = accent,
             )
             return@Column

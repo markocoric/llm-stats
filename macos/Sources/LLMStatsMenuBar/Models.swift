@@ -120,6 +120,21 @@ struct AccountSummary: Codable, Identifiable, Sendable {
     }
 }
 
+/// One row of the server-computed model breakdown.
+struct ModelBreakdownItem: Codable, Equatable, Sendable {
+    let modelName: String
+    let usage: Double
+    let unit: String
+    let sharePercentage: Double
+
+    enum CodingKeys: String, CodingKey {
+        case modelName = "model_name"
+        case usage
+        case unit
+        case sharePercentage = "share_percentage"
+    }
+}
+
 struct Snapshot: Codable, Sendable {
     let fetchedAt: String
     let status: String
@@ -134,6 +149,58 @@ struct Snapshot: Codable, Sendable {
     let usage24hUsd: Double?
     let usage24hTokens: Int?
     let windows: [QuotaWindow]
+    /// Server-sorted, percentage-annotated breakdown; empty on older servers.
+    let modelBreakdown: [ModelBreakdownItem]
+
+    init(
+        fetchedAt: String,
+        status: String,
+        errorMessage: String?,
+        unit: String,
+        remaining: Double?,
+        limitTotal: Double?,
+        used: Double?,
+        secondaryBalance: Double?,
+        secondaryLabel: String?,
+        resetAt: String?,
+        usage24hUsd: Double?,
+        usage24hTokens: Int?,
+        windows: [QuotaWindow],
+        modelBreakdown: [ModelBreakdownItem] = []
+    ) {
+        self.fetchedAt = fetchedAt
+        self.status = status
+        self.errorMessage = errorMessage
+        self.unit = unit
+        self.remaining = remaining
+        self.limitTotal = limitTotal
+        self.used = used
+        self.secondaryBalance = secondaryBalance
+        self.secondaryLabel = secondaryLabel
+        self.resetAt = resetAt
+        self.usage24hUsd = usage24hUsd
+        self.usage24hTokens = usage24hTokens
+        self.windows = windows
+        self.modelBreakdown = modelBreakdown
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fetchedAt = try container.decode(String.self, forKey: .fetchedAt)
+        status = try container.decode(String.self, forKey: .status)
+        errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+        unit = try container.decode(String.self, forKey: .unit)
+        remaining = try container.decodeIfPresent(Double.self, forKey: .remaining)
+        limitTotal = try container.decodeIfPresent(Double.self, forKey: .limitTotal)
+        used = try container.decodeIfPresent(Double.self, forKey: .used)
+        secondaryBalance = try container.decodeIfPresent(Double.self, forKey: .secondaryBalance)
+        secondaryLabel = try container.decodeIfPresent(String.self, forKey: .secondaryLabel)
+        resetAt = try container.decodeIfPresent(String.self, forKey: .resetAt)
+        usage24hUsd = try container.decodeIfPresent(Double.self, forKey: .usage24hUsd)
+        usage24hTokens = try container.decodeIfPresent(Int.self, forKey: .usage24hTokens)
+        windows = try container.decodeIfPresent([QuotaWindow].self, forKey: .windows) ?? []
+        modelBreakdown = try container.decodeIfPresent([ModelBreakdownItem].self, forKey: .modelBreakdown) ?? []
+    }
 
     enum CodingKeys: String, CodingKey {
         case fetchedAt = "fetched_at"
@@ -149,6 +216,7 @@ struct Snapshot: Codable, Sendable {
         case usage24hUsd = "usage_24h_usd"
         case usage24hTokens = "usage_24h_tokens"
         case windows
+        case modelBreakdown = "model_breakdown"
     }
 
     var isOK: Bool { status == "ok" }

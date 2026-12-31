@@ -29,8 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.llmstats.android.domain.Format
-import com.llmstats.android.domain.ModelBreakdownItem
-import com.llmstats.android.domain.ModelUsage
+import com.llmstats.android.domain.ModelBreakdownBar
+import com.llmstats.android.domain.Snapshot
 import com.llmstats.android.domain.toModelBreakdown
 import com.llmstats.android.theme.DashboardColors
 import com.llmstats.android.theme.LocalDarkTheme
@@ -48,11 +48,11 @@ import com.llmstats.android.theme.LocalDarkTheme
  */
 @Composable
 fun ModelBreakdownSection(
-    modelUsage: List<ModelUsage>,
+    snapshot: Snapshot?,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val breakdown = modelUsage.toModelBreakdown()
+    val breakdown = snapshot?.toModelBreakdown().orEmpty()
     if (breakdown.isEmpty()) {
         Box(
             modifier = modifier.fillMaxWidth().height(220.dp),
@@ -125,7 +125,7 @@ fun ModelBreakdownSection(
 }
 
 @Composable
-private fun ModelRow(item: ModelBreakdownItem, color: Color) {
+private fun ModelRow(item: ModelBreakdownBar, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

@@ -75,4 +75,86 @@ class ModelBreakdownTest {
         val breakdown = listOf(ModelUsage("idle", 0.0, "PERCENT")).toModelBreakdown()
         assertTrue("a zero-only breakdown has nothing to draw", breakdown.isEmpty())
     }
+
+    @Test
+    fun decodesServerModelBreakdownFromSnapshot() {
+        val snapshot = json.decodeFromString<Snapshot>(
+            """
+            {
+              "status": "ok",
+              "unit": "PERCENT",
+              "model_breakdown": [
+                {
+                  "model_name": "MiniMax-M2.7",
+                  "usage": 80.0,
+                  "unit": "PERCENT",
+                  "share_percentage": 80.0
+                },
+                {
+                  "model_name": "MiniMax-M1",
+                  "usage": 20.0,
+                  "unit": "PERCENT",
+                  "share_percentage": 20.0
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val breakdown = snapshot.toModelBreakdown()
+        assertEquals(2, breakdown.size)
+        assertEquals("MiniMax-M2.7", breakdown[0].modelName)
+        assertEquals(80.0, breakdown[0].sharePercent, 0.0001)
+        assertEquals(1f, breakdown[0].fractionOfMax, 0.0001f)
+    }
+
+    @Test
+    fun usesServerBreakdownWhenPresent() {
+        val snapshot = json.decodeFromString<Snapshot>(
+            """
+            {
+              "status": "ok",
+              "unit": "PERCENT",
+              "model_usage": [
+                {"model_name": "local-model", "usage": 10.0, "unit": "PERCENT"}
+              ],
+              "model_breakdown": [
+                {
+                  "model_name": "server-model",
+                  "usage": 75.0,
+                  "unit": "PERCENT",
+                  "share_percentage": 75.0
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val breakdown = snapshot.toModelBreakdown()
+        assertEquals(1, breakdown.size)
+        assertEquals("server-model", breakdown[0].modelName)
+        assertEquals(75.0, breakdown[0].sharePercent, 0.0001)
+    }
+
+    @Test
+    fun fallsBackToLocalModelUsageWhenServerBreakdownIsEmpty() {
+        val snapshot = json.decodeFromString<Snapshot>(
+            """
+            {
+              "status": "ok",
+              "unit": "PERCENT",
+              "model_usage": [
+                {"model_name": "MiniMax-M1", "usage": 20.0, "unit": "PERCENT"},
+                {"model_name": "MiniMax-M2.7", "usage": 80.0, "unit": "PERCENT"}
+              ],
+              "model_breakdown": []
+            }
+            """.trimIndent(),
+        )
+
+        val breakdown = snapshot.toModelBreakdown()
+        assertEquals(2, breakdown.size)
+        assertEquals("MiniMax-M2.7", breakdown[0].modelName)
+        assertEquals(80.0, breakdown[0].sharePercent, 0.0001)
+    }
 }
