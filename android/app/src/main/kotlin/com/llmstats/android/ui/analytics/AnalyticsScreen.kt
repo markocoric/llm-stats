@@ -37,9 +37,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.domain.AnalyticsResponse
 import com.llmstats.android.domain.ChartPoint
@@ -58,12 +60,29 @@ private const val DefaultRange = "7d"
 private val TagFilters = listOf("All", "Personal", "Work")
 
 /** Analytics views: monetary spend, token breakdown and cost intelligence. */
-private enum class AnalyticsTab(val label: String) {
-    Spend("Spend"),
-    Tokens("Tokens"),
-    Cost("Cost"),
-    Pricing("Pricing"),
-    Local("Local"),
+private enum class AnalyticsTab {
+    Spend,
+    Tokens,
+    Cost,
+    Pricing,
+    Local,
+}
+
+@Composable
+private fun analyticsTabTitle(tab: AnalyticsTab): String = when (tab) {
+    AnalyticsTab.Spend -> stringResource(R.string.analytics_tab_spend)
+    AnalyticsTab.Tokens -> stringResource(R.string.analytics_tab_tokens)
+    AnalyticsTab.Cost -> stringResource(R.string.analytics_tab_cost)
+    AnalyticsTab.Pricing -> stringResource(R.string.analytics_tab_pricing)
+    AnalyticsTab.Local -> stringResource(R.string.analytics_tab_local)
+}
+
+@Composable
+private fun tagFilterTitle(option: String): String = when (option) {
+    "All" -> stringResource(R.string.analytics_tag_all)
+    "Personal" -> stringResource(R.string.personal)
+    "Work" -> stringResource(R.string.work)
+    else -> option
 }
 
 /** What the analytics screen renders; kept separate from the network outcome. */
@@ -130,7 +149,7 @@ fun AnalyticsScreen(
                 FilterChip(
                     selected = option == tagFilter,
                     onClick = { tagFilter = option },
-                    label = { Text(option) },
+                    label = { Text(tagFilterTitle(option)) },
                 )
             }
         }
@@ -140,7 +159,7 @@ fun AnalyticsScreen(
                 FilterChip(
                     selected = option == tab,
                     onClick = { tab = option },
-                    label = { Text(option.label) },
+                    label = { Text(analyticsTabTitle(option)) },
                 )
             }
         }
@@ -167,7 +186,7 @@ fun AnalyticsScreen(
 
                 AnalyticsViewState.Empty -> {
                     Text(
-                        text = "No spend data available",
+                        text = stringResource(R.string.analytics_no_spend),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -175,7 +194,7 @@ fun AnalyticsScreen(
 
                 AnalyticsViewState.Error -> {
                     Text(
-                        text = "Could not load analytics.",
+                        text = stringResource(R.string.analytics_load_error),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -215,14 +234,14 @@ private fun TotalSpend(response: AnalyticsResponse) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Total Spend · ${response.range.ifBlank { DefaultRange }}",
+                text = stringResource(R.string.analytics_total_spend_range, response.range.ifBlank { DefaultRange }),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(4.dp))
             if (total == null) {
                 Text(
-                    text = "No spend data available",
+                    text = stringResource(R.string.analytics_no_spend),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -234,7 +253,7 @@ private fun TotalSpend(response: AnalyticsResponse) {
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${Format.compactTokens(response.totalTokens)} tokens",
+                    text = stringResource(R.string.analytics_tokens_count, Format.compactTokens(response.totalTokens)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -250,7 +269,7 @@ private fun TokensContent(response: AnalyticsResponse) {
         response.totalOutputTokens > 0
     if (!hasTokens) {
         Text(
-            text = "No token data available",
+            text = stringResource(R.string.analytics_no_tokens),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -275,7 +294,7 @@ private fun TokenSummary(response: AnalyticsResponse) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Tokens · ${response.range.ifBlank { DefaultRange }}",
+                text = stringResource(R.string.analytics_tokens_range, response.range.ifBlank { DefaultRange }),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -288,12 +307,12 @@ private fun TokenSummary(response: AnalyticsResponse) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    text = "Input: ${Format.compactTokens(response.totalInputTokens)}",
+                    text = stringResource(R.string.analytics_input, Format.compactTokens(response.totalInputTokens)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Output: ${Format.compactTokens(response.totalOutputTokens)}",
+                    text = stringResource(R.string.analytics_output, Format.compactTokens(response.totalOutputTokens)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -301,7 +320,7 @@ private fun TokenSummary(response: AnalyticsResponse) {
             if (response.tokensPerDollar.isFinite() && response.tokensPerDollar > 0.0) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${Format.compactName(response.tokensPerDollar)} tokens per dollar",
+                    text = stringResource(R.string.analytics_tokens_per_dollar, Format.compactName(response.tokensPerDollar)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -335,7 +354,7 @@ private fun TokenStackedChart(days: List<com.llmstats.android.domain.DailyDataPo
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Daily Tokens (Input vs Output)",
+                text = stringResource(R.string.analytics_daily_tokens),
                 style = MaterialTheme.typography.titleSmall,
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -375,12 +394,12 @@ private fun TokenStackedChart(days: List<com.llmstats.android.domain.DailyDataPo
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    text = "■ Input",
+                    text = stringResource(R.string.analytics_legend_input),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
                 Text(
-                    text = "■ Output",
+                    text = stringResource(R.string.analytics_legend_output),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -400,7 +419,7 @@ private fun SpendChart(chart: HistoryChartData) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Daily Spend",
+                text = stringResource(R.string.analytics_daily_spend),
                 style = MaterialTheme.typography.titleSmall,
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -408,7 +427,7 @@ private fun SpendChart(chart: HistoryChartData) {
                 data = chart,
                 accent = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth().height(180.dp),
-                valueLabel = "spent",
+                valueLabel = stringResource(R.string.analytics_value_spent),
             )
         }
     }
@@ -471,7 +490,7 @@ private fun ProviderUsageCard(entry: ProviderBreakdown) {
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$percent% of spend",
+                    text = stringResource(R.string.analytics_percent_of_spend, percent),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -101,7 +101,7 @@ object AlertNotifier {
         ) {
             return
         }
-        val subject = account.warningSubject ?: "below the warning threshold"
+        val subject = account.warningSubject ?: context.getString(R.string.status_warning_default)
         val body = "${ProviderCatalog.title(account.provider)} — $subject"
 
         val contentIntent = contentIntent(context, notificationId(account), account.id)
@@ -143,9 +143,12 @@ object AlertNotifier {
         val provider = ProviderCatalog.title(alert.provider)
         val title = account?.label?.ifBlank { provider } ?: provider
         val body = alert.message.ifBlank {
-            "$provider budget exceeded: " +
-                "${Format.value(alert.spent, alert.currency)} / " +
-                Format.value(alert.amount, alert.currency)
+            context.getString(
+                R.string.notification_budget_exceeded,
+                provider,
+                Format.value(alert.spent, alert.currency),
+                Format.value(alert.amount, alert.currency),
+            )
         }
         postAlertNotification(
             context = context,

@@ -23,8 +23,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.ApiClient
 import com.llmstats.android.data.HistoryLoader
 import com.llmstats.android.domain.AccountSummary
@@ -69,6 +73,7 @@ fun HistoryScreen(
     loader: HistoryLoader,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var range by remember(account.id) { mutableStateOf(HistoryRange.DEFAULT) }
     var showUsage by remember(account.id) { mutableStateOf(false) }
     var showModels by remember(account.id) { mutableStateOf(false) }
@@ -83,7 +88,7 @@ fun HistoryScreen(
         viewState = HistoryViewState.Loading
         val outcome = loader.load(account.id, range)
         if (seq == requestSeq[0]) {
-            viewState = outcome.toViewState()
+            viewState = outcome.toViewState(context)
         }
     }
 
@@ -125,7 +130,7 @@ fun HistoryScreen(
                     showUsage = false
                     showModels = false
                 },
-                label = { Text("Remaining") },
+                label = { Text(stringResource(R.string.history_tab_remaining)) },
             )
             FilterChip(
                 selected = showUsage,
@@ -133,7 +138,7 @@ fun HistoryScreen(
                     showUsage = true
                     showModels = false
                 },
-                label = { Text("Usage") },
+                label = { Text(stringResource(R.string.history_tab_usage)) },
             )
             FilterChip(
                 selected = showModels,
@@ -141,7 +146,7 @@ fun HistoryScreen(
                     showUsage = false
                     showModels = true
                 },
-                label = { Text("Models") },
+                label = { Text(stringResource(R.string.history_tab_models)) },
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
@@ -156,12 +161,12 @@ fun HistoryScreen(
 
         Text(
             text = when (val current = viewState) {
-                HistoryViewState.Loading -> "Loading…"
+                HistoryViewState.Loading -> stringResource(R.string.loading)
                 is HistoryViewState.Ready -> {
                     val count = current.chart.okCount
-                    "$count reading${if (count == 1) "" else "s"} · ${range.label}"
+                    pluralStringResource(R.plurals.history_readings, count, count, range.label)
                 }
-                HistoryViewState.Empty -> "No readings · ${range.label}"
+                HistoryViewState.Empty -> stringResource(R.string.history_no_readings, range.label)
                 is HistoryViewState.Error -> ""
             },
             style = MaterialTheme.typography.bodySmall,
@@ -180,7 +185,7 @@ fun HistoryScreen(
                 if (showUsage && usageChart == null) {
                     ChartPlaceholder {
                         Text(
-                            text = "No usage readings in this range yet.",
+                            text = stringResource(R.string.history_no_usage),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -190,7 +195,7 @@ fun HistoryScreen(
                 val primary = if (usageSelected) usageChart!!.toHistoryChartData() else chart
                 if (vibeChart != null) {
                     Text(
-                        text = "API Budget",
+                        text = stringResource(R.string.history_api_budget),
                         style = MaterialTheme.typography.titleSmall,
                         color = accent,
                     )
@@ -203,7 +208,7 @@ fun HistoryScreen(
                     color = accent,
                 )
                 Text(
-                    text = if (usageSelected) "used · latest reading" else "remaining · latest reading",
+                    text = if (usageSelected) stringResource(R.string.history_used_latest) else stringResource(R.string.history_remaining_latest),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -216,12 +221,12 @@ fun HistoryScreen(
                     data = primary,
                     accent = accent,
                     modifier = Modifier.fillMaxWidth().height(220.dp),
-                    valueLabel = if (usageSelected) "used" else "remaining",
+                    valueLabel = if (usageSelected) stringResource(R.string.history_value_used) else stringResource(R.string.history_value_remaining),
                 )
                 if (vibeChart != null) {
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(
-                        text = "Vibe Code Budget",
+                        text = stringResource(R.string.history_vibe_budget),
                         style = MaterialTheme.typography.titleSmall,
                         color = accent,
                     )
@@ -236,7 +241,7 @@ fun HistoryScreen(
 
             HistoryViewState.Empty -> ChartPlaceholder {
                 Text(
-                    text = "No successful snapshots in this range yet.",
+                    text = stringResource(R.string.history_no_snapshots),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -257,18 +262,18 @@ fun HistoryScreen(
 private fun UsageStats(usage: UsageChartData, accent: androidx.compose.ui.graphics.Color) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         StatRow(
-            label = "Total Used",
+            label = stringResource(R.string.history_total_used),
             value = Format.value(usage.totalUsed, usage.unit),
             accent = accent,
         )
         StatRow(
-            label = "Burn Rate",
+            label = stringResource(R.string.history_burn_rate),
             value = Format.rate(usage.avgDailyUsage, usage.unit),
             accent = accent,
         )
         usage.daysUntilExhaustion?.let { days ->
             StatRow(
-                label = "Days Left",
+                label = stringResource(R.string.history_days_left),
                 value = Format.daysRemaining(days),
                 accent = accent,
             )
@@ -304,7 +309,7 @@ private fun ChartPlaceholder(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-private fun ApiClient.HistoryOutcome.toViewState(): HistoryViewState = when (this) {
+private fun ApiClient.HistoryOutcome.toViewState(context: android.content.Context): HistoryViewState = when (this) {
     is ApiClient.HistoryOutcome.Success ->
         history.toChartData()?.let { chart ->
             HistoryViewState.Ready(
@@ -315,14 +320,14 @@ private fun ApiClient.HistoryOutcome.toViewState(): HistoryViewState = when (thi
         } ?: HistoryViewState.Empty
 
     ApiClient.HistoryOutcome.Unauthorized ->
-        HistoryViewState.Error("Access token rejected. Update it in Settings.")
+        HistoryViewState.Error(context.getString(R.string.history_error_reauth))
 
     ApiClient.HistoryOutcome.Throttled ->
-        HistoryViewState.Error("Refresh throttled. Try again in a moment.")
+        HistoryViewState.Error(context.getString(R.string.history_error_throttled))
 
     is ApiClient.HistoryOutcome.Unreachable ->
-        HistoryViewState.Error("Server unreachable ($reason).")
+        HistoryViewState.Error(context.getString(R.string.history_error_unreachable, reason))
 
     is ApiClient.HistoryOutcome.Invalid ->
-        HistoryViewState.Error("Server response unusable: $detail")
+        HistoryViewState.Error(context.getString(R.string.history_error_invalid, detail))
 }

@@ -37,6 +37,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.llmstats.android.R
 import com.llmstats.android.container
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.summaryOrNull
@@ -98,13 +99,15 @@ class QuotaWidget : GlanceAppWidget() {
         }.getOrNull()
         val layout = layoutForSize(size)
 
-        val badgeText = widgetBadgeText(
-            state = state,
-            summary = summary,
-            mode = settings.mode,
-            preferredProvider = prefs.preferredProvider,
-            preferredAccountId = prefs.preferredAccountId,
-        )
+        val badgeText = summary?.let {
+            widgetBadgeText(
+                state = state,
+                summary = it,
+                mode = settings.mode,
+                preferredProvider = prefs.preferredProvider,
+                preferredAccountId = prefs.preferredAccountId,
+            )
+        } ?: context.getString(widgetStatusRes(state))
         val provider = widgetProviderName(
             summary = summary,
             mode = settings.mode,
@@ -132,6 +135,9 @@ class QuotaWidget : GlanceAppWidget() {
                     WidgetLayout.Full -> FullWidgetLayout(
                         badgeText = badgeText,
                         topAccounts = topAccounts,
+                        title = context.getString(R.string.app_name),
+                        emptyText = context.getString(R.string.state_no_accounts),
+                        refreshText = context.getString(R.string.action_refresh),
                     )
                 }
             }
@@ -169,6 +175,15 @@ internal fun widgetStatusWord(state: RenderState): String = when (state) {
     is RenderState.Invalid -> "Bad data"
     RenderState.Empty -> "No accounts"
     else -> "No data"
+}
+
+private fun widgetStatusRes(state: RenderState): Int = when (state) {
+    RenderState.NotConfigured -> R.string.widget_state_not_configured
+    is RenderState.Reauth -> R.string.widget_state_reauth
+    is RenderState.Unreachable -> R.string.widget_state_unreachable
+    is RenderState.Invalid -> R.string.widget_state_invalid
+    RenderState.Empty -> R.string.widget_state_empty
+    else -> R.string.widget_state_no_data
 }
 
 internal fun widgetProviderKey(
@@ -318,7 +333,13 @@ private fun BadgeWithProviderLayout(badgeText: String, provider: String, trend: 
 }
 
 @Composable
-private fun FullWidgetLayout(badgeText: String, topAccounts: List<AccountSummary>) {
+private fun FullWidgetLayout(
+    badgeText: String,
+    topAccounts: List<AccountSummary>,
+    title: String,
+    emptyText: String,
+    refreshText: String,
+) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -331,7 +352,7 @@ private fun FullWidgetLayout(badgeText: String, topAccounts: List<AccountSummary
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "LLM Stats",
+                text = title,
                 style = TextStyle(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -352,7 +373,7 @@ private fun FullWidgetLayout(badgeText: String, topAccounts: List<AccountSummary
 
         if (topAccounts.isEmpty()) {
             Text(
-                text = "No accounts",
+                text = emptyText,
                 style = TextStyle(fontSize = 14.sp, color = MutedColor),
             )
         } else {
@@ -388,7 +409,7 @@ private fun FullWidgetLayout(badgeText: String, topAccounts: List<AccountSummary
         Spacer(GlanceModifier.defaultWeight())
 
         Button(
-            text = "Refresh",
+            text = refreshText,
             onClick = actionRunCallback<RefreshAction>(),
         )
     }

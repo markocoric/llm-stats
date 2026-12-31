@@ -3,6 +3,7 @@ package com.llmstats.android.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -57,10 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.llmstats.android.BuildConfig
+import com.llmstats.android.R
 import com.llmstats.android.data.ApiClient
 import com.llmstats.android.data.ExportManager
 import com.llmstats.android.data.LocalOllamaSync
@@ -114,6 +119,7 @@ fun SettingsScreen(
     onOpenBudgets: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val state by repository.state.collectAsState()
     val current by settings.state.collectAsState()
     val summary = state.summaryOrNull
@@ -132,7 +138,7 @@ fun SettingsScreen(
                 }.onSuccess { bytes ->
                     writeExport(context, uri, bytes, "JSON")
                 }.onFailure { error ->
-                    toast(context, "Export failed: ${error.message ?: "unknown error"}")
+                    toast(context, resources.getString(R.string.settings_export_failed, error.message ?: resources.getString(R.string.unknown_error)))
                 }
             }
         }
@@ -147,7 +153,7 @@ fun SettingsScreen(
                 }.onSuccess { bytes ->
                     writeExport(context, uri, bytes, "CSV")
                 }.onFailure { error ->
-                    toast(context, "Export failed: ${error.message ?: "unknown error"}")
+                    toast(context, resources.getString(R.string.settings_export_failed, error.message ?: resources.getString(R.string.unknown_error)))
                 }
             }
         }
@@ -167,19 +173,19 @@ fun SettingsScreen(
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         item(key = "badge") {
-            SettingsSection(title = "Badge", icon = Icons.Filled.Star) {
+            SettingsSection(title = stringResource(R.string.settings_section_badge), icon = Icons.Filled.Star) {
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "What to show",
-                    summary = mode.title,
+                    title = stringResource(R.string.settings_what_to_show),
+                    summary = badgeModeTitle(mode),
                     onClick = { dialog = PrefDialog.BadgeMode },
                 )
                 if (mode == BadgeMode.PREFERRED_PROVIDER) {
                     val provider = current.preferredProvider
                     PreferenceRow(
                         icon = Icons.Filled.Person,
-                        title = "Preferred provider",
-                        summary = if (provider.isBlank()) "None" else ProviderCatalog.title(provider),
+                        title = stringResource(R.string.settings_preferred_provider),
+                        summary = if (provider.isBlank()) stringResource(R.string.none) else ProviderCatalog.title(provider),
                         onClick = { dialog = PrefDialog.Provider },
                     )
                 }
@@ -188,8 +194,8 @@ fun SettingsScreen(
                     val label = summary?.accounts?.firstOrNull { it.id == accountId }?.label
                     PreferenceRow(
                         icon = Icons.Filled.Person,
-                        title = "Preferred account",
-                        summary = label ?: "None",
+                        title = stringResource(R.string.settings_preferred_account),
+                        summary = label ?: stringResource(R.string.none),
                         onClick = { dialog = PrefDialog.Account },
                     )
                 }
@@ -198,7 +204,7 @@ fun SettingsScreen(
         }
 
         item(key = "appearance") {
-            SettingsSection(title = "Appearance", icon = Icons.Filled.Edit) {
+            SettingsSection(title = stringResource(R.string.appearance), icon = Icons.Filled.Edit) {
                 for (option in ThemeMode.entries) {
                     ThemeChoiceRow(
                         mode = option,
@@ -211,55 +217,62 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "language") {
+            SettingsSection(title = stringResource(R.string.language), icon = Icons.Filled.Edit) {
+                val configuration = LocalConfiguration.current
+                val currentLanguage = when (configuration.locales[0].language) {
+                    "sr" -> stringResource(R.string.language_serbian)
+                    else -> stringResource(R.string.language_english)
+                }
+                PreferenceRow(
+                    icon = Icons.Filled.Edit,
+                    title = stringResource(R.string.language),
+                    summary = currentLanguage,
+                    onClick = { openLanguageSettings(context) },
+                )
+            }
+        }
+
         item(key = "sync-data") {
-            SettingsSection(title = "Sync & Data", icon = Icons.Filled.Refresh) {
+            SettingsSection(title = stringResource(R.string.settings_sync_data), icon = Icons.Filled.Refresh) {
                 PreferenceRow(
                     icon = Icons.Filled.Refresh,
-                    title = "Sync interval",
-                    summary = "${current.intervalMinutes} min",
+                    title = stringResource(R.string.sync_interval),
+                    summary = stringResource(R.string.settings_interval_minutes, current.intervalMinutes),
                     onClick = { dialog = PrefDialog.Interval },
                 )
-                InfoText(
-                    "The server re-polls providers every 5 minutes; the badge is at worst " +
-                        "that plus this interval old. Android defers background work to " +
-                        "save battery, so exact freshness is not promised.",
-                )
+                InfoText(stringResource(R.string.settings_sync_interval_info))
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "Export to JSON",
-                    summary = "Accounts, latest snapshots, alert rules and budgets (no token)",
+                    title = stringResource(R.string.settings_export_json),
+                    summary = stringResource(R.string.settings_export_json_summary),
                     onClick = { exportJson.launch("llm-stats-export.json") },
                 )
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "Export to CSV",
-                    summary = "Spreadsheet-friendly export of the same data (no token)",
+                    title = stringResource(R.string.settings_export_csv),
+                    summary = stringResource(R.string.settings_export_csv_summary),
                     onClick = { exportCsv.launch("llm-stats-export.csv") },
                 )
-                InfoText(
-                    "Exports never include the access token, which stays in the Android Keystore.",
-                )
+                InfoText(stringResource(R.string.settings_exports_never))
             }
         }
 
         item(key = "smart-refresh") {
-            SettingsSection(title = "Smart Refresh", icon = Icons.Filled.Refresh) {
+            SettingsSection(title = stringResource(R.string.settings_smart_refresh), icon = Icons.Filled.Refresh) {
                 val smartMode = current.smartRefreshMode
                 PreferenceRow(
                     icon = Icons.Filled.Refresh,
-                    title = "Smart Refresh",
-                    summary = smartMode.title,
+                    title = stringResource(R.string.settings_smart_refresh),
+                    summary = smartRefreshTitle(smartMode),
                     onClick = { dialog = PrefDialog.SmartRefresh },
                 )
-                InfoText(
-                    "Adjusts the sync interval from battery level and quota stability. " +
-                        "Android never runs periodic sync more often than every 15 minutes.",
-                )
+                InfoText(stringResource(R.string.settings_smart_refresh_info))
             }
         }
 
         item(key = "local-ollama") {
-            SettingsSection(title = "Local Ollama", icon = Icons.Filled.Build) {
+            SettingsSection(title = stringResource(R.string.settings_local_ollama), icon = Icons.Filled.Build) {
                 LocalOllamaSettings(
                     settings = settings,
                     tokenStore = tokenStore,
@@ -269,38 +282,36 @@ fun SettingsScreen(
         }
 
         item(key = "notifications") {
-            SettingsSection(title = "Notifications", icon = Icons.Filled.Notifications) {
+            SettingsSection(title = stringResource(R.string.notifications), icon = Icons.Filled.Notifications) {
                 SwitchRow(
                     icon = Icons.Filled.Notifications,
-                    title = "Warning alerts",
-                    subtitle = "One notice per account per day when it drops below its threshold.",
+                    title = stringResource(R.string.settings_warning_alerts),
+                    subtitle = stringResource(R.string.settings_warning_alerts_subtitle),
                     checked = current.alertsEnabled,
                     onChange = { enabled -> settings.update { it.copy(alertsEnabled = enabled) } },
                 )
                 val active = current.alertRules.count { it.enabled }
                 PreferenceRow(
                     icon = Icons.Filled.Notifications,
-                    title = "Smart alerts",
-                    summary = if (active == 0) "No rules configured" else "$active active rules",
+                    title = stringResource(R.string.smart_alerts),
+                    summary = if (active == 0) stringResource(R.string.settings_no_rules) else stringResource(R.string.settings_active_rules, active),
                     onClick = onOpenAlerts,
                 )
                 val activeBudgets = current.budgets.size
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "Monthly budgets",
+                    title = stringResource(R.string.settings_monthly_budgets),
                     summary = if (activeBudgets == 0) {
-                        "No budgets configured"
+                        stringResource(R.string.settings_no_budgets)
                     } else {
-                        "$activeBudgets configured"
+                        stringResource(R.string.settings_budgets_configured, activeBudgets)
                     },
                     onClick = onOpenBudgets,
                 )
                 SwitchRow(
                     icon = Icons.Filled.Lock,
-                    title = "Keep the badge (pin)",
-                    subtitle = "Android lets you swipe away even a permanent notification, so " +
-                        "this puts it straight back. After three quick swipes it stops until " +
-                        "the next sync, so insisting still works.",
+                    title = stringResource(R.string.settings_keep_badge),
+                    subtitle = stringResource(R.string.settings_keep_badge_subtitle),
                     checked = current.repinAfterDismissal,
                     onChange = { enabled ->
                         settings.update { it.copy(repinAfterDismissal = enabled) }
@@ -309,24 +320,20 @@ fun SettingsScreen(
                 if (!notificationsEnabled) {
                     StatusRow(
                         icon = Icons.Filled.Warning,
-                        text = "Notifications are disabled for this app, so the badge cannot appear.",
+                        text = stringResource(R.string.settings_notifications_disabled),
                         isError = true,
                     )
                     PreferenceRow(
                         icon = Icons.Filled.Settings,
-                        title = "Open notification settings",
+                        title = stringResource(R.string.settings_open_notification_settings),
                         onClick = { openNotificationSettings(context) },
                     )
                 }
                 if (!batteryExempt) {
-                    InfoText(
-                        "Battery optimisation can delay or stop sync on aggressive devices " +
-                            "(Xiaomi, Huawei, Samsung). If the badge goes stale, allow " +
-                            "LLM Stats to run in the background.",
-                    )
+                    InfoText(stringResource(R.string.settings_battery_optimisation_info))
                     PreferenceRow(
                         icon = Icons.Filled.Warning,
-                        title = "Battery optimisation settings",
+                        title = stringResource(R.string.settings_battery_settings),
                         onClick = { openBatterySettings(context) },
                     )
                 }
@@ -334,39 +341,42 @@ fun SettingsScreen(
         }
 
         item(key = "connection") {
-            SettingsSection(title = "Connection", icon = Icons.Filled.Settings) {
+            SettingsSection(title = stringResource(R.string.connection), icon = Icons.Filled.Settings) {
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "Server",
-                    summary = current.serverUrl.ifBlank { "not set" },
+                    title = stringResource(R.string.settings_server),
+                    summary = current.serverUrl.ifBlank { stringResource(R.string.settings_not_set) },
                     onClick = onReconfigure,
                 )
                 InfoText(
-                    "Token is stored in the Android Keystore · app ${BuildConfig.VERSION_NAME} · " +
-                        "last sync ${Format.relative(summary?.generatedAt.orEmpty())}",
+                    stringResource(
+                        R.string.settings_token_info,
+                        BuildConfig.VERSION_NAME,
+                        Format.relative(summary?.generatedAt.orEmpty()),
+                    ),
                 )
                 PreferenceRow(
                     icon = Icons.Filled.Edit,
-                    title = "Account tags",
-                    summary = "Personal / Work per account",
+                    title = stringResource(R.string.settings_account_tags),
+                    summary = stringResource(R.string.settings_account_tags_summary),
                     onClick = { dialog = PrefDialog.AccountTags },
                 )
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "API docs",
-                    summary = "REST endpoint reference",
+                    title = stringResource(R.string.settings_api_docs),
+                    summary = stringResource(R.string.settings_api_docs_summary),
                     onClick = { openUrl(context, apiDocsUrl(current.serverUrl)) },
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 PreferenceRow(
                     icon = Icons.Filled.Warning,
-                    title = "Change server",
+                    title = stringResource(R.string.settings_change_server),
                     onClick = onReconfigure,
                 )
                 PreferenceRow(
                     icon = Icons.Filled.Lock,
-                    title = "Sign out",
-                    summary = "Clears the token and cached data on this device",
+                    title = stringResource(R.string.settings_sign_out),
+                    summary = stringResource(R.string.settings_sign_out_summary),
                     onClick = { repository.signOut() },
                     isDestructive = true,
                 )
@@ -374,22 +384,22 @@ fun SettingsScreen(
         }
 
         item(key = "about") {
-            SettingsSection(title = "About", icon = Icons.Filled.Info) {
+            SettingsSection(title = stringResource(R.string.about), icon = Icons.Filled.Info) {
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "Version",
-                    summary = "LLM Stats ${versionName()} (${BuildConfig.VERSION_CODE})",
+                    title = stringResource(R.string.settings_version),
+                    summary = stringResource(R.string.settings_version_summary, versionName(), BuildConfig.VERSION_CODE),
                 )
                 PreferenceRow(
                     icon = Icons.Filled.Build,
-                    title = "Source code",
+                    title = stringResource(R.string.settings_source_code),
                     summary = SOURCE_URL.removePrefix("https://"),
                     onClick = { openSource(context) },
                 )
                 PreferenceRow(
                     icon = Icons.Filled.Info,
-                    title = "Provider icons",
-                    summary = "From devicons.io (MIT License)",
+                    title = stringResource(R.string.settings_provider_icons),
+                    summary = stringResource(R.string.settings_provider_icons_summary),
                     onClick = { openProviderIcons(context) },
                 )
             }
@@ -400,8 +410,8 @@ fun SettingsScreen(
     when (val open = dialog) {
         null -> Unit
         PrefDialog.BadgeMode -> SingleChoiceDialog(
-            title = "What to show",
-            options = BadgeMode.entries.map { it.storageKey to it.title },
+            title = stringResource(R.string.settings_what_to_show),
+            options = BadgeMode.entries.map { it.storageKey to badgeModeTitle(it) },
             selected = mode.storageKey,
             onSelect = { key ->
                 settings.update { it.copy(badgeMode = key) }
@@ -412,9 +422,9 @@ fun SettingsScreen(
         )
 
         PrefDialog.Provider -> SingleChoiceDialog(
-            title = "Preferred provider",
+            title = stringResource(R.string.settings_preferred_provider),
             options = buildList {
-                add("" to "None")
+                add("" to stringResource(R.string.none))
                 summary?.accounts
                     ?.map { it.provider }
                     ?.distinct()
@@ -431,9 +441,9 @@ fun SettingsScreen(
         )
 
         PrefDialog.Account -> SingleChoiceDialog(
-            title = "Preferred account",
+            title = stringResource(R.string.settings_preferred_account),
             options = buildList {
-                add("" to "None")
+                add("" to stringResource(R.string.none))
                 summary?.accounts?.forEach { add(it.id to it.label) }
             },
             selected = current.preferredAccountId,
@@ -458,8 +468,8 @@ fun SettingsScreen(
         )
 
         PrefDialog.Interval -> SingleChoiceDialog(
-            title = "Sync interval",
-            options = SettingsStore.allowedIntervals.map { it.toString() to "$it min" },
+            title = stringResource(R.string.sync_interval),
+            options = SettingsStore.allowedIntervals.map { it.toString() to stringResource(R.string.settings_interval_minutes, it) },
             selected = current.intervalMinutes.toString(),
             onSelect = { value ->
                 settings.update { it.copy(intervalMinutes = value.toIntOrNull() ?: 15) }
@@ -469,8 +479,8 @@ fun SettingsScreen(
         )
 
         PrefDialog.SmartRefresh -> SingleChoiceDialog(
-            title = "Smart Refresh",
-            options = SmartRefreshMode.entries.map { it.name to it.title },
+            title = stringResource(R.string.settings_smart_refresh),
+            options = SmartRefreshMode.entries.map { it.name to smartRefreshTitle(it) },
             selected = current.smartRefreshMode.name,
             onSelect = { value ->
                 val picked = SmartRefreshMode.entries.firstOrNull { it.name == value }
@@ -613,7 +623,7 @@ private fun BadgePreviewCard(badge: String?) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Badge preview",
+                text = stringResource(R.string.settings_badge_preview),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -665,7 +675,7 @@ private fun SingleChoiceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -677,6 +687,7 @@ private fun LocalOllamaSettings(
     tokenStore: TokenStore,
     deviceId: String,
 ) {
+    val resources = LocalResources.current
     var address by remember { mutableStateOf(settings.current.localOllamaUrl) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -695,7 +706,7 @@ private fun LocalOllamaSettings(
                 address = value
                 settings.update { it.copy(localOllamaUrl = value) }
             },
-            label = { Text("Server address") },
+            label = { Text(stringResource(R.string.settings_local_server_address)) },
             placeholder = { Text("http://192.168.1.50:11434") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -704,21 +715,21 @@ private fun LocalOllamaSettings(
             enabled = !busy && address.isNotBlank(),
             onClick = {
                 busy = true
-                status = "Syncing…"
+                status = resources.getString(R.string.settings_syncing)
                 scope.launch {
                     val outcome = sync.sync(address)
                     status = when (outcome) {
                         is LocalOllamaSync.Outcome.Success ->
-                            "Synced ${outcome.models.size} model(s) to the server"
+                            resources.getString(R.string.settings_synced_models, outcome.models.size)
                         is LocalOllamaSync.Outcome.LocalFailure ->
-                            "Local Ollama: ${outcome.reason}"
+                            resources.getString(R.string.settings_local_failure, outcome.reason)
                         is LocalOllamaSync.Outcome.ServerFailure ->
-                            "Server: ${outcome.reason}"
+                            resources.getString(R.string.settings_server_failure, outcome.reason)
                     }
                     busy = false
                 }
             },
-        ) { Text(if (busy) "Syncing…" else "Sync Now") }
+        ) { Text(if (busy) stringResource(R.string.settings_syncing) else stringResource(R.string.settings_sync_now)) }
         status?.let {
             Text(
                 text = it,
@@ -726,10 +737,7 @@ private fun LocalOllamaSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        InfoText(
-            "Polls http://<address>/api/tags from this phone and reports the model " +
-                "list to your LLM Stats server.",
-        )
+        InfoText(stringResource(R.string.settings_local_ollama_info))
     }
 }
 
@@ -747,12 +755,12 @@ private fun AccountTagsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Account tags", color = MaterialTheme.colorScheme.onSurface) },
+        title = { Text(stringResource(R.string.settings_account_tags), color = MaterialTheme.colorScheme.onSurface) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 if (accounts.isEmpty()) {
                     Text(
-                        text = "No accounts loaded yet. Sync once to tag accounts.",
+                        text = stringResource(R.string.settings_account_tags_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -766,7 +774,7 @@ private fun AccountTagsDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (option in listOf("Personal", "Work")) {
+                            for (option in listOf(stringResource(R.string.personal), stringResource(R.string.work))) {
                                 FilterChip(
                                     selected = tag.equals(option, ignoreCase = true),
                                     onClick = {
@@ -782,7 +790,7 @@ private fun AccountTagsDialog(
                                                 toast(context, "${account.label}: $option")
                                                 onUpdated()
                                             } else {
-                                                toast(context, "Could not update tag")
+                                                toast(context, context.getString(R.string.settings_tag_update_failed))
                                             }
                                         }
                                     },
@@ -795,7 +803,7 @@ private fun AccountTagsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
         },
     )
 }
@@ -823,7 +831,7 @@ private fun ThemeChoiceRow(
             .clickable { onSelect(mode) },
         headlineContent = {
             Text(
-                text = mode.title,
+                text = themeModeTitle(mode),
                 color = MaterialTheme.colorScheme.onSurface,
             )
         },
@@ -836,19 +844,27 @@ private fun ThemeChoiceRow(
     )
 }
 
-private val ThemeMode.title: String
-    get() = when (this) {
-        ThemeMode.SYSTEM -> "System"
-        ThemeMode.LIGHT -> "Light"
-        ThemeMode.DARK -> "Dark"
-    }
+@Composable
+private fun themeModeTitle(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+    ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+    ThemeMode.DARK -> stringResource(R.string.theme_dark)
+}
 
-private val SmartRefreshMode.title: String
-    get() = when (this) {
-        SmartRefreshMode.DISABLED -> "Off (fixed interval)"
-        SmartRefreshMode.BATTERY_FRIENDLY -> "Battery-friendly"
-        SmartRefreshMode.ADAPTIVE -> "Adaptive"
-    }
+@Composable
+private fun badgeModeTitle(mode: BadgeMode): String = when (mode) {
+    BadgeMode.TOTAL -> stringResource(R.string.badge_mode_total)
+    BadgeMode.PREFERRED_PROVIDER -> stringResource(R.string.badge_mode_preferred_provider)
+    BadgeMode.LOWEST_PERCENT -> stringResource(R.string.badge_mode_lowest_percent)
+    BadgeMode.ACCOUNT -> stringResource(R.string.badge_mode_account)
+}
+
+@Composable
+private fun smartRefreshTitle(mode: SmartRefreshMode): String = when (mode) {
+    SmartRefreshMode.DISABLED -> stringResource(R.string.smart_refresh_off)
+    SmartRefreshMode.BATTERY_FRIENDLY -> stringResource(R.string.smart_refresh_battery)
+    SmartRefreshMode.ADAPTIVE -> stringResource(R.string.smart_refresh_adaptive)
+}
 
 private fun previewBadge(
     mode: BadgeMode,
@@ -895,9 +911,9 @@ private fun writeExport(context: Context, uri: Uri, bytes: ByteArray, label: Str
         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             ?: error("Could not open destination")
     }.onSuccess {
-        toast(context, "$label export saved")
+        toast(context, context.getString(R.string.settings_export_saved, label))
     }.onFailure { error ->
-        toast(context, "Export failed: ${error.message ?: "unknown error"}")
+        toast(context, context.getString(R.string.settings_export_failed, error.message ?: context.getString(R.string.unknown_error)))
     }
 }
 
@@ -909,6 +925,18 @@ private fun openUrl(context: Context, url: String) {
     // No browser installed is a legitimate device state; a preference row must
     // never crash the screen.
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+private fun openLanguageSettings(context: Context) {
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Intent(
+            Settings.ACTION_APP_LOCALE_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        )
+    } else {
+        Intent(Settings.ACTION_LOCALE_SETTINGS)
+    }
+    runCatching { context.startActivity(intent) }
 }
 
 private fun openNotificationSettings(context: Context) {

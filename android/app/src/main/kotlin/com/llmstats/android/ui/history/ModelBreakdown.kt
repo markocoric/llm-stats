@@ -25,9 +25,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.ModelBreakdownBar
 import com.llmstats.android.domain.Snapshot
@@ -59,7 +61,7 @@ fun ModelBreakdownSection(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Model breakdown not available for this provider.",
+                text = stringResource(R.string.model_breakdown_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -71,7 +73,7 @@ fun ModelBreakdownSection(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = "Usage by model",
+            text = stringResource(R.string.model_breakdown_title),
             style = MaterialTheme.typography.titleSmall,
             color = accent,
         )
@@ -145,7 +147,7 @@ private fun ModelRow(item: ModelBreakdownBar, color: Color) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${Format.value(item.sharePercent, "PERCENT")} of breakdown",
+                text = stringResource(R.string.model_breakdown_share, Format.value(item.sharePercent, "PERCENT")),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

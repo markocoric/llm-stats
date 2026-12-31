@@ -20,10 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.llmstats.android.BuildConfig
+import com.llmstats.android.R
 import com.llmstats.android.data.ApiClient
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.TokenStore
@@ -53,6 +56,7 @@ fun SetupScreen(
     onDone: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = LocalResources.current
     var url by remember {
         mutableStateOf(
             settings.current.serverUrl.ifBlank { BuildConfig.DEFAULT_SERVER_URL },
@@ -70,10 +74,9 @@ fun SetupScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         status = if (granted) {
-            "Ready."
+            resources.getString(R.string.setup_ready)
         } else {
-            "Notifications are off, so the badge will not appear. Enable them in " +
-                "system settings to see the quota."
+            resources.getString(R.string.setup_notifications_off)
         }
     }
 
@@ -84,19 +87,17 @@ fun SetupScreen(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Connect to your server", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = "Enter the HTTPS address of your llm-stats server and the client " +
-                "API token from its .env. Provider keys never leave the server, and " +
-                "this app cannot add or delete accounts.",
+            text = stringResource(R.string.setup_description),
             style = MaterialTheme.typography.bodySmall,
         )
 
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text("Server URL") },
-            placeholder = { Text("stats.example.com") },
+            label = { Text(stringResource(R.string.setup_server_url)) },
+            placeholder = { Text(stringResource(R.string.setup_server_url_placeholder)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -104,7 +105,7 @@ fun SetupScreen(
         OutlinedTextField(
             value = token,
             onValueChange = { token = it },
-            label = { Text("Client API token") },
+            label = { Text(stringResource(R.string.setup_token)) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -114,23 +115,27 @@ fun SetupScreen(
             enabled = !busy && url.isNotBlank() && token.isNotBlank(),
             onClick = {
                 busy = true
-                status = "Testing…"
+                status = resources.getString(R.string.setup_testing)
                 scope.launch {
                     val outcome = withContext(Dispatchers.IO) {
                         ApiClient(url, token).summary()
                     }
                     status = when (outcome) {
                         is ApiClient.Outcome.Success ->
-                            "Connected: ${outcome.summary.accounts.size} account(s)"
-                        ApiClient.Outcome.Unauthorized -> "Token rejected (HTTP 401/403)"
-                        ApiClient.Outcome.Throttled -> "Server throttled the request"
-                        is ApiClient.Outcome.Unreachable -> "Unreachable: ${outcome.reason}"
-                        is ApiClient.Outcome.Invalid -> "Invalid: ${outcome.detail}"
+                            resources.getString(R.string.setup_connected, outcome.summary.accounts.size)
+                        ApiClient.Outcome.Unauthorized ->
+                            resources.getString(R.string.setup_unauthorized)
+                        ApiClient.Outcome.Throttled ->
+                            resources.getString(R.string.setup_throttled)
+                        is ApiClient.Outcome.Unreachable ->
+                            resources.getString(R.string.setup_unreachable, outcome.reason)
+                        is ApiClient.Outcome.Invalid ->
+                            resources.getString(R.string.setup_invalid, outcome.detail)
                     }
                     busy = false
                 }
             },
-        ) { Text("Test connection") }
+        ) { Text(stringResource(R.string.setup_test_connection)) }
 
         status?.let {
             Text(it, style = MaterialTheme.typography.bodySmall)
@@ -152,6 +157,6 @@ fun SetupScreen(
                 }
                 onDone()
             },
-        ) { Text(if (isReconfigure) "Save" else "Save and finish") }
+        ) { Text(if (isReconfigure) stringResource(R.string.save) else stringResource(R.string.setup_save_and_finish)) }
     }
 }

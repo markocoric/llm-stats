@@ -29,8 +29,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.summaryOrNull
@@ -79,9 +81,7 @@ fun BudgetScreen(
     ) {
         item {
             Text(
-                text = "Set a monthly budget per provider. You are notified when spend " +
-                    "reaches the budget. Spend is shown for providers with a credit limit; " +
-                    "prepaid-only providers show N/A.",
+                text = stringResource(R.string.budget_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -91,7 +91,7 @@ fun BudgetScreen(
         if (providers.isEmpty() && current.budgets.isEmpty()) {
             item {
                 Text(
-                    text = "No accounts loaded yet. Sync once to configure budgets.",
+                    text = stringResource(R.string.budget_no_accounts),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -188,7 +188,7 @@ private fun ProviderBudgetCard(
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text("Monthly budget ($currency)") },
+                        label = { Text(stringResource(R.string.budget_monthly_budget, currency)) },
                         singleLine = true,
                         isError = amount == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -212,7 +212,7 @@ private fun ProviderBudgetCard(
                             scope.launch { repository.saveBudget(updated) }
                         },
                     ) {
-                        Text("Save")
+                        Text(stringResource(R.string.save))
                     }
                 }
             }
@@ -249,8 +249,8 @@ private fun OrphanBudgetRow(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "${Format.value(budget.amount, budget.currency)} · " +
-                        "provider not in summary",
+                    text = Format.value(budget.amount, budget.currency) + " · " +
+                        stringResource(R.string.budget_provider_not_in_summary),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -259,17 +259,18 @@ private fun OrphanBudgetRow(
                 settings.removeBudget(budget.id)
                 scope.launch { repository.deleteBudget(budget.id) }
             }) {
-                Text("Remove")
+                Text(stringResource(R.string.budget_remove))
             }
         }
     }
 }
 
+@Composable
 private fun currentSpendText(spent: Double?, currency: String): String =
     if (spent == null) {
-        "Current spend: N/A"
+        stringResource(R.string.budget_current_spend_none)
     } else {
-        "Current spend: ${Format.value(spent, currency)}"
+        stringResource(R.string.budget_current_spend, Format.value(spent, currency))
     }
 
 internal fun parseBudgetAmount(text: String): Double? {

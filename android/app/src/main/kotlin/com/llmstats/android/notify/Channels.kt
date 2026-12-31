@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.llmstats.android.R
 
 /**
  * Notification channels.
@@ -26,29 +27,29 @@ object Channels {
 
         val badge = NotificationChannel(
             BADGE,
-            "Quota badge",
+            context.getString(R.string.channel_badge_name),
             // LOW: visible in the shade, never a heads-up, never a sound.
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Remaining quota for the pinned account or provider."
+            description = context.getString(R.string.channel_badge_description)
             setShowBadge(false)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
         }
 
         val alerts = NotificationChannel(
             ALERTS,
-            "Quota warnings",
+            context.getString(R.string.channel_alerts_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "One-time notice when an account drops below its threshold."
+            description = context.getString(R.string.channel_alerts_description)
         }
 
         val debug = NotificationChannel(
             DEBUG,
-            "Sync problems",
+            context.getString(R.string.channel_debug_name),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Repeated sync failures, shown only when they matter."
+            description = context.getString(R.string.channel_debug_description)
             setShowBadge(false)
         }
 

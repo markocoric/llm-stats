@@ -2,6 +2,58 @@
 <resources>
     <string name="app_name">LLM Stats</string>
 
+    <!-- Navigation -->
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="nav_analytics">Analytics</string>
+    <string name="refresh">Refresh</string>
+    <string name="settings">Settings</string>
+    <string name="no_accounts">No accounts</string>
+    <string name="synced_just_now">synced just now</string>
+    <string name="synced_minutes_ago">synced %d min ago</string>
+    <string name="total_spend">Total spend</string>
+    <string name="total_tokens">Total tokens</string>
+    <string name="daily_spend">Daily spend</string>
+    <string name="by_provider">By provider</string>
+    <string name="cost_intelligence">Cost intelligence</string>
+    <string name="plan_recommendations">Plan recommendations</string>
+    <string name="pricing_history">Pricing history</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="sync_interval">Sync interval</string>
+    <string name="notifications">Notifications</string>
+    <string name="smart_alerts">Smart alerts</string>
+    <string name="budgets">Budgets</string>
+    <string name="connection">Connection</string>
+    <string name="about">About</string>
+
+    <!-- Common -->
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="error">Error</string>
+    <string name="loading">Loading…</string>
+    <string name="back">Back</string>
+    <string name="retry">Retry</string>
+    <string name="none">None</string>
+    <string name="done">Done</string>
+    <string name="ok">OK</string>
+    <string name="unknown">Unknown</string>
+    <string name="unknown_error">unknown error</string>
+    <string name="personal">Personal</string>
+    <string name="work">Work</string>
+    <string name="show">Show</string>
+    <string name="hide">Hide</string>
+
+    <!-- Screen titles -->
+    <string name="setup_title">Connect to your server</string>
+    <string name="history_title">History</string>
+    <string name="analytics_title">Analytics</string>
+    <string name="alert_rules_title">Smart alerts</string>
+    <string name="budgets_title">Budgets</string>
+    <string name="open_account_hint">Open an account from Status to see its history.</string>
+
     <!-- Notification channels -->
     <string name="channel_badge_name">Quota badge</string>
     <string name="channel_badge_description">
@@ -29,4 +81,243 @@
     <string name="state_unreachable">Server unreachable</string>
     <string name="state_no_accounts">No accounts yet</string>
     <string name="state_synced_never">never synced</string>
+
+    <!-- Notification details -->
+    <string name="notification_more">+%1$d more</string>
+    <string name="notification_budget_exceeded">%1$s budget exceeded: %2$s / %3$s</string>
+
+    <!-- Tile states -->
+    <string name="tile_state_not_set_up">not set up</string>
+    <string name="tile_state_reauth">re-auth</string>
+    <string name="tile_state_offline">offline</string>
+    <string name="tile_state_bad_data">bad data</string>
+    <string name="tile_state_no_data">no data</string>
+    <string name="tile_state_description">%1$s: %2$s</string>
+    <string name="tile_state_description_warning">%1$s %2$s, below warning threshold</string>
+
+    <!-- Status screen -->
+    <string name="status_empty">No accounts yet. Add them in the web dashboard — this app is a viewer by design.</string>
+    <string name="status_totals_synced">Totals %1$s · synced %2$s</string>
+    <string name="status_footer_note">Provider keys stay on the server; this app only reads it.</string>
+    <string name="status_reauth">Access token rejected. Update it in Settings.</string>
+    <string name="status_unreachable">Server unreachable (%1$s). Showing the last known values.</string>
+    <string name="status_invalid">Server response unusable: %1$s</string>
+    <string name="status_stale">Values may be outdated: %1$s</string>
+    <string name="status_not_configured">Point the app at your server first.</string>
+    <string name="status_no_data_yet">No data yet</string>
+    <string name="status_provider_error">Provider error</string>
+    <string name="status_warning_default">below the warning threshold</string>
+    <string name="status_view_history">View history</string>
+    <string name="status_remaining_description">%1$s remaining %2$s</string>
+    <string name="status_rpm">RPM: %1$d/%2$d (%3$s)</string>
+
+    <!-- Setup screen -->
+    <string name="setup_ready">Ready.</string>
+    <string name="setup_notifications_off">Notifications are off, so the badge will not appear. Enable them in system settings to see the quota.</string>
+    <string name="setup_description">Enter the HTTPS address of your llm-stats server and the client API token from its .env. Provider keys never leave the server, and this app cannot add or delete accounts.</string>
+    <string name="setup_server_url">Server URL</string>
+    <string name="setup_server_url_placeholder">stats.example.com</string>
+    <string name="setup_token">Client API token</string>
+    <string name="setup_testing">Testing…</string>
+    <string name="setup_test_connection">Test connection</string>
+    <string name="setup_connected">Connected: %1$d account(s)</string>
+    <string name="setup_unauthorized">Token rejected (HTTP 401/403)</string>
+    <string name="setup_throttled">Server throttled the request</string>
+    <string name="setup_unreachable">Unreachable: %1$s</string>
+    <string name="setup_invalid">Invalid: %1$s</string>
+    <string name="setup_save_and_finish">Save and finish</string>
+
+    <!-- Server update dialog -->
+    <string name="server_update_title">Server update required</string>
+    <string name="server_update_body">Your server is running version %1$s, but this app requires version %2$s or higher.\n\nPlease update your server and try again.</string>
+
+    <!-- Settings screen -->
+    <string name="settings_section_badge">Badge</string>
+    <string name="settings_what_to_show">What to show</string>
+    <string name="settings_preferred_provider">Preferred provider</string>
+    <string name="settings_preferred_account">Preferred account</string>
+    <string name="settings_sync_data">Sync &amp; Data</string>
+    <string name="settings_sync_interval_info">The server re-polls providers every 5 minutes; the badge is at worst that plus this interval old. Android defers background work to save battery, so exact freshness is not promised.</string>
+    <string name="settings_export_json">Export to JSON</string>
+    <string name="settings_export_json_summary">Accounts, latest snapshots, alert rules and budgets (no token)</string>
+    <string name="settings_export_csv">Export to CSV</string>
+    <string name="settings_export_csv_summary">Spreadsheet-friendly export of the same data (no token)</string>
+    <string name="settings_exports_never">Exports never include the access token, which stays in the Android Keystore.</string>
+    <string name="settings_local_ollama">Local Ollama</string>
+    <string name="settings_warning_alerts">Warning alerts</string>
+    <string name="settings_warning_alerts_subtitle">One notice per account per day when it drops below its threshold.</string>
+    <string name="settings_no_rules">No rules configured</string>
+    <string name="settings_active_rules">%1$d active rules</string>
+    <string name="settings_monthly_budgets">Monthly budgets</string>
+    <string name="settings_no_budgets">No budgets configured</string>
+    <string name="settings_budgets_configured">%1$d configured</string>
+    <string name="settings_keep_badge">Keep the badge (pin)</string>
+    <string name="settings_keep_badge_subtitle">Android lets you swipe away even a permanent notification, so this puts it straight back. After three quick swipes it stops until the next sync, so insisting still works.</string>
+    <string name="settings_notifications_disabled">Notifications are disabled for this app, so the badge cannot appear.</string>
+    <string name="settings_open_notification_settings">Open notification settings</string>
+    <string name="settings_battery_optimisation_info">Battery optimisation can delay or stop sync on aggressive devices (Xiaomi, Huawei, Samsung). If the badge goes stale, allow LLM Stats to run in the background.</string>
+    <string name="settings_battery_settings">Battery optimisation settings</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_not_set">not set</string>
+    <string name="settings_token_info">Token is stored in the Android Keystore · app %1$s · last sync %2$s</string>
+    <string name="settings_account_tags">Account tags</string>
+    <string name="settings_account_tags_summary">Personal / Work per account</string>
+    <string name="settings_api_docs">API docs</string>
+    <string name="settings_api_docs_summary">REST endpoint reference</string>
+    <string name="settings_change_server">Change server</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_out_summary">Clears the token and cached data on this device</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_version_summary">LLM Stats %1$s (%2$d)</string>
+    <string name="settings_source_code">Source code</string>
+    <string name="settings_provider_icons">Provider icons</string>
+    <string name="settings_provider_icons_summary">From devicons.io (MIT License)</string>
+    <string name="settings_badge_preview">Badge preview</string>
+    <string name="settings_interval_minutes">%1$d min</string>
+    <string name="settings_local_server_address">Server address</string>
+    <string name="settings_syncing">Syncing…</string>
+    <string name="settings_sync_now">Sync Now</string>
+    <string name="settings_synced_models">Synced %1$d model(s) to the server</string>
+    <string name="settings_local_failure">Local Ollama: %1$s</string>
+    <string name="settings_server_failure">Server: %1$s</string>
+    <string name="settings_local_ollama_info">Polls http://&lt;address&gt;/api/tags from this phone and reports the model list to your LLM Stats server.</string>
+    <string name="settings_account_tags_empty">No accounts loaded yet. Sync once to tag accounts.</string>
+    <string name="settings_tag_update_failed">Could not update tag</string>
+    <string name="settings_export_saved">%1$s export saved</string>
+    <string name="settings_export_failed">Export failed: %1$s</string>
+
+    <!-- Badge modes -->
+    <string name="badge_mode_total">Total balance</string>
+    <string name="badge_mode_preferred_provider">Preferred provider</string>
+    <string name="badge_mode_lowest_percent">Lowest remaining %</string>
+    <string name="badge_mode_account">Specific account</string>
+
+    <!-- Alert rules screen -->
+    <string name="alerts_description">Choose when each account should notify you. Alerts fire after a successful sync and repeat at most once a day.</string>
+    <string name="alerts_no_accounts">No accounts loaded yet. Sync once to configure alerts.</string>
+    <string name="alerts_none">No alerts</string>
+    <string name="alerts_active">%1$d active</string>
+    <string name="alerts_below">Below %1$s</string>
+    <string name="alerts_below_subtitle">Notify when remaining quota is %1$s or less.</string>
+    <string name="alerts_exhausted">Quota exhausted</string>
+    <string name="alerts_exhausted_subtitle">Notify when no quota remains.</string>
+
+    <!-- Budget screen -->
+    <string name="budget_description">Set a monthly budget per provider. You are notified when spend reaches the budget. Spend is shown for providers with a credit limit; prepaid-only providers show N/A.</string>
+    <string name="budget_no_accounts">No accounts loaded yet. Sync once to configure budgets.</string>
+    <string name="budget_monthly_budget">Monthly budget (%1$s)</string>
+    <string name="budget_current_spend_none">Current spend: N/A</string>
+    <string name="budget_current_spend">Current spend: %1$s</string>
+    <string name="budget_provider_not_in_summary">provider not in summary</string>
+    <string name="budget_remove">Remove</string>
+
+    <!-- Analytics screen -->
+    <string name="analytics_tag_all">All</string>
+    <string name="analytics_tab_spend">Spend</string>
+    <string name="analytics_tab_tokens">Tokens</string>
+    <string name="analytics_tab_cost">Cost</string>
+    <string name="analytics_tab_pricing">Pricing</string>
+    <string name="analytics_tab_local">Local</string>
+    <string name="analytics_no_spend">No spend data available</string>
+    <string name="analytics_load_error">Could not load analytics.</string>
+    <string name="analytics_total_spend_range">Total Spend · %1$s</string>
+    <string name="analytics_tokens_count">%1$s tokens</string>
+    <string name="analytics_no_tokens">No token data available</string>
+    <string name="analytics_tokens_range">Tokens · %1$s</string>
+    <string name="analytics_input">Input: %1$s</string>
+    <string name="analytics_output">Output: %1$s</string>
+    <string name="analytics_tokens_per_dollar">%1$s tokens per dollar</string>
+    <string name="analytics_daily_tokens">Daily Tokens (Input vs Output)</string>
+    <string name="analytics_legend_input">■ Input</string>
+    <string name="analytics_legend_output">■ Output</string>
+    <string name="analytics_daily_spend">Daily Spend</string>
+    <string name="analytics_value_spent">spent</string>
+    <string name="analytics_percent_of_spend">%1$d%% of spend</string>
+
+    <!-- Cost intelligence -->
+    <string name="cost_load_error">Could not load cost intelligence.</string>
+    <string name="cost_no_data">No provider cost data available for the last 30 days.</string>
+    <string name="cost_recommendations">Recommendations</string>
+    <string name="cost_30_day_spend">30-day Spend</string>
+    <string name="cost_status_expensive">Expensive</string>
+    <string name="cost_status_good">Good</string>
+    <string name="cost_your_cost_per_m">Your cost / 1M</string>
+    <string name="cost_market_avg_per_m">Market avg / 1M</string>
+
+    <!-- Plan recommendations -->
+    <string name="plan_load_error">Could not load plan recommendations.</string>
+    <string name="plan_no_plans">No subscription plans available.</string>
+    <string name="plan_title">Plan Recommendations</string>
+    <string name="plan_savings_per_month">potential savings / month</string>
+    <string name="plan_switch">Switch</string>
+    <string name="plan_stay_payg">Stay on PAYG</string>
+    <string name="plan_avg_monthly_spend">Avg monthly spend</string>
+    <string name="plan_cost">Plan cost</string>
+    <string name="plan_potential_savings">Potential savings</string>
+
+    <!-- Pricing history -->
+    <string name="pricing_recording">Recording…</string>
+    <string name="pricing_record">Record</string>
+    <string name="pricing_load_error">Could not load pricing history.</string>
+    <string name="pricing_empty">No pricing snapshots recorded yet. Use Record to save the current reference prices.</string>
+    <string name="pricing_title">Reference Price History</string>
+    <string name="pricing_input">Input</string>
+    <string name="pricing_output">Output</string>
+    <plurals name="pricing_caption">
+        <item quantity="one">USD per 1M tokens · %1$d snapshot</item>
+        <item quantity="other">USD per 1M tokens · %1$d snapshots</item>
+    </plurals>
+
+    <!-- Local Ollama -->
+    <string name="local_load_error">Could not load local Ollama status.</string>
+    <string name="local_empty">No local Ollama reports yet. Configure Local Ollama in Settings and tap Sync Now.</string>
+    <string name="local_device">Device</string>
+    <string name="local_models_report">%1$d model(s) · last report %2$s</string>
+
+    <!-- History screen -->
+    <string name="history_tab_remaining">Remaining</string>
+    <string name="history_tab_usage">Usage</string>
+    <string name="history_tab_models">Models</string>
+    <plurals name="history_readings">
+        <item quantity="one">%1$d reading · %2$s</item>
+        <item quantity="other">%1$d readings · %2$s</item>
+    </plurals>
+    <string name="history_no_readings">No readings · %1$s</string>
+    <string name="history_no_usage">No usage readings in this range yet.</string>
+    <string name="history_api_budget">API Budget</string>
+    <string name="history_used_latest">used · latest reading</string>
+    <string name="history_remaining_latest">remaining · latest reading</string>
+    <string name="history_value_used">used</string>
+    <string name="history_value_remaining">remaining</string>
+    <string name="history_vibe_budget">Vibe Code Budget</string>
+    <string name="history_no_snapshots">No successful snapshots in this range yet.</string>
+    <string name="history_total_used">Total Used</string>
+    <string name="history_burn_rate">Burn Rate</string>
+    <string name="history_days_left">Days Left</string>
+    <string name="history_error_reauth">Access token rejected. Update it in Settings.</string>
+    <string name="history_error_throttled">Refresh throttled. Try again in a moment.</string>
+    <string name="history_error_unreachable">Server unreachable (%1$s).</string>
+    <string name="history_error_invalid">Server response unusable: %1$s</string>
+
+    <!-- Model breakdown -->
+    <string name="model_breakdown_unavailable">Model breakdown not available for this provider.</string>
+    <string name="model_breakdown_title">Usage by model</string>
+    <string name="model_breakdown_share">%1$s of breakdown</string>
+    <!-- Smart refresh -->
+    <string name="settings_smart_refresh">Smart Refresh</string>
+    <string name="settings_smart_refresh_info">Adjusts the sync interval from battery level and quota stability. Android never runs periodic sync more often than every 15 minutes.</string>
+    <string name="smart_refresh_off">Off (fixed interval)</string>
+    <string name="smart_refresh_battery">Battery-friendly</string>
+    <string name="smart_refresh_adaptive">Adaptive</string>
+    <!-- Widget statuses -->
+    <string name="widget_state_not_configured">Set up server</string>
+    <string name="widget_state_reauth">Token rejected</string>
+    <string name="widget_state_unreachable">Offline</string>
+    <string name="widget_state_invalid">Bad data</string>
+    <string name="widget_state_empty">No accounts</string>
+    <string name="widget_state_no_data">No data</string>
+    <!-- Language -->
+    <string name="language">Language</string>
+    <string name="language_english">English</string>
+    <string name="language_serbian">Serbian</string>
 </resources>

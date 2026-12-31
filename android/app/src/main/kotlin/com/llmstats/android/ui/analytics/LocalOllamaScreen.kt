@@ -25,8 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.domain.DeviceOllamaStatus
 import com.llmstats.android.domain.LocalOllamaModelView
@@ -72,7 +74,7 @@ fun LocalOllamaTab(
         ) { CircularProgressIndicator() }
 
         LocalViewState.Error -> Text(
-            text = "Could not load local Ollama status.",
+            text = stringResource(R.string.local_load_error),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -81,8 +83,7 @@ fun LocalOllamaTab(
             val devices = current.response.devices
             if (devices.isEmpty()) {
                 Text(
-                    text = "No local Ollama reports yet. Configure Local Ollama in " +
-                        "Settings and tap Sync Now.",
+                    text = stringResource(R.string.local_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -120,13 +121,13 @@ private fun DeviceCard(device: DeviceOllamaStatus) {
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
-                text = device.deviceId.ifBlank { "Device" },
+                text = device.deviceId.ifBlank { stringResource(R.string.local_device) },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${device.models.size} model(s) · last report ${device.recordedAt}",
+                text = stringResource(R.string.local_models_report, device.models.size, device.recordedAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

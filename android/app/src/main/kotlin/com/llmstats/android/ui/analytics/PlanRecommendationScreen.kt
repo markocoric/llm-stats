@@ -28,8 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.PlanRecommendation
@@ -86,7 +88,7 @@ fun PlanRecommendationScreen(
 
             PlanViewState.Error -> {
                 Text(
-                    text = "Could not load plan recommendations.",
+                    text = stringResource(R.string.plan_load_error),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -97,7 +99,7 @@ fun PlanRecommendationScreen(
                     .filter { it.provider.isNotBlank() }
                 if (recommendations.isEmpty()) {
                     Text(
-                        text = "No subscription plans available.",
+                        text = stringResource(R.string.plan_no_plans),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -130,7 +132,7 @@ private fun PlanSavingsSummary(recommendations: List<PlanRecommendation>) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Plan Recommendations",
+                text = stringResource(R.string.plan_title),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -148,7 +150,7 @@ private fun PlanSavingsSummary(recommendations: List<PlanRecommendation>) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "potential savings / month",
+                    text = stringResource(R.string.plan_savings_per_month),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -185,7 +187,7 @@ private fun PlanRecommendationCard(recommendation: PlanRecommendation) {
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (canSwitch) "Switch" else "Stay on PAYG",
+                    text = if (canSwitch) stringResource(R.string.plan_switch) else stringResource(R.string.plan_stay_payg),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = actionColor,
@@ -194,19 +196,19 @@ private fun PlanRecommendationCard(recommendation: PlanRecommendation) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 PlanValue(
-                    label = "Avg monthly spend",
+                    label = stringResource(R.string.plan_avg_monthly_spend),
                     value = "$" + Format.fixed(recommendation.currentAvgMonthlySpend, 2),
                     valueColor = MaterialTheme.colorScheme.onSurface,
                 )
                 PlanValue(
-                    label = "Plan cost",
+                    label = stringResource(R.string.plan_cost),
                     value = "$" + Format.fixed(recommendation.planCost, 2),
                     valueColor = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
             PlanValue(
-                label = "Potential savings",
+                label = stringResource(R.string.plan_potential_savings),
                 value = "$" + Format.fixed(recommendation.potentialSavings, 2),
                 valueColor = actionColor,
             )

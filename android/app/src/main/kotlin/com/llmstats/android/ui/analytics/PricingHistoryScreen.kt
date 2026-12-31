@@ -38,8 +38,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.PricingHistoryPoint
@@ -143,7 +146,7 @@ fun PricingHistoryScreen(
                 },
                 enabled = !recording,
             ) {
-                Text(if (recording) "Recording…" else "Record")
+                Text(if (recording) stringResource(R.string.pricing_recording) else stringResource(R.string.pricing_record))
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -160,7 +163,7 @@ fun PricingHistoryScreen(
 
             PricingViewState.Error -> {
                 Text(
-                    text = "Could not load pricing history.",
+                    text = stringResource(R.string.pricing_load_error),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -172,7 +175,7 @@ fun PricingHistoryScreen(
                 }
                 if (points.isEmpty()) {
                     Text(
-                        text = "No pricing snapshots recorded yet. Use Record to save the current reference prices.",
+                        text = stringResource(R.string.pricing_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -198,19 +201,19 @@ private fun PricingHistoryCard(points: List<PricingHistoryPoint>) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Reference Price History",
+                text = stringResource(R.string.pricing_title),
                 style = MaterialTheme.typography.titleSmall,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 PriceLegend(
                     color = inputColor,
-                    label = "Input",
+                    label = stringResource(R.string.pricing_input),
                     value = "$" + Format.fixed(latest.inputPrice, 2),
                 )
                 PriceLegend(
                     color = OutputPriceColor,
-                    label = "Output",
+                    label = stringResource(R.string.pricing_output),
                     value = "$" + Format.fixed(latest.outputPrice, 2),
                 )
             }
@@ -223,7 +226,7 @@ private fun PricingHistoryCard(points: List<PricingHistoryPoint>) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "USD per 1M tokens · ${points.size} snapshot${if (points.size == 1) "" else "s"}",
+                text = pluralStringResource(R.plurals.pricing_caption, points.size, points.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

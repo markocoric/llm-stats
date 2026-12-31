@@ -30,7 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.domain.ChartPoint
 import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.HistoryChartData
@@ -65,7 +67,7 @@ fun HistoryChart(
     data: HistoryChartData,
     accent: Color,
     modifier: Modifier = Modifier,
-    valueLabel: String = "remaining",
+    valueLabel: String? = null,
 ) {
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
@@ -198,7 +200,7 @@ fun HistoryChart(
                     ChartTooltip(
                         point = point,
                         unit = data.unit,
-                        valueLabel = valueLabel,
+                        valueLabel = valueLabel ?: stringResource(R.string.history_value_remaining),
                         accent = accent,
                         modifier = Modifier
                             .align(Alignment.TopCenter)

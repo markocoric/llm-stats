@@ -18,7 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
 import com.llmstats.android.data.summaryOrNull
@@ -62,8 +64,7 @@ fun AlertRulesScreen(
     ) {
         item {
             Text(
-                text = "Choose when each account should notify you. Alerts fire after " +
-                    "a successful sync and repeat at most once a day.",
+                text = stringResource(R.string.alerts_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -73,7 +74,7 @@ fun AlertRulesScreen(
         if (entries.isEmpty()) {
             item {
                 Text(
-                    text = "No accounts loaded yet. Sync once to configure alerts.",
+                    text = stringResource(R.string.alerts_no_accounts),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -116,12 +117,12 @@ private fun AccountAlertSection(
             Text(text = label, color = MaterialTheme.colorScheme.onSurface)
         },
         supportingContent = {
-            val summary = if (ruleCount == 0) "No alerts" else "$ruleCount active"
+            val summary = if (ruleCount == 0) stringResource(R.string.alerts_none) else stringResource(R.string.alerts_active, ruleCount)
             Text(text = summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
         trailingContent = {
             Text(
-                text = if (expanded) "Hide" else "Show",
+                text = if (expanded) stringResource(R.string.hide) else stringResource(R.string.show),
                 color = MaterialTheme.colorScheme.primary,
             )
         },
@@ -132,8 +133,8 @@ private fun AccountAlertSection(
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         for (threshold in PERCENT_PRESETS) {
             AlertRuleRow(
-                title = "Below ${Format.percent(threshold)}",
-                subtitle = "Notify when remaining quota is ${Format.percent(threshold)} or less.",
+                title = stringResource(R.string.alerts_below, Format.percent(threshold)),
+                subtitle = stringResource(R.string.alerts_below_subtitle, Format.percent(threshold)),
                 checked = isRuleEnabled(current.alertRules, accountId, AlertType.PERCENT_THRESHOLD, threshold),
                 onChange = { enabled ->
                     setRuleEnabled(
@@ -147,8 +148,8 @@ private fun AccountAlertSection(
             )
         }
         AlertRuleRow(
-            title = "Quota exhausted",
-            subtitle = "Notify when no quota remains.",
+            title = stringResource(R.string.alerts_exhausted),
+            subtitle = stringResource(R.string.alerts_exhausted_subtitle),
             checked = isRuleEnabled(current.alertRules, accountId, AlertType.QUOTA_EXHAUSTED, 0.0),
             onChange = { enabled ->
                 setRuleEnabled(settings, accountId, AlertType.QUOTA_EXHAUSTED, 0.0, enabled)

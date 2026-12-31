@@ -28,8 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.domain.CostIntelligenceResponse
 import com.llmstats.android.domain.Format
@@ -87,7 +89,7 @@ fun CostIntelligenceScreen(
 
             CostViewState.Error -> {
                 Text(
-                    text = "Could not load cost intelligence.",
+                    text = stringResource(R.string.cost_load_error),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -103,7 +105,7 @@ fun CostIntelligenceScreen(
                     )
                 if (providers.isEmpty()) {
                     Text(
-                        text = "No provider cost data available for the last 30 days.",
+                        text = stringResource(R.string.cost_no_data),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -139,7 +141,7 @@ private fun CostRecommendations(providers: List<ProviderCostComparison>) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Recommendations",
+                text = stringResource(R.string.cost_recommendations),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -172,7 +174,7 @@ private fun CostSummary(response: CostIntelligenceResponse) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "30-day Spend",
+                text = stringResource(R.string.cost_30_day_spend),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -185,7 +187,7 @@ private fun CostSummary(response: CostIntelligenceResponse) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "${Format.compactTokens(response.totalTokens)} tokens",
+                    text = stringResource(R.string.analytics_tokens_count, Format.compactTokens(response.totalTokens)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -222,7 +224,7 @@ private fun ProviderCostCard(provider: ProviderCostComparison) {
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (expensive) "Expensive" else "Good",
+                    text = if (expensive) stringResource(R.string.cost_status_expensive) else stringResource(R.string.cost_status_good),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = statusColor,
@@ -231,12 +233,12 @@ private fun ProviderCostCard(provider: ProviderCostComparison) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CostValue(
-                    label = "Your cost / 1M",
+                    label = stringResource(R.string.cost_your_cost_per_m),
                     value = "$" + Format.fixed(provider.yourCostPerM, 2),
                     valueColor = statusColor,
                 )
                 CostValue(
-                    label = "Market avg / 1M",
+                    label = stringResource(R.string.cost_market_avg_per_m),
                     value = "$" + Format.fixed(provider.marketAvgPerM, 2),
                     valueColor = MaterialTheme.colorScheme.onSurface,
                 )

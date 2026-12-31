@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.llmstats.android.R
 import com.llmstats.android.container
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.summaryOrNull
@@ -55,23 +56,41 @@ class QuotaTileService : TileService() {
             )
         }
 
-        tile.label = LABEL
+        tile.label = getString(R.string.tile_label)
 
         when {
             state is RenderState.NotConfigured || summary == null -> {
                 tile.state = Tile.STATE_UNAVAILABLE
                 setSubtitle(tile, statusText(state))
-                setStateDescription(tile, "LLM Stats: ${statusText(state)}")
+                setStateDescription(
+                    tile,
+                    getString(
+                        R.string.tile_state_description,
+                        getString(R.string.tile_label),
+                        statusText(state),
+                    ),
+                )
             }
 
             else -> {
                 tile.state = if (summary.hasWarnings) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                 setSubtitle(tile, badge ?: statusText(state))
-                setStateDescription(tile, buildString {
-                    append("LLM Stats ")
-                    append(badge ?: statusText(state))
-                    if (summary.hasWarnings) append(", below warning threshold")
-                }
+                val status = badge ?: statusText(state)
+                setStateDescription(
+                    tile,
+                    if (summary.hasWarnings) {
+                        getString(
+                            R.string.tile_state_description_warning,
+                            getString(R.string.tile_label),
+                            status,
+                        )
+                    } else {
+                        getString(
+                            R.string.tile_state_description,
+                            getString(R.string.tile_label),
+                            status,
+                        )
+                    },
                 )
             }
         }
@@ -93,15 +112,14 @@ class QuotaTileService : TileService() {
     }
 
     private fun statusText(state: RenderState): String = when (state) {
-        RenderState.NotConfigured -> "not set up"
-        is RenderState.Reauth -> "re-auth"
-        is RenderState.Unreachable -> "offline"
-        is RenderState.Invalid -> "bad data"
-        else -> "no data"
+        RenderState.NotConfigured -> getString(R.string.tile_state_not_set_up)
+        is RenderState.Reauth -> getString(R.string.tile_state_reauth)
+        is RenderState.Unreachable -> getString(R.string.tile_state_offline)
+        is RenderState.Invalid -> getString(R.string.tile_state_bad_data)
+        else -> getString(R.string.tile_state_no_data)
     }
 
     companion object {
-        private const val LABEL = "LLM Stats"
 
         /** Asks the system to redraw the tile; safe when it is not visible. */
         fun refresh(context: Context) {

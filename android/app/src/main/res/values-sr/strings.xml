@@ -1,0 +1,327 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LLM Stats</string>
+
+    <!-- Navigation -->
+    <string name="nav_subscriptions">Pretplate</string>
+    <string name="nav_analytics">Analitika</string>
+    <string name="refresh">Osveži</string>
+    <string name="settings">Podešavanja</string>
+    <string name="no_accounts">Nema naloga</string>
+    <string name="synced_just_now">sinhronizovano upravo sada</string>
+    <string name="synced_minutes_ago">sinhronizovano pre %d min</string>
+    <string name="total_spend">Ukupna potrošnja</string>
+    <string name="total_tokens">Ukupno tokena</string>
+    <string name="daily_spend">Dnevna potrošnja</string>
+    <string name="by_provider">Po provajderu</string>
+    <string name="cost_intelligence">Analiza troškova</string>
+    <string name="plan_recommendations">Preporuke planova</string>
+    <string name="pricing_history">Istorija cena</string>
+    <string name="appearance">Izgled</string>
+    <string name="theme_system">Sistem</string>
+    <string name="theme_light">Svetla</string>
+    <string name="theme_dark">Tamna</string>
+    <string name="sync_interval">Interval sinhronizacije</string>
+    <string name="notifications">Obaveštenja</string>
+    <string name="smart_alerts">Pametna obaveštenja</string>
+    <string name="budgets">Budžeti</string>
+    <string name="connection">Konekcija</string>
+    <string name="about">O aplikaciji</string>
+
+    <!-- Common -->
+    <string name="cancel">Otkaži</string>
+    <string name="save">Sačuvaj</string>
+    <string name="delete">Obriši</string>
+    <string name="error">Greška</string>
+    <string name="loading">Učitavanje…</string>
+    <string name="back">Nazad</string>
+    <string name="retry">Pokušaj ponovo</string>
+    <string name="none">Ništa</string>
+    <string name="done">Gotovo</string>
+    <string name="ok">U redu</string>
+    <string name="unknown">Nepoznato</string>
+    <string name="unknown_error">nepoznata greška</string>
+    <string name="personal">Lično</string>
+    <string name="work">Posao</string>
+    <string name="show">Prikaži</string>
+    <string name="hide">Sakrij</string>
+
+    <!-- Screen titles -->
+    <string name="setup_title">Poveži se sa serverom</string>
+    <string name="history_title">Istorija</string>
+    <string name="analytics_title">Analitika</string>
+    <string name="alert_rules_title">Pametna obaveštenja</string>
+    <string name="budgets_title">Budžeti</string>
+    <string name="open_account_hint">Otvorite nalog na ekranu Stanje da biste videli istoriju.</string>
+
+    <!-- Notification channels -->
+    <string name="channel_badge_name">Bedž kvote</string>
+    <string name="channel_badge_description">
+        Uvek vidljiva preostala kvota za zakačeni nalog ili provajdera.
+    </string>
+    <string name="channel_alerts_name">Upozorenja o kvoti</string>
+    <string name="channel_alerts_description">
+        Obaveštava jednom kada nalog padne ispod granice upozorenja.
+    </string>
+    <string name="channel_debug_name">Problemi sa sinhronizacijom</string>
+    <string name="channel_debug_description">
+        Retki neuspeli pokušaji sinhronizacije, isključeno osim ako se uključi u podešavanjima.
+    </string>
+
+    <string name="tile_label">LLM Stats</string>
+    <string name="widget_description">Preostala LLM kvota sa vašeg LLM Stats servera.</string>
+
+    <!-- Actions -->
+    <string name="action_refresh">Osveži</string>
+    <string name="action_hide">Sakrij do sledeće sinhronizacije</string>
+    <string name="action_open">Otvori</string>
+
+    <!-- Notification states -->
+    <string name="state_reauth">Token odbijen — otvorite aplikaciju</string>
+    <string name="state_unreachable">Server nedostupan</string>
+    <string name="state_no_accounts">Još nema naloga</string>
+    <string name="state_synced_never">nije sinhronizovano</string>
+
+    <!-- Notification details -->
+    <string name="notification_more">+%1$d još</string>
+    <string name="notification_budget_exceeded">Budžet za %1$s prekoračen: %2$s / %3$s</string>
+
+    <!-- Tile states -->
+    <string name="tile_state_not_set_up">nije podešeno</string>
+    <string name="tile_state_reauth">ponovna prijava</string>
+    <string name="tile_state_offline">van mreže</string>
+    <string name="tile_state_bad_data">loši podaci</string>
+    <string name="tile_state_no_data">nema podataka</string>
+    <string name="tile_state_description">%1$s: %2$s</string>
+    <string name="tile_state_description_warning">%1$s %2$s, ispod granice upozorenja</string>
+
+    <!-- Status screen -->
+    <string name="status_empty">Još nema naloga. Dodajte ih na web kontrolnoj tabli — ova aplikacija je samo prikaz.</string>
+    <string name="status_totals_synced">Ukupno %1$s · sinhronizovano %2$s</string>
+    <string name="status_footer_note">Ključevi provajdera ostaju na serveru; ova aplikacija samo čita podatke.</string>
+    <string name="status_reauth">Pristupni token je odbijen. Ažurirajte ga u Podešavanjima.</string>
+    <string name="status_unreachable">Server nedostupan (%1$s). Prikazane su poslednje poznate vrednosti.</string>
+    <string name="status_invalid">Odgovor servera nije upotrebljiv: %1$s</string>
+    <string name="status_stale">Vrednosti mogu biti zastarele: %1$s</string>
+    <string name="status_not_configured">Prvo usmerite aplikaciju na vaš server.</string>
+    <string name="status_no_data_yet">Još nema podataka</string>
+    <string name="status_provider_error">Greška provajdera</string>
+    <string name="status_warning_default">ispod granice upozorenja</string>
+    <string name="status_view_history">Prikaži istoriju</string>
+    <string name="status_remaining_description">%1$s preostalo %2$s</string>
+    <string name="status_rpm">RPM: %1$d/%2$d (%3$s)</string>
+
+    <!-- Setup screen -->
+    <string name="setup_ready">Spremno.</string>
+    <string name="setup_notifications_off">Obaveštenja su isključena, pa se bedž neće pojaviti. Uključite ih u sistemskim podešavanjima da biste videli kvotu.</string>
+    <string name="setup_description">Unesite HTTPS adresu vašeg llm-stats servera i klijentski API token iz njegovog .env fajla. Ključevi provajdera nikada ne napuštaju server, a ova aplikacija ne može da dodaje ili briše naloge.</string>
+    <string name="setup_server_url">URL servera</string>
+    <string name="setup_server_url_placeholder">stats.example.com</string>
+    <string name="setup_token">Klijentski API token</string>
+    <string name="setup_testing">Testiranje…</string>
+    <string name="setup_test_connection">Testiraj vezu</string>
+    <string name="setup_connected">Povezano: %1$d nalog(a)</string>
+    <string name="setup_unauthorized">Token odbijen (HTTP 401/403)</string>
+    <string name="setup_throttled">Server je ograničio zahtev</string>
+    <string name="setup_unreachable">Nedostupno: %1$s</string>
+    <string name="setup_invalid">Neispravno: %1$s</string>
+    <string name="setup_save_and_finish">Sačuvaj i završi</string>
+
+    <!-- Server update dialog -->
+    <string name="server_update_title">Potrebno je ažuriranje servera</string>
+    <string name="server_update_body">Vaš server je na verziji %1$s, ali ova aplikacija zahteva verziju %2$s ili noviju.\n\nAžurirajte server i pokušajte ponovo.</string>
+
+    <!-- Settings screen -->
+    <string name="settings_section_badge">Bedž</string>
+    <string name="settings_what_to_show">Šta prikazati</string>
+    <string name="settings_preferred_provider">Željeni provajder</string>
+    <string name="settings_preferred_account">Željeni nalog</string>
+    <string name="settings_sync_data">Sinhronizacija i podaci</string>
+    <string name="settings_sync_interval_info">Server ponovo proverava provajdera svakih 5 minuta; bedž je najviše toliko plus ovaj interval zastareo. Android odlaže pozadinski rad radi uštede baterije, pa tačna svežina nije zagarantovana.</string>
+    <string name="settings_export_json">Izvezi u JSON</string>
+    <string name="settings_export_json_summary">Nalozi, poslednja stanja, pravila obaveštenja i budžeti (bez tokena)</string>
+    <string name="settings_export_csv">Izvezi u CSV</string>
+    <string name="settings_export_csv_summary">Izvoz istih podataka prilagođen tabelama (bez tokena)</string>
+    <string name="settings_exports_never">Izvoz nikad ne uključuje pristupni token, koji ostaje u Android Keystore-u.</string>
+    <string name="settings_local_ollama">Lokalni Ollama</string>
+    <string name="settings_warning_alerts">Upozorenja</string>
+    <string name="settings_warning_alerts_subtitle">Jedno obaveštenje po nalogu dnevno kada padne ispod njegove granice.</string>
+    <string name="settings_no_rules">Nema podešenih pravila</string>
+    <string name="settings_active_rules">%1$d aktivnih pravila</string>
+    <string name="settings_monthly_budgets">Mesečni budžeti</string>
+    <string name="settings_no_budgets">Nema podešenih budžeta</string>
+    <string name="settings_budgets_configured">%1$d podešeno</string>
+    <string name="settings_keep_badge">Zadrži bedž (zakači)</string>
+    <string name="settings_keep_badge_subtitle">Android dozvoljava da prevučete i trajno obaveštenje, pa ga ovo odmah vraća. Nakon tri brza prevlačenja prestaje do sledeće sinhronizacije, tako da insistiranje i dalje radi.</string>
+    <string name="settings_notifications_disabled">Obaveštenja su isključena za ovu aplikaciju, pa se bedž ne može pojaviti.</string>
+    <string name="settings_open_notification_settings">Otvori podešavanja obaveštenja</string>
+    <string name="settings_battery_optimisation_info">Optimizacija baterije može odložiti ili zaustaviti sinhronizaciju na agresivnim uređajima (Xiaomi, Huawei, Samsung). Ako bedž zastari, dozvolite LLM Stats aplikaciji da radi u pozadini.</string>
+    <string name="settings_battery_settings">Podešavanja optimizacije baterije</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_not_set">nije postavljeno</string>
+    <string name="settings_token_info">Token se čuva u Android Keystore-u · aplikacija %1$s · poslednja sinhronizacija %2$s</string>
+    <string name="settings_account_tags">Oznake naloga</string>
+    <string name="settings_account_tags_summary">Lično / Posao po nalogu</string>
+    <string name="settings_api_docs">API dokumentacija</string>
+    <string name="settings_api_docs_summary">Pregled REST endpointa</string>
+    <string name="settings_change_server">Promeni server</string>
+    <string name="settings_sign_out">Odjavi se</string>
+    <string name="settings_sign_out_summary">Briše token i keširane podatke na ovom uređaju</string>
+    <string name="settings_version">Verzija</string>
+    <string name="settings_version_summary">LLM Stats %1$s (%2$d)</string>
+    <string name="settings_source_code">Izvorni kod</string>
+    <string name="settings_provider_icons">Ikone provajdera</string>
+    <string name="settings_provider_icons_summary">Sa devicons.io (MIT licenca)</string>
+    <string name="settings_badge_preview">Pregled bedža</string>
+    <string name="settings_interval_minutes">%1$d min</string>
+    <string name="settings_local_server_address">Adresa servera</string>
+    <string name="settings_syncing">Sinhronizacija…</string>
+    <string name="settings_sync_now">Sinhronizuj sada</string>
+    <string name="settings_synced_models">Sinhronizovano %1$d model(a) na server</string>
+    <string name="settings_local_failure">Lokalni Ollama: %1$s</string>
+    <string name="settings_server_failure">Server: %1$s</string>
+    <string name="settings_local_ollama_info">Proverava http://&lt;address&gt;/api/tags sa ovog telefona i šalje listu modela vašem LLM Stats serveru.</string>
+    <string name="settings_account_tags_empty">Još nema učitanih naloga. Sinhronizujte jednom da biste označili naloge.</string>
+    <string name="settings_tag_update_failed">Nije moguće ažurirati oznaku</string>
+    <string name="settings_export_saved">Izvoz %1$s sačuvan</string>
+    <string name="settings_export_failed">Izvoz nije uspeo: %1$s</string>
+
+    <!-- Badge modes -->
+    <string name="badge_mode_total">Ukupno stanje</string>
+    <string name="badge_mode_preferred_provider">Željeni provajder</string>
+    <string name="badge_mode_lowest_percent">Najniži preostali %</string>
+    <string name="badge_mode_account">Konkretan nalog</string>
+
+    <!-- Alert rules screen -->
+    <string name="alerts_description">Izaberite kada svaki nalog treba da vas obavesti. Obaveštenja se šalju nakon uspešne sinhronizacije i ponavljaju najviše jednom dnevno.</string>
+    <string name="alerts_no_accounts">Još nema učitanih naloga. Sinhronizujte jednom da biste podesili obaveštenja.</string>
+    <string name="alerts_none">Nema obaveštenja</string>
+    <string name="alerts_active">%1$d aktivno</string>
+    <string name="alerts_below">Ispod %1$s</string>
+    <string name="alerts_below_subtitle">Obavesti kada preostala kvota bude %1$s ili manje.</string>
+    <string name="alerts_exhausted">Kvota iskorišćena</string>
+    <string name="alerts_exhausted_subtitle">Obavesti kada ne preostane kvota.</string>
+
+    <!-- Budget screen -->
+    <string name="budget_description">Podesite mesečni budžet po provajderu. Obaveštavamo vas kada potrošnja dostigne budžet. Potrošnja se prikazuje za provajdere sa kreditnim limitom; provajderi samo sa prepaidom prikazuju N/A.</string>
+    <string name="budget_no_accounts">Još nema učitanih naloga. Sinhronizujte jednom da biste podesili budžete.</string>
+    <string name="budget_monthly_budget">Mesečni budžet (%1$s)</string>
+    <string name="budget_current_spend_none">Trenutna potrošnja: N/A</string>
+    <string name="budget_current_spend">Trenutna potrošnja: %1$s</string>
+    <string name="budget_provider_not_in_summary">provajder nije u pregledu</string>
+    <string name="budget_remove">Ukloni</string>
+
+    <!-- Analytics screen -->
+    <string name="analytics_tag_all">Sve</string>
+    <string name="analytics_tab_spend">Potrošnja</string>
+    <string name="analytics_tab_tokens">Tokeni</string>
+    <string name="analytics_tab_cost">Trošak</string>
+    <string name="analytics_tab_pricing">Cene</string>
+    <string name="analytics_tab_local">Lokalno</string>
+    <string name="analytics_no_spend">Nema podataka o potrošnji</string>
+    <string name="analytics_load_error">Nije moguće učitati analitiku.</string>
+    <string name="analytics_total_spend_range">Ukupna potrošnja · %1$s</string>
+    <string name="analytics_tokens_count">%1$s tokena</string>
+    <string name="analytics_no_tokens">Nema podataka o tokenima</string>
+    <string name="analytics_tokens_range">Tokeni · %1$s</string>
+    <string name="analytics_input">Ulaz: %1$s</string>
+    <string name="analytics_output">Izlaz: %1$s</string>
+    <string name="analytics_tokens_per_dollar">%1$s tokena po dolaru</string>
+    <string name="analytics_daily_tokens">Dnevni tokeni (ulaz vs izlaz)</string>
+    <string name="analytics_legend_input">■ Ulaz</string>
+    <string name="analytics_legend_output">■ Izlaz</string>
+    <string name="analytics_daily_spend">Dnevna potrošnja</string>
+    <string name="analytics_value_spent">potrošeno</string>
+    <string name="analytics_percent_of_spend">%1$d%% potrošnje</string>
+
+    <!-- Cost intelligence -->
+    <string name="cost_load_error">Nije moguće učitati analizu troškova.</string>
+    <string name="cost_no_data">Nema podataka o troškovima provajdera za poslednjih 30 dana.</string>
+    <string name="cost_recommendations">Preporuke</string>
+    <string name="cost_30_day_spend">Potrošnja u 30 dana</string>
+    <string name="cost_status_expensive">Skupo</string>
+    <string name="cost_status_good">Dobro</string>
+    <string name="cost_your_cost_per_m">Vaš trošak / 1M</string>
+    <string name="cost_market_avg_per_m">Tržišni prosek / 1M</string>
+
+    <!-- Plan recommendations -->
+    <string name="plan_load_error">Nije moguće učitati preporuke planova.</string>
+    <string name="plan_no_plans">Nema dostupnih pretplatničkih planova.</string>
+    <string name="plan_title">Preporuke planova</string>
+    <string name="plan_savings_per_month">moguća ušteda / mesec</string>
+    <string name="plan_switch">Pređi</string>
+    <string name="plan_stay_payg">Ostani na PAYG</string>
+    <string name="plan_avg_monthly_spend">Prosečna mesečna potrošnja</string>
+    <string name="plan_cost">Cena plana</string>
+    <string name="plan_potential_savings">Moguća ušteda</string>
+
+    <!-- Pricing history -->
+    <string name="pricing_recording">Snimanje…</string>
+    <string name="pricing_record">Snimi</string>
+    <string name="pricing_load_error">Nije moguće učitati istoriju cena.</string>
+    <string name="pricing_empty">Još nije zabeležen nijedan snimak cena. Koristite Snimi da sačuvate trenutne referentne cene.</string>
+    <string name="pricing_title">Istorija referentnih cena</string>
+    <string name="pricing_input">Ulaz</string>
+    <string name="pricing_output">Izlaz</string>
+    <plurals name="pricing_caption">
+        <item quantity="one">USD po 1M tokena · %1$d snimak</item>
+        <item quantity="few">USD po 1M tokena · %1$d snimka</item>
+        <item quantity="many">USD po 1M tokena · %1$d snimaka</item>
+        <item quantity="other">USD po 1M tokena · %1$d snimka</item>
+    </plurals>
+
+    <!-- Local Ollama -->
+    <string name="local_load_error">Nije moguće učitati status lokalnog Ollama.</string>
+    <string name="local_empty">Još nema izveštaja lokalnog Ollama. Podesite Lokalni Ollama u Podešavanjima i dodirnite Sinhronizuj sada.</string>
+    <string name="local_device">Uređaj</string>
+    <string name="local_models_report">%1$d model(a) · poslednji izveštaj %2$s</string>
+
+    <!-- History screen -->
+    <string name="history_tab_remaining">Preostalo</string>
+    <string name="history_tab_usage">Potrošnja</string>
+    <string name="history_tab_models">Modeli</string>
+    <plurals name="history_readings">
+        <item quantity="one">%1$d očitavanje · %2$s</item>
+        <item quantity="few">%1$d očitavanja · %2$s</item>
+        <item quantity="many">%1$d očitavanja · %2$s</item>
+        <item quantity="other">%1$d očitavanja · %2$s</item>
+    </plurals>
+    <string name="history_no_readings">Nema očitavanja · %1$s</string>
+    <string name="history_no_usage">Još nema očitavanja potrošnje u ovom opsegu.</string>
+    <string name="history_api_budget">API budžet</string>
+    <string name="history_used_latest">iskorišćeno · poslednje očitavanje</string>
+    <string name="history_remaining_latest">preostalo · poslednje očitavanje</string>
+    <string name="history_value_used">iskorišćeno</string>
+    <string name="history_value_remaining">preostalo</string>
+    <string name="history_vibe_budget">Vibe Code budžet</string>
+    <string name="history_no_snapshots">Još nema uspešnih snimaka u ovom opsegu.</string>
+    <string name="history_total_used">Ukupno iskorišćeno</string>
+    <string name="history_burn_rate">Stopa trošenja</string>
+    <string name="history_days_left">Preostalo dana</string>
+    <string name="history_error_reauth">Pristupni token je odbijen. Ažurirajte ga u Podešavanjima.</string>
+    <string name="history_error_throttled">Osvežavanje je ograničeno. Pokušajte ponovo za trenutak.</string>
+    <string name="history_error_unreachable">Server nedostupan (%1$s).</string>
+    <string name="history_error_invalid">Odgovor servera nije upotrebljiv: %1$s</string>
+
+    <!-- Model breakdown -->
+    <string name="model_breakdown_unavailable">Pregled po modelima nije dostupan za ovog provajdera.</string>
+    <string name="model_breakdown_title">Potrošnja po modelu</string>
+    <string name="model_breakdown_share">%1$s ukupnog dela</string>
+    <!-- Smart refresh -->
+    <string name="settings_smart_refresh">Pametno osvežavanje</string>
+    <string name="settings_smart_refresh_info">Prilagođava interval sinhronizacije na osnovu nivoa baterije i stabilnosti kvote. Android nikada ne izvršava periodičnu sinhronizaciju češće od svakih 15 minuta.</string>
+    <string name="smart_refresh_off">Isključeno (fiksni interval)</string>
+    <string name="smart_refresh_battery">Štedi bateriju</string>
+    <string name="smart_refresh_adaptive">Prilagodljivo</string>
+    <!-- Widget statuses -->
+    <string name="widget_state_not_configured">Podesi server</string>
+    <string name="widget_state_reauth">Token odbijen</string>
+    <string name="widget_state_unreachable">Van mreže</string>
+    <string name="widget_state_invalid">Loši podaci</string>
+    <string name="widget_state_empty">Nema naloga</string>
+    <string name="widget_state_no_data">Nema podataka</string>
+    <!-- Language -->
+    <string name="language">Jezik</string>
+    <string name="language_english">Engleski</string>
+    <string name="language_serbian">Srpski</string>
+</resources>

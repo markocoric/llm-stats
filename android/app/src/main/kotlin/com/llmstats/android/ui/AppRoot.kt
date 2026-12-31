@@ -19,7 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.data.HistoryLoader
 import com.llmstats.android.data.SettingsStore
@@ -120,7 +122,7 @@ fun AppRoot(
 
     val backIcon: @Composable () -> Unit = {
         IconButton(onClick = { goBack() }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
     }
 
@@ -128,44 +130,44 @@ fun AppRoot(
         topBar = {
             when (screen) {
                 Screen.Status -> TopAppBar(
-                    title = { Text("LLM Stats") },
+                    title = { Text(stringResource(R.string.app_name)) },
                     actions = {
                         IconButton(onClick = { backStack = backStack.push(Screen.Settings) }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
                         }
                     },
                 )
 
                 Screen.Settings -> TopAppBar(
-                    title = { Text("Settings") },
+                    title = { Text(stringResource(R.string.settings)) },
                     navigationIcon = backIcon,
                 )
 
                 Screen.Setup -> TopAppBar(
-                    title = { Text("Connect to your server") },
+                    title = { Text(stringResource(R.string.setup_title)) },
                     // First-run setup has nothing to return to; reconfigure does.
                     navigationIcon = { if (backStack.canGoBack) backIcon() },
                 )
 
                 Screen.History -> TopAppBar(
-                    title = { Text(historyAccount?.label ?: "History") },
+                    title = { Text(historyAccount?.label ?: stringResource(R.string.history_title)) },
                     // History is always pushed on top of Status, so it always has
                     // a back destination: arrow + system gesture via goBack().
                     navigationIcon = backIcon,
                 )
 
                 Screen.AlertRules -> TopAppBar(
-                    title = { Text("Smart alerts") },
+                    title = { Text(stringResource(R.string.alert_rules_title)) },
                     navigationIcon = backIcon,
                 )
 
                 Screen.Budgets -> TopAppBar(
-                    title = { Text("Budgets") },
+                    title = { Text(stringResource(R.string.budgets_title)) },
                     navigationIcon = backIcon,
                 )
 
                 Screen.Analytics -> TopAppBar(
-                    title = { Text("Analytics") },
+                    title = { Text(stringResource(R.string.analytics_title)) },
                     navigationIcon = backIcon,
                 )
             }
@@ -215,7 +217,7 @@ fun AppRoot(
                     // Defensive only: the stack is not saved across process death,
                     // so History can never be current without a selected account.
                     Text(
-                        text = "Open an account from Status to see its history.",
+                        text = stringResource(R.string.open_account_hint),
                         modifier = Modifier.padding(padding).padding(16.dp),
                     )
                 } else {

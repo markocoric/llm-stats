@@ -104,7 +104,7 @@ object QuotaNotifier {
             .setDeleteIntent(dismissalIntent(context))
             .addAction(
                 R.drawable.ic_stat_quota,
-                "Refresh",
+                context.getString(R.string.action_refresh),
                 actionIntent(context, BadgeActionReceiver.ACTION_REFRESH, requestCode = 1),
             )
             .build()

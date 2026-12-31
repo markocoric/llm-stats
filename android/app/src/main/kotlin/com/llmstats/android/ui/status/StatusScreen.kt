@@ -41,12 +41,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.R
 import com.llmstats.android.data.RenderState
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.summaryOrNull
@@ -121,8 +123,7 @@ fun StatusScreen(
                 if (summary == null || summary.accounts.isEmpty()) {
                     item(key = "empty") {
                         Text(
-                            text = "No accounts yet. Add them in the web dashboard — this app " +
-                                "is a viewer by design.",
+                            text = stringResource(R.string.status_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
@@ -151,11 +152,14 @@ fun StatusScreen(
 
                     item(key = "footer") {
                         Text(
-                            text = "Totals " + summary.totalsByCurrency.entries
-                                .sortedBy { it.key }
-                                .joinToString(" · ") { Format.compactCurrency(it.value, it.key) }
-                                .ifBlank { "—" } +
-                                " · synced " + Format.relative(summary.generatedAt),
+                            text = stringResource(
+                                R.string.status_totals_synced,
+                                summary.totalsByCurrency.entries
+                                    .sortedBy { it.key }
+                                    .joinToString(" · ") { Format.compactCurrency(it.value, it.key) }
+                                    .ifBlank { "—" },
+                                Format.relative(summary.generatedAt),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
@@ -187,26 +191,26 @@ fun StatusScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                Text("Refresh")
+                Text(stringResource(R.string.refresh))
             }
 
             OutlinedButton(
                 onClick = onOpenAnalytics,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Analytics")
+                Text(stringResource(R.string.analytics_title))
             }
 
             OutlinedButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Settings")
+                Text(stringResource(R.string.settings))
             }
         }
 
         Text(
-            text = "Provider keys stay on the server; this app only reads it.",
+            text = stringResource(R.string.status_footer_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -282,12 +286,12 @@ private fun ProviderIcon(
 @Composable
 private fun Banner(state: RenderState, onRetry: () -> Unit) {
     val message = when (state) {
-        is RenderState.Reauth -> "Access token rejected. Update it in Settings."
+        is RenderState.Reauth -> stringResource(R.string.status_reauth)
         is RenderState.Unreachable ->
-            "Server unreachable (${state.reason}). Showing the last known values."
-        is RenderState.Invalid -> "Server response unusable: ${state.detail}"
-        is RenderState.Stale -> "Values may be outdated: ${state.detail}"
-        RenderState.NotConfigured -> "Point the app at your server first."
+            stringResource(R.string.status_unreachable, state.reason)
+        is RenderState.Invalid -> stringResource(R.string.status_invalid, state.detail)
+        is RenderState.Stale -> stringResource(R.string.status_stale, state.detail)
+        RenderState.NotConfigured -> stringResource(R.string.status_not_configured)
         else -> null
     } ?: return
 
@@ -311,7 +315,7 @@ private fun Banner(state: RenderState, onRetry: () -> Unit) {
             )
             if (retryable) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(onClick = onRetry) { Text("Retry") }
+                Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
             }
         }
     }
@@ -397,7 +401,7 @@ private fun AccountCard(
 
                 if (snapshot == null) {
                     Text(
-                        text = "No data yet",
+                        text = stringResource(R.string.status_no_data_yet),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -408,7 +412,7 @@ private fun AccountCard(
                     Text(
                         // The server already truncates and redacts this text; it is
                         // rendered as plain text, never as markup.
-                        text = snapshot.errorMessage ?: "Provider error",
+                        text = snapshot.errorMessage ?: stringResource(R.string.status_provider_error),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 8.dp),
@@ -423,7 +427,7 @@ private fun AccountCard(
                 ResetLine(snapshot)
                 if (warning) {
                     Text(
-                        text = "⚠ " + (account.warningSubject ?: "below the warning threshold"),
+                        text = "⚠ " + (account.warningSubject ?: stringResource(R.string.status_warning_default)),
                         style = MaterialTheme.typography.bodySmall,
                         color = dashboardWarnColor(),
                         modifier = Modifier.padding(top = 6.dp),
@@ -434,7 +438,7 @@ private fun AccountCard(
             // tap. Ripple and the click target stay on the Card itself.
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "View history",
+                contentDescription = stringResource(R.string.status_view_history),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .padding(end = 12.dp)
@@ -447,7 +451,7 @@ private fun AccountCard(
 @Composable
 private fun PrimaryLine(snapshot: Snapshot, accent: Color, warning: Boolean) {
     val primary = snapshot.remaining?.let { Format.value(it, snapshot.unit) } ?: "—"
-    val description = "${snapshot.unit} remaining $primary"
+    val description = stringResource(R.string.status_remaining_description, snapshot.unit, primary)
 
     Row(modifier = Modifier.padding(top = 8.dp)) {
         Text(
@@ -579,7 +583,7 @@ private fun RateLimitLine(snapshot: Snapshot) {
     val percentage = (remaining.toDouble() / limit.toDouble()) * 100.0
     val resetText = Format.reset(Instant.ofEpochSecond(reset).toString())
     Text(
-        text = "RPM: $remaining/$limit ($resetText)",
+        text = stringResource(R.string.status_rpm, remaining, limit, resetText),
         style = MaterialTheme.typography.bodySmall,
         color = if (percentage < 20.0) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
