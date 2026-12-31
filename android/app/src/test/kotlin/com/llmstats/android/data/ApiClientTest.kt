@@ -193,6 +193,48 @@ class ApiClientTest {
     }
 
     @Test
+    fun bareLocalHostDefaultsToHttp() {
+        assertEquals(
+            "http://192.168.1.10:8080/api/v1/summary",
+            ApiClient("192.168.1.10:8080", "t").apiUrl("/summary"),
+        )
+        assertEquals(
+            "http://localhost:8080/api/v1/summary",
+            ApiClient("localhost:8080", "t").apiUrl("/summary"),
+        )
+    }
+
+    @Test
+    fun remoteHttpUrlIsUpgradedToHttps() {
+        // The bearer token must never travel over cleartext to a remote host.
+        assertEquals(
+            "https://stats.example.com/api/v1/summary",
+            ApiClient("http://stats.example.com", "t").apiUrl("/summary"),
+        )
+        assertEquals(
+            "https://8.8.8.8:8080/api/v1/summary",
+            ApiClient("http://8.8.8.8:8080", "t").apiUrl("/summary"),
+        )
+    }
+
+    @Test
+    fun localHttpUrlIsKeptForLoopbackLanAndLocalNames() {
+        for (host in listOf(
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080",
+            "http://192.168.1.10:8080",
+            "http://10.0.0.5",
+            "http://172.16.0.2",
+            "http://169.254.1.1",
+            "http://printer.local",
+        )) {
+            val url = ApiClient(host, "t").apiUrl("/summary")
+            assertTrue("$host should stay cleartext", url!!.startsWith("http://"))
+        }
+    }
+
+    @Test
     fun unreachableHostIsClassifiedAsUnreachable() {
         // Port 1 is never listening; the call must return, not throw.
         val outcome = ApiClient("http://127.0.0.1:1", "t", OkHttpClient.Builder().build())

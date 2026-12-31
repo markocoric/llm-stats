@@ -33,6 +33,33 @@ const DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL: &str =
 const DAILY_USAGE_TOTAL_TOKENS_MIGRATION_SQL: &str =
     include_str!("../../migrations/012_daily_usage_total_tokens.sql");
 
+/// One entry of the ordered migration list.
+struct Migration {
+    /// File name, also the key recorded in `schema_migrations`.
+    name: &'static str,
+    sql: &'static str,
+    /// `ALTER TABLE`-style migration. Applied statement by statement with
+    /// duplicate-column tolerance, but only on legacy untracked databases
+    /// (see [`apply_migrations`]); tracked databases skip recorded entries
+    /// entirely, so the error-text match never runs in steady state.
+    alter: bool,
+}
+
+const MIGRATIONS: &[Migration] = &[
+    Migration { name: "001_initial.sql", sql: MIGRATION_SQL, alter: false },
+    Migration { name: "002_alert_rules.sql", sql: ALERT_RULES_MIGRATION_SQL, alter: false },
+    Migration { name: "003_budgets.sql", sql: BUDGETS_MIGRATION_SQL, alter: false },
+    Migration { name: "004_daily_usage.sql", sql: DAILY_USAGE_MIGRATION_SQL, alter: false },
+    Migration { name: "005_token_split.sql", sql: TOKEN_SPLIT_MIGRATION_SQL, alter: true },
+    Migration { name: "006_rate_limits.sql", sql: RATE_LIMITS_MIGRATION_SQL, alter: true },
+    Migration { name: "007_pricing_history.sql", sql: PRICING_HISTORY_MIGRATION_SQL, alter: false },
+    Migration { name: "008_account_tags.sql", sql: ACCOUNT_TAGS_MIGRATION_SQL, alter: true },
+    Migration { name: "009_local_ollama.sql", sql: LOCAL_OLLAMA_MIGRATION_SQL, alter: false },
+    Migration { name: "010_daily_usage_total.sql", sql: DAILY_USAGE_TOTAL_MIGRATION_SQL, alter: true },
+    Migration { name: "011_daily_usage_quota_type.sql", sql: DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL, alter: true },
+    Migration { name: "012_daily_usage_total_tokens.sql", sql: DAILY_USAGE_TOTAL_TOKENS_MIGRATION_SQL, alter: true },
+];
+
 /// Errors raised by the persistence layer.
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -110,18 +137,7 @@ impl Database {
     async fn from_database(database: libsql::Database) -> Result<Self, DbError> {
         let database = Arc::new(database);
         let conn = database.connect()?;
-        conn.execute_batch(MIGRATION_SQL).await?;
-        conn.execute_batch(ALERT_RULES_MIGRATION_SQL).await?;
-        conn.execute_batch(BUDGETS_MIGRATION_SQL).await?;
-        conn.execute_batch(DAILY_USAGE_MIGRATION_SQL).await?;
-        apply_alter_migration(&conn, TOKEN_SPLIT_MIGRATION_SQL).await?;
-        apply_alter_migration(&conn, RATE_LIMITS_MIGRATION_SQL).await?;
-        conn.execute_batch(PRICING_HISTORY_MIGRATION_SQL).await?;
-        apply_alter_migration(&conn, ACCOUNT_TAGS_MIGRATION_SQL).await?;
-        conn.execute_batch(LOCAL_OLLAMA_MIGRATION_SQL).await?;
-        apply_alter_migration(&conn, DAILY_USAGE_TOTAL_MIGRATION_SQL).await?;
-        apply_daily_usage_quota_type_migration(&conn).await?;
-        apply_alter_migration(&conn, DAILY_USAGE_TOTAL_TOKENS_MIGRATION_SQL).await?;
+        apply_migrations(&conn).await?;
 
         // Foreign keys default to OFF in SQLite. Turso honours this pragma, but
         // account deletion also removes snapshots explicitly so a no-op pragma
@@ -142,11 +158,91 @@ impl Database {
     }
 }
 
-/// Applies a migration made of `ALTER TABLE ... ADD COLUMN` statements.
+/// Applies every migration exactly once, tracked in `schema_migrations`.
 ///
-/// SQLite has no `ADD COLUMN IF NOT EXISTS`, and migrations run on every
-/// connection, so a column that already exists is treated as applied rather
-/// than failing the whole startup.
+/// A database created by a version that predates the tracking table has an
+/// `accounts` table but no recorded migrations; those are replayed with the
+/// legacy tolerant runner (a column that already exists is skipped) and then
+/// recorded, preserving the old startup behavior exactly. Fresh databases and
+/// tracked databases apply each unrecorded migration strictly, once, inside
+/// a transaction together with its bookkeeping row — so steady-state startup
+/// never depends on parsing SQLite error text.
+async fn apply_migrations(conn: &libsql::Connection) -> Result<(), DbError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (\
+             name TEXT PRIMARY KEY,\
+             applied_at TEXT NOT NULL\
+         )",
+    )
+    .await?;
+
+    let legacy = table_exists(conn, "accounts").await? && !any_migration_recorded(conn).await?;
+
+    for migration in MIGRATIONS {
+        if !legacy && migration_recorded(conn, migration.name).await? {
+            continue;
+        }
+
+        if legacy && migration.alter {
+            apply_alter_migration(conn, migration.sql).await?;
+        } else {
+            // Wrap the migration and its bookkeeping row in one transaction:
+            // a crash between them must not leave an applied-but-unrecorded
+            // migration that strict re-application could not handle.
+            let mut batch = String::from("BEGIN IMMEDIATE;\n");
+            batch.push_str(migration.sql);
+            batch.push_str(
+                "\nINSERT OR REPLACE INTO schema_migrations (name, applied_at) VALUES ('",
+            );
+            batch.push_str(migration.name);
+            batch.push_str("', '");
+            batch.push_str(&now_rfc3339());
+            batch.push_str("');\nCOMMIT;");
+            conn.execute_batch(&batch).await?;
+            continue;
+        }
+
+        conn.execute(
+            "INSERT OR REPLACE INTO schema_migrations (name, applied_at) VALUES (?, ?)",
+            libsql::params![migration.name, now_rfc3339()],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn migration_recorded(conn: &libsql::Connection, name: &str) -> Result<bool, DbError> {
+    let mut rows = conn
+        .query(
+            "SELECT 1 FROM schema_migrations WHERE name = ? LIMIT 1",
+            libsql::params![name],
+        )
+        .await?;
+    Ok(rows.next().await?.is_some())
+}
+
+async fn any_migration_recorded(conn: &libsql::Connection) -> Result<bool, DbError> {
+    let mut rows = conn
+        .query("SELECT 1 FROM schema_migrations LIMIT 1", ())
+        .await?;
+    Ok(rows.next().await?.is_some())
+}
+
+async fn table_exists(conn: &libsql::Connection, table: &str) -> Result<bool, DbError> {
+    let mut rows = conn
+        .query(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            libsql::params![table],
+        )
+        .await?;
+    Ok(rows.next().await?.is_some())
+}
+
+/// Legacy runner for `ALTER TABLE ... ADD COLUMN` migrations on databases that
+/// predate `schema_migrations`. SQLite has no `ADD COLUMN IF NOT EXISTS`, so a
+/// column that already exists is treated as applied rather than failing the
+/// whole startup. Only reached when the tracking table is empty, i.e. never on
+/// a tracked database.
 async fn apply_alter_migration(conn: &libsql::Connection, sql: &str) -> Result<(), DbError> {
     let body: String = sql
         .lines()
@@ -165,39 +261,6 @@ async fn apply_alter_migration(conn: &libsql::Connection, sql: &str) -> Result<(
         }
     }
     Ok(())
-}
-
-/// Applies the quota-type migration once, rebuilding `daily_usage` to replace
-/// the legacy `UNIQUE(account_id, date)` constraint with
-/// `UNIQUE(account_id, date, quota_type)`.
-///
-/// The rebuild is destructive to the old table layout, so it must only run
-/// when `quota_type` is still absent. Reopening an already-migrated database
-/// is a no-op.
-async fn apply_daily_usage_quota_type_migration(conn: &libsql::Connection) -> Result<(), DbError> {
-    if table_has_column(conn, "daily_usage", "quota_type").await? {
-        return Ok(());
-    }
-    conn.execute_batch(DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL)
-        .await?;
-    Ok(())
-}
-
-async fn table_has_column(
-    conn: &libsql::Connection,
-    table: &str,
-    column: &str,
-) -> Result<bool, DbError> {
-    let mut rows = conn
-        .query(&format!("PRAGMA table_info({table})"), ())
-        .await?;
-    while let Some(row) = rows.next().await? {
-        let name: String = row.get(1)?;
-        if name == column {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Current UTC timestamp in the canonical storage format.

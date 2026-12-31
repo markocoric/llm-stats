@@ -198,12 +198,16 @@ enum AppSettings {
         guard !text.isEmpty else { return nil }
 
         if !text.contains("://") {
-            let lowered = text.lowercased()
-            let isLocal =
-                lowered.hasPrefix("localhost") ||
-                lowered.hasPrefix("127.0.0.1") ||
-                lowered.hasPrefix("[::1]")
-            text = (isLocal ? "http://" : "https://") + text
+            let withoutPath = text.split(separator: "/").first.map(String.init) ?? text
+            let hostOnly: String
+            if withoutPath.hasPrefix("[") {
+                hostOnly = String(withoutPath.dropFirst().prefix(while: { $0 != "]" }))
+            } else if let colon = withoutPath.firstIndex(of: ":") {
+                hostOnly = String(withoutPath.prefix(upTo: colon))
+            } else {
+                hostOnly = withoutPath
+            }
+            text = (AppSettings.isLocalHost(hostOnly) ? "http://" : "https://") + text
         }
 
         guard
@@ -214,6 +218,12 @@ enum AppSettings {
             !host.isEmpty
         else {
             return nil
+        }
+
+        // The bearer token is sent to this URL on every call, so cleartext is
+        // only honored for local hosts; a remote host is upgraded to HTTPS.
+        if scheme == "http", !AppSettings.isLocalHost(host) {
+            components.scheme = "https"
         }
 
         var path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -234,6 +244,36 @@ enum AppSettings {
         components.user = nil
         components.password = nil
         return components.url
+    }
+
+    /// True for hosts where cleartext HTTP is acceptable because no bearer
+    /// token leaves the local network segment: loopback, private (RFC 1918)
+    /// and link-local IPv4, IPv6 loopback/ULA/link-local, and
+    /// `.local`/`.localhost` names.
+    static func isLocalHost(_ host: String) -> Bool {
+        let normalized = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        if normalized == "localhost"
+            || normalized.hasSuffix(".localhost")
+            || normalized.hasSuffix(".local") {
+            return true
+        }
+        if normalized == "::1"
+            || normalized.hasPrefix("fe8") || normalized.hasPrefix("fe9")
+            || normalized.hasPrefix("fea") || normalized.hasPrefix("feb")
+            || normalized.hasPrefix("fc") || normalized.hasPrefix("fd") {
+            return true
+        }
+        let octets = normalized.split(separator: ".").compactMap { Int($0) }
+        guard octets.count == 4, octets.allSatisfy({ (0...255).contains($0) }) else {
+            return false
+        }
+        let first = octets[0]
+        let second = octets[1]
+        return first == 127
+            || first == 10
+            || (first == 172 && (16...31).contains(second))
+            || (first == 192 && second == 168)
+            || (first == 169 && second == 254)
     }
 
     // MARK: Last-known summary cache

@@ -460,23 +460,86 @@ open class ApiClient(
      * Turns a user-entered host or URL into an `/api/v1/<path>` endpoint.
      *
      * Accepting a bare host (`stats.example.com`) is deliberate: it is what a
-     * person types. Cleartext is blocked by the network security config rather
-     * than by string checks here, so this function never has to guess policy.
+     * person types. The bearer token must never travel over cleartext, so an
+     * explicit `http://` URL is honored only for local hosts (loopback,
+     * private/link-local LAN, `.local`); any remote host is upgraded to
+     * `https://`. Cleartext remains available in the network security config
+     * solely for the token-less Local Ollama LAN feature.
      */
     internal fun apiUrl(path: String): String? {
         val base = baseUrl.trim().trimEnd('/')
         if (base.isEmpty()) return null
-        val withScheme = if (BASE_HTTP.containsMatchIn(base)) base else "https://$base"
-        // Tolerate a URL that already includes the API prefix.
-        return if (withScheme.endsWith("/api/v1")) {
-            withScheme + path
+        val withScheme = if (BASE_HTTP.containsMatchIn(base)) {
+            base
         } else {
-            withScheme + "/api/v1" + path
+            val authority = base.substringBefore('/')
+            val host = if (authority.startsWith("[")) {
+                authority.substringAfter('[').substringBefore(']')
+            } else {
+                authority.substringBefore(':')
+            }
+            (if (isLocalHost(host)) "http://" else "https://") + base
         }
+        val secured = enforceTlsForRemoteHost(withScheme)
+        // Tolerate a URL that already includes the API prefix.
+        return if (secured.endsWith("/api/v1")) {
+            secured + path
+        } else {
+            secured + "/api/v1" + path
+        }
+    }
+
+    /**
+     * Upgrades `http://` to `https://` unless the host is local. The API token
+     * is sent to this URL on every call, so cleartext to a remote host would
+     * leak it.
+     */
+    private fun enforceTlsForRemoteHost(url: String): String {
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
+        if (!uri.scheme.equals("http", ignoreCase = true)) return url
+        val host = uri.host ?: return url
+        if (isLocalHost(host)) return url
+        return "https://" + url.substringAfter("://")
     }
 
     private companion object {
         const val AUTHORIZATION = "authorization"
+
+        /**
+         * True for hosts where cleartext HTTP is acceptable because no bearer
+         * token is exposed beyond the local network segment: loopback,
+         * private (RFC 1918) and link-local IPv4, IPv6 loopback/ULA/link-local,
+         * and `.local`/`.localhost` names.
+         */
+        internal fun isLocalHost(host: String): Boolean {
+            val normalized = host.trim().trim('[', ']').lowercase()
+            if (normalized == "localhost" ||
+                normalized.endsWith(".localhost") ||
+                normalized.endsWith(".local")
+            ) {
+                return true
+            }
+            if (normalized == "::1" ||
+                normalized.startsWith("fe8") || normalized.startsWith("fe9") ||
+                normalized.startsWith("fea") || normalized.startsWith("feb") ||
+                normalized.startsWith("fc") || normalized.startsWith("fd")
+            ) {
+                return true
+            }
+            val octets = normalized.split('.')
+            if (octets.size == 4) {
+                val values = octets.map { it.toIntOrNull() ?: return false }
+                if (values.any { it < 0 || it > 255 }) return false
+                val first = values[0]
+                val second = values[1]
+                return first == 127 ||
+                    first == 10 ||
+                    (first == 172 && second in 16..31) ||
+                    (first == 192 && second == 168) ||
+                    (first == 169 && second == 254)
+            }
+            return false
+        }
 
         val JSON = Json {
             ignoreUnknownKeys = true
