@@ -7,10 +7,8 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -79,10 +75,10 @@ private enum class PrefDialog { BadgeMode, Provider, Account, Interval }
  *
  * Uses the platform pattern instead of a custom scrolling Column: one Scaffold
  * owns the insets (see AppRoot), a TopAppBar owns the back arrow, and content is a
- * LazyColumn of collapsible sections containing ListItems, switches and
- * single-choice dialogs. Sections start collapsed so every group stays visible
- * without scrolling. All text colours are explicit so the fixed dashboard palette
- * cannot leave dark-on-dark or white-on-white labels.
+ * LazyColumn of sections containing ListItems, switches and single-choice
+ * dialogs. Every section is expanded so all options are visible without taps.
+ * All text colours are explicit so the fixed dashboard palette cannot leave
+ * dark-on-dark or white-on-white labels.
  *
  * Settings are observed through `SettingsStore.state`, so a change recomposes the
  * row that shows the current value instead of relying on an incidental redraw.
@@ -145,7 +141,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         item(key = "badge") {
-            CollapsibleSection(title = "Badge", icon = Icons.Filled.Star) {
+            SettingsSection(title = "Badge", icon = Icons.Filled.Star) {
                 PreferenceRow(
                     icon = Icons.Filled.Info,
                     title = "What to show",
@@ -176,7 +172,7 @@ fun SettingsScreen(
         }
 
         item(key = "appearance") {
-            CollapsibleSection(title = "Appearance", icon = Icons.Filled.Edit) {
+            SettingsSection(title = "Appearance", icon = Icons.Filled.Edit) {
                 for (option in ThemeMode.entries) {
                     ThemeChoiceRow(
                         mode = option,
@@ -190,7 +186,7 @@ fun SettingsScreen(
         }
 
         item(key = "sync-data") {
-            CollapsibleSection(title = "Sync & Data", icon = Icons.Filled.Refresh) {
+            SettingsSection(title = "Sync & Data", icon = Icons.Filled.Refresh) {
                 PreferenceRow(
                     icon = Icons.Filled.Refresh,
                     title = "Sync interval",
@@ -221,7 +217,7 @@ fun SettingsScreen(
         }
 
         item(key = "notifications") {
-            CollapsibleSection(title = "Notifications", icon = Icons.Filled.Notifications) {
+            SettingsSection(title = "Notifications", icon = Icons.Filled.Notifications) {
                 SwitchRow(
                     icon = Icons.Filled.Notifications,
                     title = "Warning alerts",
@@ -286,7 +282,7 @@ fun SettingsScreen(
         }
 
         item(key = "connection") {
-            CollapsibleSection(title = "Connection", icon = Icons.Filled.Settings) {
+            SettingsSection(title = "Connection", icon = Icons.Filled.Settings) {
                 PreferenceRow(
                     icon = Icons.Filled.Info,
                     title = "Server",
@@ -314,7 +310,7 @@ fun SettingsScreen(
         }
 
         item(key = "about") {
-            CollapsibleSection(title = "About", icon = Icons.Filled.Info) {
+            SettingsSection(title = "About", icon = Icons.Filled.Info) {
                 PreferenceRow(
                     icon = Icons.Filled.Info,
                     title = "Version",
@@ -398,57 +394,38 @@ fun SettingsScreen(
     }
 }
 
-/**
- * A settings group that is collapsed by default so the screen stays short and
- * every section is visible at a glance. Tapping the header expands the rows with
- * a short animation; the chevron and its content description announce the state.
- */
+/** Visual heading that groups the settings below it without collapsing them. */
 @Composable
-private fun CollapsibleSection(
+private fun SectionHeader(title: String, icon: ImageVector) {
+    ListItem(
+        modifier = Modifier.fillMaxWidth(),
+        leadingContent = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        headlineContent = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+    )
+}
+
+/** A settings group whose rows are always visible below its header. */
+@Composable
+private fun SettingsSection(
     title: String,
     icon: ImageVector,
-    defaultExpanded: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(defaultExpanded) }
-
     Column(modifier = Modifier.fillMaxWidth()) {
-        ListItem(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded },
-            leadingContent = {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            },
-            headlineContent = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            },
-            trailingContent = {
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Filled.KeyboardArrowUp
-                    } else {
-                        Icons.Filled.KeyboardArrowDown
-                    },
-                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-        )
-        AnimatedVisibility(visible = expanded) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                content = content,
-            )
-        }
+        SectionHeader(title = title, icon = icon)
+        content()
     }
 }
 
