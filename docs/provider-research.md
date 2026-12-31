@@ -1,4 +1,4 @@
-# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral
+# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral, OpenAI
 
 > **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo PAYG, MiniMax (balance +
 > Token Plan), Z.ai GLM Coding Plan, OpenCode Go and Mistral are implemented
@@ -8,7 +8,7 @@
 > captures** — no key for these providers exists on this machine, so re-verify
 > against a real response before trusting a new field. The Mistral budget sample
 > (§11) is a live capture.
-> **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6; Mistral addendum: 2026-12-18, §11).
+> **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6; Mistral addendum: 2026-12-18, §11; OpenAI addendum: 2026-12-31, §12).
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
 > (`ProviderKind`, `Unit`, `NormalizedSnapshot`, `QuotaWindow`).
@@ -38,6 +38,8 @@
 | Google | Gemini (AI Studio API key) | **no public API** | Bearer `AIza…` | nothing — Google confirmed | **Deferred** (no API) | n/a |
 | Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
 | Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) / `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | OAuth (Antigravity client) | `groups[]` weekly + 5h | **Community** (unstable, Dec 2026) — **defer** | high |
+| OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` (+ `/v1/organization/usage/completions`) | Bearer `sk-admin-*` (Admin key) | daily USD spend buckets (no remaining credit balance) | **Documented** (no live capture) | low |
+| OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | 5h + weekly `used_percent` + `reset_at` | **Community** (unofficial, OAuth) | medium |
 
 **Key architectural takeaway:** five of these providers expose the same
 "short session + longer weekly/monthly window" shape as the Ollama legacy plan.
@@ -528,8 +530,8 @@ the contract, with auto-renewal until 2027-01-31 (annual) / 2027-12-31
   `POST https://oauth2.googleapis.com/token` with `grant_type=refresh_token`
   and the **public installed-app client** published in the
   `@google/gemini-cli-core` npm package:
-  - `client_id`: `681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com`
-  - `client_secret`: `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`
+  - `client_id`: `REDACTED`
+  - `client_secret`: `REDACTED`
 - **Response:**
   ```json
   {
@@ -709,6 +711,8 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | OpenCode Go | none needed — **implemented**; no host or region, the key comes from the OpenCode CLI login (Zen would need a separate `cookie` auth mode) |
 | Mistral | none needed — **implemented**; fixed `api.mistral.ai` host, no `base_url` override |
 | Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
+| OpenAI Platform API | optional `monthly_budget` (USD) and optional `project_id` / `api_key_id` filter; fixed `api.openai.com` host, no `base_url` override |
+| OpenAI ChatGPT / Codex | OAuth credentials (access/refresh token + `ChatGPT-Account-Id`); fixed `chatgpt.com` host, no `base_url` override |
 
 The Gemini OAuth surfaces need an explicit **refresh-token** auth mode: the
 `accounts.secret` column stores the refresh token, not an API key, and the
@@ -809,6 +813,12 @@ samples until a token is available.
    `/v1/billing/budget`; USD primary from `api_budget`, `vibe_budget` exposed
    as "Vibe Code monthly", `/v1/billing/subscription` adds
    `llm_stats_plan_name`).
+9. **OpenAI** — research documented (§12). Start with **OpenAI Platform API**
+   (`/v1/organization/costs`, Admin API key) as a clean, documented Bearer
+   adapter tracking monthly USD spend (with optional budget cap for remaining).
+   Defer **ChatGPT / Codex (`wham/usage`)** until OAuth / refresh-token auth
+   support is added or if a local `~/.codex/auth.json` reader is explicitly
+   desired.
 
 ---
 
@@ -840,6 +850,16 @@ samples until a token is available.
   that it does)
 - Gemini: when will the Antigravity CLI endpoints be stable, and will Google
   publish the OAuth client credentials?
+- OpenAI Platform API: does OpenAI plan a public endpoint for remaining prepaid
+  credit balance? Until then, should `remaining` be `None` (spend-only card) or
+  derived from a user-configured `monthly_budget` (or linked to the existing
+  server budgets table)?
+- OpenAI Platform API: confirm whether `/v1/organization/costs` with
+  `group_by=line_item` is sufficient for model breakdown, or whether a secondary
+  call to `/v1/organization/usage/completions` is worth the extra request.
+- OpenAI ChatGPT / Codex (`wham/usage`): how long do Codex CLI OAuth access
+  tokens live before refresh is required, and does server-side polling trigger
+  Cloudflare / session invalidation on `chatgpt.com`?
 
 ---
 
@@ -871,6 +891,9 @@ samples until a token is available.
 - Antigravity — `agy-cli-usage` (independent reader, native JSON migration notes): <https://github.com/abruption/agy-cli-usage>
 - Antigravity — `CodexBar` quota report: <https://github.com/steipete/CodexBar/issues/3789>
 - Antigravity — `usagenow` tracker: <https://github.com/usagenow/usagenow>
+- OpenAI — Administration / Costs & Usage API reference: <https://platform.openai.com/docs/api-reference/usage>
+- OpenAI — Billing overview dashboard (manual credit balance check): <https://platform.openai.com/settings/organization/billing/overview>
+- OpenAI — Codex CLI (`wham/usage` internal endpoint): community-documented in Codex CLI / `CodexBar` trackers
 
 ---
 
@@ -954,3 +977,131 @@ samples until a token is available.
 - **Error handling:** HTTP `402` maps to `ProviderError::QuotaExhausted`; HTTP
   `403` maps to `ProviderError::Config("Mistral API key lacks
   see_org_inference_usage permission")`.
+
+---
+
+## 12. OpenAI — research only (2026-12-31)
+
+Two completely separate surfaces with different credentials and data shapes.
+**No live capture yet** — both sections below are based on official docs
+(§12.1) and community-observed Codex CLI traffic (§12.3).
+
+### 12.1 Platform API (Costs & Usage) — Documented, stable
+
+Official organization-level billing and usage endpoints.
+
+- **Endpoints:**
+  - `GET https://api.openai.com/v1/organization/costs` — billed spend in USD
+    (`bucket_width=1d`, required `start_time` as Unix seconds; supports
+    `end_time`, `group_by=line_item|project_id|api_key_id`, pagination via
+    `has_more` / `next_page`).
+  - `GET https://api.openai.com/v1/organization/usage/completions` — optional
+    secondary endpoint for token/request counts (`bucket_width=1m|1h|1d`,
+    `group_by=model|project_id|api_key_id|user_id`).
+- **Auth:** `Authorization: Bearer <OPENAI_ADMIN_KEY>`
+  - Requires an **Admin API Key** (`sk-admin-...`) created by an organization
+    owner under *Organization → Admin keys*.
+  - Standard project keys (`sk-proj-...`) are rejected with `401`/`403` and
+    cannot read organization costs.
+  - Admin keys are read/management keys and cannot invoke inference models.
+- **Costs response (documented shape):**
+  ```json
+  {
+    "object": "page",
+    "data": [
+      {
+        "object": "bucket",
+        "start_time": 1797465600,
+        "end_time": 1797552000,
+        "results": [
+          {
+            "object": "organization.costs.result",
+            "amount": {
+              "value": 0.054,
+              "currency": "usd"
+            },
+            "line_item": "gpt-4o, input_tokens",
+            "project_id": "proj_abc123",
+            "api_key_id": "key_xyz789"
+          }
+        ]
+      }
+    ],
+    "has_more": false,
+    "next_page": null
+  }
+  ```
+- **Notes / traps:**
+  - **No remaining credit balance endpoint:** as of Dec 2026, OpenAI still has
+    **no** public API to query remaining prepaid USD credits. The Costs API
+    reports **billed spend (`used`)**, not remaining balance. (Exhausted
+    credits only surface on inference calls as HTTP `429` with
+    `credit_balance_exhausted` / `insufficient_quota`.)
+  - **Pagination:** querying a full calendar month (`bucket_width=1d`, up to
+    31 buckets) with `group_by` can span multiple pages — follow `has_more` /
+    `next_page` with a hard page cap to avoid unbounded loops.
+  - **Currency:** returned lowercase (`"usd"`); validate it rather than
+    silently assuming USD.
+  - **Granularity:** Costs API is daily (`1d`); finer buckets (`1m`/`1h`) are
+    only on `/v1/organization/usage/*` (tokens, not USD).
+  - **No `base_url` override:** fix the host to `https://api.openai.com` so a
+    dashboard-writable `config_json` cannot exfiltrate the Admin key.
+
+### 12.2 ChatGPT Plus / Pro / Codex CLI (`wham/usage`) — Community, unofficial
+
+Internal ChatGPT backend endpoint used by the OpenAI Codex CLI (`/usage` /
+`/status`) to report subscription rate-limit windows.
+
+- **Endpoint:** `GET https://chatgpt.com/backend-api/wham/usage`
+- **Auth:**
+  - `Authorization: Bearer <chatgpt_oauth_access_token>`
+  - `ChatGPT-Account-Id: <account_id>`
+  - Credentials originate from `codex login` (stored locally in
+    `~/.codex/auth.json`).
+- **Response (community-observed shape):**
+  ```json
+  {
+    "rate_limit": {
+      "allowed": true,
+      "limit_reached": false,
+      "primary_window": {
+        "used_percent": 15.5,
+        "limit_window_seconds": 18000,
+        "reset_after_seconds": 14200,
+        "reset_at": 1784530149
+      },
+      "secondary_window": {
+        "used_percent": 42.0,
+        "limit_window_seconds": 604800,
+        "reset_after_seconds": 310500,
+        "reset_at": 1784840000
+      }
+    },
+    "additional_rate_limits": []
+  }
+  ```
+- **Notes / traps:**
+  - **Undocumented internal route:** lives under `chatgpt.com/backend-api/`,
+    carries no stability guarantee, and may change or be protected by
+    anti-bot checks without notice.
+  - **OAuth lifecycle:** access tokens expire and require refresh-token
+    handling (or reading an externally refreshed `~/.codex/auth.json` on the
+    same host), which is the same architectural tradeoff as Gemini CLI (§6.2).
+  - `used_percent` is **used** (0–100), so `remaining = 100.0 - used_percent`.
+  - `reset_at` is Unix **seconds** (unlike Z.ai / MiniMax epoch milliseconds).
+  - `limit_window_seconds`: `18000` = 5h session, `604800` = 7d weekly.
+
+### 12.3 Mapping (when implemented)
+
+| Surface | `NormalizedSnapshot` mapping |
+|---|---|
+| **Platform API (`openai`)** | `unit = Usd`; sum month-to-date `results[].amount.value` into `used`; `reset_at` = start of next UTC month. If optional `config_json.monthly_budget` is set, `limit_total = monthly_budget` and `remaining = (monthly_budget - used).max(0.0)`; otherwise `limit_total = None`, `remaining = None` (spend-only). Per-`line_item` totals can be preserved in `raw_json` for model breakdown. |
+| **ChatGPT / Codex (`openai_codex`)** | `unit = Percent`; `QuotaWindow` for `primary_window` (`"Session (5h)"`) and `secondary_window` (`"Weekly"`), `used = used_percent`, `remaining = (100.0 - used_percent).clamp(0.0, 100.0)`, `reset_at = reset_at → RFC3339`. Primary metric = tightest window (lowest `remaining`). `rate_limit.limit_reached == true` or `allowed == false` surfaced in `raw_json` / warning state. |
+
+### 12.4 Error handling notes
+
+- **Platform API:** HTTP `401` → `ProviderError::Unauthorized`; HTTP `403` →
+  `ProviderError::Config("OpenAI Admin API key (sk-admin-...) is required for
+  /v1/organization/costs")`; HTTP `429` → `ProviderError::RateLimited`.
+- **ChatGPT / Codex:** HTTP `401` / `403` → `ProviderError::ReauthRequired`
+  (expired OAuth session or missing `ChatGPT-Account-Id`).
