@@ -5,6 +5,7 @@ import com.llmstats.android.domain.CostIntelligenceResponse
 import com.llmstats.android.domain.PlanRecommendationResponse
 import com.llmstats.android.domain.Budget
 import com.llmstats.android.domain.HistoryResponse
+import com.llmstats.android.domain.PricingHistoryPoint
 import com.llmstats.android.domain.Summary
 import java.io.IOException
 import java.net.URLEncoder
@@ -217,6 +218,43 @@ open class ApiClient(
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Reads recorded reference price history for one provider.
+     *
+     * Best-effort like the other analytics endpoints: any failure returns
+     * `null` so the screen can show an empty state instead of crashing.
+     */
+    open fun pricingHistory(provider: String, range: String): List<PricingHistoryPoint>? {
+        val url = apiUrl(
+            "/pricing-history?provider=${encode(provider)}&range=${encode(range)}",
+        ) ?: return null
+        if (token.isBlank()) return null
+        val request = authorized(url).get().build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    json.decodeFromString(
+                        ListSerializer(PricingHistoryPoint.serializer()),
+                        response.body.string(),
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Asks the server to record the current reference prices. */
+    open fun recordPricing(): Boolean {
+        val url = apiUrl("/admin/record-pricing") ?: return false
+        val request = authorized(url).post(EMPTY_BODY).build()
+        return executeNoContent(request)
     }
 
     /**

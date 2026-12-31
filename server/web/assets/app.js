@@ -24,6 +24,20 @@
     mistral: { label: 'Mistral', accent: '#ff8205' },
   };
 
+  const PRICING_PROVIDERS = [
+    { key: 'openai', label: 'OpenAI' },
+    { key: 'anthropic', label: 'Anthropic' },
+    { key: 'mistral', label: 'Mistral' },
+    { key: 'deepseek', label: 'DeepSeek' },
+    { key: 'ollama', label: 'Ollama' },
+    { key: 'qwen', label: 'Qwen' },
+    { key: 'kimi', label: 'Kimi' },
+    { key: 'mimo', label: 'Xiaomi MiMo' },
+    { key: 'minimax', label: 'MiniMax' },
+    { key: 'zai', label: 'Z.ai' },
+    { key: 'opencode_go', label: 'OpenCode Go' },
+  ];
+
   const state = {
     summary: null,
     editingId: null,
@@ -37,6 +51,9 @@
     analyticsChart: null,
     costSeq: 0,
     planSeq: 0,
+    pricingSeq: 0,
+    pricingProvider: 'openai',
+    pricingChart: null,
     view: 'subscriptions',
     summaryTimer: null,
     countdownTimer: null,
@@ -1288,6 +1305,7 @@
       loadAnalytics();
       loadCostIntelligence();
       loadPlanRecommendation();
+      loadPricingHistory();
     }
   }
 
@@ -1640,6 +1658,177 @@
     }
   }
 
+  // ------------------------------------------------------- pricing history
+
+  function populatePricingProviders() {
+    const select = $('#pricing-history-provider');
+    if (!select) return;
+    select.replaceChildren();
+    for (const provider of PRICING_PROVIDERS) {
+      const option = el('option', null, provider.label);
+      option.value = provider.key;
+      select.append(option);
+    }
+    select.value = state.pricingProvider;
+  }
+
+  function destroyPricingChart() {
+    if (state.pricingChart) {
+      state.pricingChart.destroy();
+      state.pricingChart = null;
+    }
+  }
+
+  async function loadPricingHistory() {
+    const seq = ++state.pricingSeq;
+    const provider = state.pricingProvider;
+    try {
+      const data = await api(
+        `/api/v1/pricing-history?provider=${encodeURIComponent(provider)}&range=90d`,
+      );
+      if (seq !== state.pricingSeq) return;
+      renderPricingHistory(Array.isArray(data) ? data : []);
+    } catch (error) {
+      if (seq !== state.pricingSeq) return;
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      destroyPricingChart();
+      const canvas = $('#pricing-history-chart');
+      if (canvas) canvas.hidden = true;
+      const empty = $('#pricing-history-empty');
+      if (empty) {
+        empty.textContent = `Could not load pricing history: ${error.message}`;
+        empty.hidden = false;
+      }
+    }
+  }
+
+  function renderPricingHistory(points) {
+    const canvas = $('#pricing-history-chart');
+    const empty = $('#pricing-history-empty');
+    if (!canvas || !empty) return;
+
+    destroyPricingChart();
+
+    if (!points.length) {
+      empty.textContent =
+        'No pricing snapshots recorded yet. Use Record to save the current reference prices.';
+      empty.hidden = false;
+      canvas.hidden = true;
+      return;
+    }
+
+    if (typeof Chart === 'undefined') {
+      empty.textContent = 'Chart library failed to load.';
+      empty.hidden = false;
+      canvas.hidden = true;
+      return;
+    }
+
+    empty.hidden = true;
+    canvas.hidden = false;
+
+    const css = getComputedStyle(document.documentElement);
+    const muted = css.getPropertyValue('--text-muted').trim() || '#94a3b8';
+    const grid = css.getPropertyValue('--chart-grid').trim() || 'rgba(148,163,184,.14)';
+    const accent = css.getPropertyValue('--accent').trim() || '#6366f1';
+    const outputColor = '#f97316';
+
+    const context = canvas.getContext('2d');
+    state.pricingChart = new Chart(context, {
+      type: 'line',
+      data: {
+        labels: points.map((point) => String(point.date || '').slice(0, 10)),
+        datasets: [
+          {
+            label: 'Input price',
+            data: points.map((point) =>
+              Number.isFinite(point.input_price) ? point.input_price : 0,
+            ),
+            borderColor: accent,
+            backgroundColor: accent,
+            borderWidth: 2,
+            pointRadius: 2,
+            pointHoverRadius: 4,
+            tension: 0.25,
+          },
+          {
+            label: 'Output price',
+            data: points.map((point) =>
+              Number.isFinite(point.output_price) ? point.output_price : 0,
+            ),
+            borderColor: outputColor,
+            backgroundColor: outputColor,
+            borderWidth: 2,
+            pointRadius: 2,
+            pointHoverRadius: 4,
+            tension: 0.25,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 320 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            labels: { color: muted, boxWidth: 10, boxHeight: 10 },
+          },
+          tooltip: {
+            backgroundColor: 'rgba(8, 13, 26, 0.94)',
+            borderColor: grid,
+            borderWidth: 1,
+            padding: 10,
+            callbacks: {
+              label: (item) =>
+                `${item.dataset.label}: ${formatUnitValue(item.parsed.y, 'USD')} / 1M`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: muted, maxTicksLimit: 8, maxRotation: 0 },
+            grid: { display: false },
+          },
+          y: {
+            beginAtZero: true,
+            ticks: {
+              color: muted,
+              maxTicksLimit: 5,
+              callback: (value) => formatAxisValue(value, 'USD'),
+            },
+            grid: { color: grid },
+          },
+        },
+      },
+    });
+  }
+
+  async function recordPricing() {
+    const button = $('#pricing-history-record');
+    if (button) button.disabled = true;
+    try {
+      await api('/api/v1/admin/record-pricing', { method: 'POST' });
+      await loadPricingHistory();
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      const empty = $('#pricing-history-empty');
+      if (empty) {
+        empty.textContent = `Could not record pricing: ${error.message}`;
+        empty.hidden = false;
+      }
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
   // ------------------------------------------------------------ confirm UI
 
   let confirmResolve = null;
@@ -1702,6 +1891,18 @@
         setActiveAnalyticsRange(state.analyticsRange);
         loadAnalytics();
       });
+    }
+
+    const pricingSelect = $('#pricing-history-provider');
+    if (pricingSelect) {
+      pricingSelect.addEventListener('change', (event) => {
+        state.pricingProvider = event.target.value || 'openai';
+        loadPricingHistory();
+      });
+    }
+    const recordButton = $('#pricing-history-record');
+    if (recordButton) {
+      recordButton.addEventListener('click', () => recordPricing());
     }
 
     $('#nav-subscriptions').addEventListener('click', () => showView('subscriptions'));
@@ -1770,6 +1971,7 @@
 
   async function boot() {
     bindEvents();
+    populatePricingProviders();
     setActiveRange('7d');
     setActiveAnalyticsRange(state.analyticsRange);
     showView('subscriptions');

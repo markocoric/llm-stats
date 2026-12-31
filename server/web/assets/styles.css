@@ -1238,6 +1238,16 @@ textarea:focus {
   color: var(--text-muted);
 }
 
+.pricing-history-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pricing-history-controls select {
+  min-width: 140px;
+}
+
 @media (max-width: 640px) {
   .cost-row {
     grid-template-columns: 1fr 1fr;

@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod alert_rules;
 pub mod budgets;
 pub mod daily_usage;
+pub mod pricing_history;
 pub mod snapshots;
 
 use std::path::Path;
@@ -20,6 +21,8 @@ const BUDGETS_MIGRATION_SQL: &str = include_str!("../../migrations/003_budgets.s
 const DAILY_USAGE_MIGRATION_SQL: &str = include_str!("../../migrations/004_daily_usage.sql");
 const TOKEN_SPLIT_MIGRATION_SQL: &str = include_str!("../../migrations/005_token_split.sql");
 const RATE_LIMITS_MIGRATION_SQL: &str = include_str!("../../migrations/006_rate_limits.sql");
+const PRICING_HISTORY_MIGRATION_SQL: &str =
+    include_str!("../../migrations/007_pricing_history.sql");
 
 /// Errors raised by the persistence layer.
 #[derive(Debug, Error)]
@@ -104,6 +107,7 @@ impl Database {
         conn.execute_batch(DAILY_USAGE_MIGRATION_SQL).await?;
         apply_alter_migration(&conn, TOKEN_SPLIT_MIGRATION_SQL).await?;
         apply_alter_migration(&conn, RATE_LIMITS_MIGRATION_SQL).await?;
+        conn.execute_batch(PRICING_HISTORY_MIGRATION_SQL).await?;
 
         // Foreign keys default to OFF in SQLite. Turso honours this pragma, but
         // account deletion also removes snapshots explicitly so a no-op pragma

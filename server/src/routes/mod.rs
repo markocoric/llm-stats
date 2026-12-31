@@ -4,6 +4,7 @@ pub mod analytics;
 pub mod api;
 pub mod cost_intelligence;
 pub mod plan_recommendation;
+pub mod pricing_history;
 pub mod version;
 pub mod web;
 
@@ -69,6 +70,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/plan-recommendation",
             get(plan_recommendation::get_plan_recommendation),
+        )
+        .route(
+            "/pricing-history",
+            get(pricing_history::get_pricing_history),
+        )
+        .route(
+            "/admin/record-pricing",
+            post(pricing_history::record_pricing),
         )
         .route("/logout", post(api::logout))
         .route_layer(middleware::from_fn_with_state(

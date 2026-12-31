@@ -100,6 +100,14 @@ data class PlanRecommendation(
     val message: String = "",
 )
 
+/** One recorded reference price point from `GET /api/v1/pricing-history`. */
+@Serializable
+data class PricingHistoryPoint(
+    val date: String = "",
+    @SerialName("input_price") val inputPrice: Double = 0.0,
+    @SerialName("output_price") val outputPrice: Double = 0.0,
+)
+
 /** One provider's contribution to the 24h spend overview. */
 @Serializable
 data class ProviderUsage(

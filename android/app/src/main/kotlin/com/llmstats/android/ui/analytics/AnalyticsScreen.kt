@@ -61,6 +61,7 @@ private enum class AnalyticsTab(val label: String) {
     Spend("Spend"),
     Tokens("Tokens"),
     Cost("Cost"),
+    Pricing("Pricing"),
 }
 
 /** What the analytics screen renders; kept separate from the network outcome. */
@@ -135,6 +136,8 @@ fun AnalyticsScreen(
             CostIntelligenceScreen(loader = loader)
             Spacer(modifier = Modifier.height(20.dp))
             PlanRecommendationScreen(loader = loader)
+        } else if (tab == AnalyticsTab.Pricing) {
+            PricingHistoryScreen(loader = loader)
         } else {
             when (val current = viewState) {
                 AnalyticsViewState.Loading -> {
@@ -176,7 +179,7 @@ fun AnalyticsScreen(
                             ProviderUsageList(response.providerBreakdown)
                         }
                         AnalyticsTab.Tokens -> TokensContent(response)
-                        AnalyticsTab.Cost -> Unit
+                        AnalyticsTab.Cost, AnalyticsTab.Pricing -> Unit
                     }
                 }
             }
