@@ -131,6 +131,20 @@ data class HistoryResponse(
     @SerialName("account_id") val accountId: String = "",
     val range: String = "",
     val points: List<Snapshot> = emptyList(),
+    /**
+     * Server-computed usage stats (total used, burn rate, days left). Null on
+     * older servers, in which case the client falls back to local calculation.
+     */
+    @SerialName("usage_analytics") val usageAnalytics: UsageAnalytics? = null,
+)
+
+/** Server-computed usage statistics over a history range. */
+@Serializable
+data class UsageAnalytics(
+    @SerialName("total_used") val totalUsed: Double = 0.0,
+    @SerialName("avg_daily_usage") val avgDailyUsage: Double = 0.0,
+    @SerialName("days_until_exhaustion") val daysUntilExhaustion: Double? = null,
+    val unit: String = "",
 )
 
 /**

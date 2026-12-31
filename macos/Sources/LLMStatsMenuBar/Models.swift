@@ -174,6 +174,61 @@ struct QuotaWindow: Codable, Identifiable, Sendable {
     var id: String { "\(label)|\(resetAt ?? "")" }
 }
 
+// MARK: - History API models
+
+/// Server-computed usage statistics over a history range.
+struct UsageAnalytics: Codable, Equatable, Sendable {
+    let totalUsed: Double
+    let avgDailyUsage: Double
+    let daysUntilExhaustion: Double?
+    let unit: String
+
+    enum CodingKeys: String, CodingKey {
+        case totalUsed = "total_used"
+        case avgDailyUsage = "avg_daily_usage"
+        case daysUntilExhaustion = "days_until_exhaustion"
+        case unit
+    }
+}
+
+/// Mirrors `GET /api/v1/accounts/{id}/history`.
+///
+/// `usageAnalytics` is computed on the server; it is `nil` on older servers so
+/// clients fall back to their local calculation.
+struct HistoryResponse: Codable, Sendable {
+    let accountID: String
+    let range: String
+    let points: [Snapshot]
+    let usageAnalytics: UsageAnalytics?
+
+    init(
+        accountID: String,
+        range: String,
+        points: [Snapshot],
+        usageAnalytics: UsageAnalytics? = nil
+    ) {
+        self.accountID = accountID
+        self.range = range
+        self.points = points
+        self.usageAnalytics = usageAnalytics
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        accountID = try container.decodeIfPresent(String.self, forKey: .accountID) ?? ""
+        range = try container.decodeIfPresent(String.self, forKey: .range) ?? ""
+        points = try container.decodeIfPresent([Snapshot].self, forKey: .points) ?? []
+        usageAnalytics = try container.decodeIfPresent(UsageAnalytics.self, forKey: .usageAnalytics)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case accountID = "account_id"
+        case range
+        case points
+        case usageAnalytics = "usage_analytics"
+    }
+}
+
 // MARK: - Presentation helpers
 
 struct ProviderGroup: Identifiable, Sendable {

@@ -377,6 +377,100 @@ class HistoryChartDataTest {
     }
 
     @Test
+    fun usageChartPrefersServerAnalyticsWhenPresent() {
+        val usage = HistoryResponse(
+            accountId = "a1",
+            range = "7d",
+            points = listOf(
+                point(
+                    "2026-12-07T00:00:00Z",
+                    unit = "USD",
+                    remaining = 90.0,
+                    used = 10.0,
+                    limitTotal = 100.0,
+                ),
+                point(
+                    "2026-12-09T00:00:00Z",
+                    unit = "USD",
+                    remaining = 86.0,
+                    used = 14.0,
+                    limitTotal = 100.0,
+                ),
+            ),
+            usageAnalytics = UsageAnalytics(
+                totalUsed = 9.5,
+                avgDailyUsage = 4.75,
+                daysUntilExhaustion = 3.0,
+                unit = "USD",
+            ),
+        ).toUsageChartData()!!
+
+        assertEquals(9.5, usage.totalUsed, 0.0001)
+        assertEquals(4.75, usage.avgDailyUsage, 0.0001)
+        assertEquals(3.0, usage.daysUntilExhaustion!!, 0.0001)
+    }
+
+    @Test
+    fun usageChartFallsBackToLocalCalculationWhenServerAnalyticsIsNull() {
+        val usage = HistoryResponse(
+            accountId = "a1",
+            range = "7d",
+            points = listOf(
+                point(
+                    "2026-12-07T00:00:00Z",
+                    unit = "USD",
+                    remaining = 90.0,
+                    used = 10.0,
+                    limitTotal = 100.0,
+                ),
+                point(
+                    "2026-12-09T00:00:00Z",
+                    unit = "USD",
+                    remaining = 86.0,
+                    used = 14.0,
+                    limitTotal = 100.0,
+                ),
+            ),
+            usageAnalytics = null,
+        ).toUsageChartData()!!
+
+        assertEquals(4.0, usage.totalUsed, 0.0001)
+        assertEquals(2.0, usage.avgDailyUsage, 0.0001)
+        assertEquals(7.0, usage.daysUntilExhaustion!!, 0.0001)
+    }
+
+    @Test
+    fun historyResponseDecodesUsageAnalytics() {
+        val decoded = Json { ignoreUnknownKeys = true }
+            .decodeFromString(
+                HistoryResponse.serializer(),
+                """
+                {
+                  "account_id": "a1",
+                  "range": "7d",
+                  "points": [],
+                  "usage_analytics": {
+                    "total_used": 4.0,
+                    "avg_daily_usage": 2.0,
+                    "days_until_exhaustion": 7.0,
+                    "unit": "USD"
+                  }
+                }
+                """,
+            )
+
+        assertEquals(
+            UsageAnalytics(
+                totalUsed = 4.0,
+                avgDailyUsage = 2.0,
+                daysUntilExhaustion = 7.0,
+                unit = "USD",
+            ),
+            decoded.usageAnalytics,
+        )
+    }
+
+    @Test
     fun rateAndDaysRemainingFormatting() {
         assertEquals("$0.42/day", Format.rate(0.42, "USD"))
         assertEquals("1.5%/day", Format.rate(1.5, "PERCENT"))

@@ -114,7 +114,9 @@ fun HistoryResponse.toUsageChartData(): UsageChartData? {
     }
     if (ok.isEmpty()) return null
 
-    val unit = ok.last().unit.ifBlank { "USD" }
+    val analytics = usageAnalytics
+    val unit = analytics?.unit?.takeIf { it.isNotBlank() }
+        ?: ok.last().unit.ifBlank { "USD" }
     val values = ok.mapNotNull { it.used }
     val dataMin = values.min()
     val dataMax = values.max()
@@ -143,23 +145,31 @@ fun HistoryResponse.toUsageChartData(): UsageChartData? {
         )
     }
 
-    val totalUsed = (values.last() - values.first()).coerceAtLeast(0.0)
     val firstAt = ok.first().fetchedAt
     val lastAt = ok.last().fetchedAt
+    val localTotalUsed = (values.last() - values.first()).coerceAtLeast(0.0)
+    val totalUsed = analytics?.totalUsed ?: localTotalUsed
     val spanDays = Format.dateFrom(firstAt)?.let { start ->
         Format.dateFrom(lastAt)?.let { end ->
             (end.epochSecond - start.epochSecond) / 86_400.0
         }
     } ?: 0.0
-    val avgDailyUsage = if (spanDays > 0.0) totalUsed / spanDays else 0.0
+    val localAvgDailyUsage = if (spanDays > 0.0) totalUsed / spanDays else 0.0
+    val avgDailyUsage = analytics?.avgDailyUsage ?: localAvgDailyUsage
 
     val lastPoint = ok.last()
     val limit = lastPoint.limitTotal?.takeIf { it.isFinite() }
     val currentRemaining = lastPoint.remaining?.takeIf { it.isFinite() }
-    val daysUntilExhaustion = if (limit != null && currentRemaining != null && avgDailyUsage > 0.0) {
-        ((limit - currentRemaining) / avgDailyUsage).coerceAtLeast(0.0)
+    val localDaysUntilExhaustion =
+        if (limit != null && currentRemaining != null && avgDailyUsage > 0.0) {
+            ((limit - currentRemaining) / avgDailyUsage).coerceAtLeast(0.0)
+        } else {
+            null
+        }
+    val daysUntilExhaustion = if (analytics != null) {
+        analytics.daysUntilExhaustion
     } else {
-        null
+        localDaysUntilExhaustion
     }
 
     return UsageChartData(

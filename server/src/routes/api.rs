@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::alerts::{self, ActiveAlert};
+use crate::analytics::{self, UsageAnalytics};
 use crate::auth::{self, SESSION_COOKIE_NAME};
 use crate::budgets::BudgetAlert;
 use crate::db;
@@ -659,6 +660,9 @@ pub struct HistoryResponse {
     pub account_id: String,
     pub range: &'static str,
     pub points: Vec<HistoryPoint>,
+    /// Server-computed usage statistics. Older servers omit this field and
+    /// clients fall back to their local calculation.
+    pub usage_analytics: Option<UsageAnalytics>,
 }
 
 #[derive(Debug, Serialize)]
@@ -720,15 +724,21 @@ pub async fn history(
         state.config.max_history_points,
     )
     .await?;
-    let points = snapshots
+    let points: Vec<HistoryPoint> = snapshots
         .iter()
         .map(|snapshot| HistoryPoint::for_provider(snapshot, &account.provider))
         .collect();
+
+    let latest_ok = points.iter().rev().find(|point| point.status == "ok");
+    let limit_total = latest_ok.and_then(|point| point.limit_total);
+    let current_remaining = latest_ok.and_then(|point| point.remaining);
+    let usage_analytics = analytics::calculate_analytics(&points, limit_total, current_remaining);
 
     Ok(Json(HistoryResponse {
         account_id: id,
         range,
         points,
+        usage_analytics,
     }))
 }
 

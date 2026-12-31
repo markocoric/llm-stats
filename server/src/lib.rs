@@ -5,6 +5,7 @@
 //! tests without spawning a server process.
 
 pub mod alerts;
+pub mod analytics;
 pub mod auth;
 pub mod budgets;
 pub mod config;
