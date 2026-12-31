@@ -343,7 +343,7 @@ struct ProviderGroup: Identifiable, Sendable {
 }
 
 enum ProviderCatalog {
-    static let order = ["ollama", "deepseek", "qwen_token_plan", "kimi", "mimo", "minimax", "zai", "kimi_coding", "opencode_go", "mistral", "openai_codex"]
+    static let order = ["ollama", "deepseek", "qwen_token_plan", "kimi", "mimo", "minimax", "zai", "kimi_coding", "opencode_go", "mistral", "openai_codex", "openrouter"]
 
     static func title(for provider: String) -> String {
         switch provider {
@@ -369,6 +369,8 @@ enum ProviderCatalog {
             return "Mistral"
         case "openai_codex":
             return "OpenAI Codex"
+        case "openrouter":
+            return "OpenRouter"
         default:
             return provider
         }

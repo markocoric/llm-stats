@@ -1,0 +1,15 @@
+{
+  "data": {
+    "label": "sk-or-v1-redacted",
+    "is_free_tier": false,
+    "is_management_key": false,
+    "is_provisioning_key": false,
+    "limit": 100.0,
+    "limit_remaining": 74.5,
+    "limit_reset": "monthly",
+    "usage": 25.5,
+    "usage_daily": 2.1,
+    "usage_weekly": 14.3,
+    "usage_monthly": 25.5
+  }
+}

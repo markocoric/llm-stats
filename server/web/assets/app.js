@@ -23,6 +23,7 @@
     opencode_go: { label: 'OpenCode Go', accent: '#f43f5e' },
     mistral: { label: 'Mistral', accent: '#ff8205' },
     openai_codex: { label: 'OpenAI Codex', accent: '#10a37f' },
+    openrouter: { label: 'OpenRouter', accent: '#7c3aed' },
   };
 
   const PRICING_PROVIDERS = [
@@ -985,6 +986,8 @@
         'Mistral API key from console.mistral.ai/api-keys. Requires see_org_inference_usage permission.',
       openai_codex:
         'ChatGPT / Codex subscription (chatgpt.com/backend-api/wham/usage). Enter "local" to read ~/.codex/auth.json (optional config.home), or paste an access_token / auth.json payload.',
+      openrouter:
+        'OpenRouter API key (sk-or-v1-…). Uses /api/v1/credits for account balance (personal/management key) and falls back to /api/v1/key for restricted sub-keys.',
     };
     $('#account-provider-hint').textContent = hints[provider] || '';
   }

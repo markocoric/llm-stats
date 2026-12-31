@@ -12,6 +12,7 @@ pub mod mistral;
 pub mod ollama;
 pub mod openai_codex;
 pub mod opencode_go;
+pub mod openrouter;
 pub mod qwen;
 pub mod zai;
 
@@ -40,6 +41,8 @@ pub enum ProviderKind {
     OpenCodeGo,
     #[serde(rename = "openai_codex")]
     OpenAiCodex,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
 }
 
 impl ProviderKind {
@@ -56,6 +59,7 @@ impl ProviderKind {
             Self::Zai => "zai",
             Self::OpenCodeGo => "opencode_go",
             Self::OpenAiCodex => "openai_codex",
+            Self::OpenRouter => "openrouter",
         }
     }
 
@@ -66,7 +70,12 @@ impl ProviderKind {
     /// this is only the placeholder for error rows.
     pub fn default_unit(self) -> Unit {
         match self {
-            Self::Ollama | Self::DeepSeek | Self::Kimi | Self::MiniMax | Self::Mistral => Unit::Usd,
+            Self::Ollama
+            | Self::DeepSeek
+            | Self::Kimi
+            | Self::MiniMax
+            | Self::Mistral
+            | Self::OpenRouter => Unit::Usd,
             Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
@@ -103,6 +112,7 @@ impl FromStr for ProviderKind {
                 Ok(Self::OpenCodeGo)
             }
             "openai_codex" | "openai-codex" | "codex" | "chatgpt" => Ok(Self::OpenAiCodex),
+            "openrouter" | "open_router" | "open-router" => Ok(Self::OpenRouter),
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -276,6 +286,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::Zai => zai::quota_windows(&value),
         ProviderKind::OpenCodeGo => opencode_go::quota_windows(&value),
         ProviderKind::OpenAiCodex => openai_codex::quota_windows(&value),
+        ProviderKind::OpenRouter => openrouter::quota_windows(&value),
         ProviderKind::KimiCoding => kimi_coding::quota_windows(&value),
         // Prepaid balances: no reset windows.
         ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
@@ -300,6 +311,7 @@ pub async fn fetch(
         ProviderKind::Zai => zai::fetch(client, secret, config).await,
         ProviderKind::OpenCodeGo => opencode_go::fetch(client, secret, config).await,
         ProviderKind::OpenAiCodex => openai_codex::fetch(client, secret, config).await,
+        ProviderKind::OpenRouter => openrouter::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -827,6 +839,7 @@ mod tests {
             ProviderKind::Zai,
             ProviderKind::OpenCodeGo,
             ProviderKind::OpenAiCodex,
+            ProviderKind::OpenRouter,
             ProviderKind::KimiCoding,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
@@ -856,6 +869,13 @@ mod tests {
             assert_eq!(
                 ProviderKind::from_str(alias),
                 Ok(ProviderKind::OpenAiCodex),
+                "{alias}"
+            );
+        }
+        for alias in ["openrouter", "open_router", "open-router"] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::OpenRouter),
                 "{alias}"
             );
         }

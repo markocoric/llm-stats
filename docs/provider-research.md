@@ -1,14 +1,14 @@
-# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral, OpenAI
+# Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral, OpenAI, OpenRouter
 
 > **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo PAYG, MiniMax (balance +
-> Token Plan), Z.ai GLM Coding Plan, OpenCode Go, Mistral and OpenAI Codex are
-> implemented (`server/src/providers/*.rs`, provider ids `kimi`, `kimi_coding`,
-> `mimo`, `minimax`, `zai`, `opencode_go`, `mistral`, `openai_codex`); the rest
-> is research only. The fixtures in `server/tests/fixtures/` are **documented
-> samples, not live captures** — no key for these providers exists on this
-> machine, so re-verify against a real response before trusting a new field. The
-> Mistral budget sample (§11) and OpenAI Codex usage sample (§12.2) are live
-> captures.
+> Token Plan), Z.ai GLM Coding Plan, OpenCode Go, Mistral, OpenAI Codex and
+> OpenRouter are implemented (`server/src/providers/*.rs`, provider ids `kimi`,
+> `kimi_coding`, `mimo`, `minimax`, `zai`, `opencode_go`, `mistral`,
+> `openai_codex`, `openrouter`); the rest is research only. The fixtures in
+> `server/tests/fixtures/` are **documented samples, not live captures** — no
+> key for these providers exists on this machine, so re-verify against a real
+> response before trusting a new field. The Mistral budget sample (§11) and
+> OpenAI Codex usage sample (§12.2) are live captures.
 > **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6; Mistral addendum: 2026-12-18, §11; OpenAI addendum: 2026-12-31, §12).
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
@@ -41,6 +41,7 @@
 | Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) / `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | OAuth (Antigravity client) | `groups[]` weekly + 5h | **Community** (unstable, Dec 2026) — **defer** | high |
 | OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` (+ `/v1/organization/usage/completions`) | Bearer `sk-admin-*` (Admin key) | daily USD spend buckets (no remaining credit balance) | **Documented** (no live capture) | low |
 | OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | dynamic windows (5h/weekly/monthly `used_percent` + `reset_at`) | **Implemented** (live capture) | done |
+| OpenRouter | Credits + Key usage | `GET https://openrouter.ai/api/v1/credits` (+ `/api/v1/key`) | Bearer `sk-or-v1-*` | USD credits balance + key limit + daily/weekly/monthly spend | **Implemented** (documented shape) | done |
 
 **Key architectural takeaway:** five of these providers expose the same
 "short session + longer weekly/monthly window" shape as the Ollama legacy plan.
@@ -714,6 +715,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
 | OpenAI Platform API | optional `monthly_budget` (USD) and optional `project_id` / `api_key_id` filter; fixed `api.openai.com` host, no `base_url` override |
 | OpenAI ChatGPT / Codex | optional `home` (for local `<home>/.codex/auth.json` when secret is `"local"`/`"auth.json"`/`"cli"`), optional `account_id` override; fixed `chatgpt.com` host, no `base_url` override — **implemented** |
+| OpenRouter | none needed; fixed `openrouter.ai` host, no `base_url` override — **implemented** |
 
 The Gemini OAuth surfaces need an explicit **refresh-token** auth mode: the
 `accounts.secret` column stores the refresh token, not an API key, and the
@@ -820,6 +822,11 @@ samples until a token is available.
    `<home>/.codex/auth.json` or pasted token/JSON in `secret`, dynamic window
    labels from `limit_window_seconds`). **OpenAI Platform API**
    (`/v1/organization/costs`, Admin API key) remains documented research (§12.1).
+10. **OpenRouter** — ✅ done (`server/src/providers/openrouter.rs`, documented
+    shape, no live capture; `/api/v1/credits` primary USD balance with
+    best-effort `/api/v1/key` enrichment for `usage_24h_usd` and key-limit
+    windows, plus automatic fallback to `/api/v1/key` on HTTP `403` for
+    restricted sub-keys).
 
 ---
 
@@ -895,6 +902,8 @@ samples until a token is available.
 - OpenAI — Administration / Costs & Usage API reference: <https://platform.openai.com/docs/api-reference/usage>
 - OpenAI — Billing overview dashboard (manual credit balance check): <https://platform.openai.com/settings/organization/billing/overview>
 - OpenAI — Codex CLI (`wham/usage` internal endpoint): community-documented in Codex CLI / `CodexBar` trackers
+- OpenRouter — Credits API: <https://openrouter.ai/docs/api/api-reference/credits/get-credits>
+- OpenRouter — Key info API: <https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key>
 
 ---
 
@@ -1141,3 +1150,34 @@ Internal ChatGPT backend endpoint used by the OpenAI Codex CLI (`/usage` /
   /v1/organization/costs")`; HTTP `429` → `ProviderError::RateLimited`.
 - **ChatGPT / Codex:** HTTP `401` / `403` → `ProviderError::ReauthRequired`
   (expired OAuth session or missing `ChatGPT-Account-Id`).
+
+---
+
+## 13. OpenRouter — documented shape, implemented (2026-12-31)
+
+> **Implementation:** `server/src/providers/openrouter.rs` (provider id
+> `openrouter`, aliases `open_router` / `open-router`). Fixed host
+> `https://openrouter.ai` (no `base_url` override). **No live capture yet** —
+> fixtures in `server/tests/fixtures/openrouter_credits.json` and
+> `server/tests/fixtures/openrouter_key.json` are documented samples.
+
+- **Endpoints:**
+  - `GET https://openrouter.ai/api/v1/credits` — account-level balance
+    (`data.total_credits`, `data.total_usage`, in USD). Requires a personal or
+    management key.
+  - `GET https://openrouter.ai/api/v1/key` — key-scoped limit and
+    daily/weekly/monthly spend (`data.limit`, `data.limit_remaining`,
+    `data.limit_reset`, `data.usage`, `data.usage_daily`, `data.usage_weekly`,
+    `data.usage_monthly`). Works with any `sk-or-v1-*` key.
+- **Auth:** `Authorization: Bearer <OPENROUTER_API_KEY>`
+- **Strategy & mapping:**
+  - Calls `/api/v1/credits` first; when it succeeds, `unit = Usd`,
+    `remaining = (total_credits - total_usage).max(0.0)`,
+    `limit_total = total_credits`, `used = total_usage`, and `/api/v1/key` is
+    fetched best-effort to populate `usage_24h_usd` (`usage_daily`) and any
+    key-limit `QuotaWindow`.
+  - If `/api/v1/credits` returns HTTP `403` (restricted sub-key), falls back to
+    `/api/v1/key` and reports key-scoped `limit_remaining` / `limit` / `usage`
+    and `usage_daily`.
+  - `data.label` is removed from stored `raw_json` so partial key prefixes are
+    not persisted.
