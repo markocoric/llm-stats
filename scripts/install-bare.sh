@@ -124,15 +124,20 @@ rust_deps() {
 }
 
 build_deb() {
-    DEB_FILE=$(find "$ROOT/server/target" -maxdepth 3 -path '*/debian/*.deb' -type f 2>/dev/null | head -n1 || true)
+    # --skip-build: reuse the existing package, newest first; never delete.
     if [ "$SKIP_BUILD" = "1" ]; then
+        DEB_FILE=$(find "$ROOT/server/target" -maxdepth 4 -path '*/debian/*.deb' -type f 2>/dev/null | sort -r | head -n1 || true)
         [ -n "${DEB_FILE:-}" ] || fail "--skip-build requested but no .deb found"
         log "using existing package: $DEB_FILE"
         return
     fi
+    # Delete stale artifacts so a build failure can never hand an old version
+    # to apt-get. --skip-build above is the only way to install an existing file.
+    log "cleaning old .deb artifacts from target directory"
+    find "$ROOT/server/target" -maxdepth 4 -name '*.deb' -type f -delete 2>/dev/null || true
     if [ -z "$SUDO" ]; then
         printf '    [dry-run] would run: make deb-host (native build, glibc floor from ldd)\n'
-        DEB_FILE="${DEB_FILE:-server/target/<triple>/debian/llm-stats-server_<version>_arm64.deb}"
+        DEB_FILE="server/target/<triple>/debian/llm-stats-server_<version>_arm64.deb"
         return
     fi
     log "building the .deb on this host (glibc floor from ldd)"
@@ -140,7 +145,7 @@ build_deb() {
     # jammy-built package install on 22.04/24.04. A same-host native build has a
     # higher floor legitimately, so deb-host derives it from this machine.
     (cd "$ROOT" && make --no-print-directory deb-host)
-    DEB_FILE=$(find "$ROOT/server/target" -maxdepth 3 -path '*/debian/*.deb' -type f 2>/dev/null | head -n1 || true)
+    DEB_FILE=$(find "$ROOT/server/target" -maxdepth 4 -path '*/debian/*.deb' -type f 2>/dev/null | head -n1 || true)
     [ -n "${DEB_FILE:-}" ] || fail "no .deb produced under server/target/*/debian"
     log "package: $DEB_FILE"
 }
