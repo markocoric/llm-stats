@@ -85,4 +85,36 @@ class AppBackStackTest {
         assertEquals(Screen.Status, back?.current)
         assertFalse(back?.canGoBack ?: true)
     }
+
+    @Test
+    fun settingsHubSubScreenAndLeafScreenUnwindInOrder() {
+        val stack = AppBackStack.initial(configured = true)
+            .push(Screen.Settings)
+            .push(Screen.SettingsAlerts)
+            .push(Screen.AlertRules)
+
+        assertEquals(Screen.AlertRules, stack.current)
+
+        val backToAlertsCategory = stack.pop()
+        assertEquals(Screen.SettingsAlerts, backToAlertsCategory?.current)
+
+        val backToHub = backToAlertsCategory?.pop()
+        assertEquals(Screen.Settings, backToHub?.current)
+
+        val backToStatus = backToHub?.pop()
+        assertEquals(Screen.Status, backToStatus?.current)
+        assertFalse(backToStatus?.canGoBack ?: true)
+    }
+
+    @Test
+    fun reconfigureFromServerCategoryReturnsToServerCategory() {
+        val stack = AppBackStack.initial(configured = true)
+            .push(Screen.Settings)
+            .push(Screen.SettingsServer)
+            .push(Screen.Setup)
+
+        val afterSave = stack.pop() ?: stack.root(Screen.Status)
+        assertEquals(Screen.SettingsServer, afterSave.current)
+        assertEquals(Screen.Settings, afterSave.pop()?.current)
+    }
 }

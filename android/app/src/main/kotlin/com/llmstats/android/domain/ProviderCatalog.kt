@@ -75,6 +75,7 @@ object ProviderCatalog {
         "zai" -> R.drawable.ic_zai
         "opencode_go" -> R.drawable.ic_opencode
         "mistral" -> R.drawable.ic_mistral
+        "openai", "openai_codex" -> R.drawable.ic_openai
         else -> null
     }
 

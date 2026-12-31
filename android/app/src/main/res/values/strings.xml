@@ -164,7 +164,6 @@
     <string name="settings_account_tags_summary">Personal / Work per account</string>
     <string name="settings_api_docs">API docs</string>
     <string name="settings_api_docs_summary">REST endpoint reference</string>
-    <string name="settings_change_server">Change server</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_summary">Clears the token and cached data on this device</string>
     <string name="settings_version">Version</string>
@@ -185,6 +184,32 @@
     <string name="settings_tag_update_failed">Could not update tag</string>
     <string name="settings_export_saved">%1$s export saved</string>
     <string name="settings_export_failed">Export failed: %1$s</string>
+    <string name="settings_hub_pinned">pinned</string>
+    <string name="settings_hub_alerts_on">Alerts on</string>
+    <string name="settings_hub_alerts_off">Alerts off</string>
+    <plurals name="settings_hub_budgets_count">
+        <item quantity="one">%1$d budget</item>
+        <item quantity="other">%1$d budgets</item>
+    </plurals>
+    <string name="settings_warn_notifications_title">Notifications are disabled</string>
+    <string name="settings_warn_battery_title">Battery optimisation is active</string>
+    <string name="settings_warn_battery_subtitle">May delay background badge updates</string>
+    <string name="settings_fix">Fix</string>
+    <string name="settings_category_alerts_budgets">Notifications &amp; Budgets</string>
+    <string name="settings_category_appearance_language">Appearance &amp; Language</string>
+    <string name="settings_category_server_accounts">Server &amp; Accounts</string>
+    <string name="settings_group_alerts">Alerts</string>
+    <string name="settings_group_system">System</string>
+    <string name="settings_system_notifications_summary">Channels and permissions in Android settings</string>
+    <string name="settings_battery_unrestricted">Unrestricted background sync allowed</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_caption">Applies to the entire app and charts.</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_group_background_sync">Background sync</string>
+    <string name="settings_group_export">Export data</string>
+    <string name="settings_token_status">Token &amp; Sync</string>
+    <string name="settings_group_accounts_api">Accounts &amp; API</string>
+    <string name="settings_sign_out_confirm_title">Sign out?</string>
 
     <!-- Badge modes -->
     <string name="badge_mode_total">Total balance</string>
@@ -327,4 +352,6 @@
     <string name="provider_order_reset">Reset</string>
     <string name="provider_order_move_up">Move up</string>
     <string name="provider_order_move_down">Move down</string>
+    <string name="provider_order_hint">Drag the handle or long-press a provider to reorder.</string>
+    <string name="provider_order_drag">Drag to reorder</string>
 </resources>

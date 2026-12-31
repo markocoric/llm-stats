@@ -24,6 +24,8 @@ struct ProviderOrderView: View {
                 List {
                     ForEach(Array(displayOrder.enumerated()), id: \.element) { index, provider in
                         HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal")
+                                .foregroundStyle(.tertiary)
                             ProviderIconView(
                                 provider: provider,
                                 color: ProviderCatalog.accent(for: provider),
@@ -49,6 +51,7 @@ struct ProviderOrderView: View {
                             .help("Move down")
                         }
                     }
+                    .onMove(perform: move)
                 }
                 Divider()
                 HStack {
@@ -67,6 +70,12 @@ struct ProviderOrderView: View {
             .frame(minWidth: 360, minHeight: 460)
             .navigationTitle("Provider Order")
         }
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        var newOrder = displayOrder
+        newOrder.move(fromOffsets: source, toOffset: destination)
+        model.setProviderOrder(newOrder)
     }
 
     private func moveUp(_ index: Int) {

@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +35,13 @@ import com.llmstats.android.ui.history.HistoryScreen
 import com.llmstats.android.ui.settings.AlertRulesScreen
 import com.llmstats.android.ui.settings.BudgetScreen
 import com.llmstats.android.ui.settings.ProviderOrderScreen
+import com.llmstats.android.ui.settings.SettingsAboutScreen
+import com.llmstats.android.ui.settings.SettingsAlertsScreen
+import com.llmstats.android.ui.settings.SettingsAppearanceScreen
+import com.llmstats.android.ui.settings.SettingsBadgeScreen
 import com.llmstats.android.ui.settings.SettingsScreen
+import com.llmstats.android.ui.settings.SettingsServerScreen
+import com.llmstats.android.ui.settings.SettingsSyncScreen
 import com.llmstats.android.ui.setup.SetupScreen
 import com.llmstats.android.ui.status.StatusScreen
 
@@ -74,6 +81,7 @@ fun AppRoot(
     onRefresh: () -> Unit,
 ) {
     val state by repository.state.collectAsState()
+    val settingsState by settings.state.collectAsState()
     // The pull indicator follows the repository's in-flight (or just requested)
     // fetch, not the tap: the refresh is a WorkManager job, so this is the only
     // honest signal.
@@ -144,6 +152,36 @@ fun AppRoot(
                     navigationIcon = backIcon,
                 )
 
+                Screen.SettingsBadge -> TopAppBar(
+                    title = { Text(stringResource(R.string.settings_section_badge)) },
+                    navigationIcon = backIcon,
+                )
+
+                Screen.SettingsAlerts -> TopAppBar(
+                    title = { Text(stringResource(R.string.settings_category_alerts_budgets)) },
+                    navigationIcon = backIcon,
+                )
+
+                Screen.SettingsAppearance -> TopAppBar(
+                    title = { Text(stringResource(R.string.settings_category_appearance_language)) },
+                    navigationIcon = backIcon,
+                )
+
+                Screen.SettingsSync -> TopAppBar(
+                    title = { Text(stringResource(R.string.settings_sync_data)) },
+                    navigationIcon = backIcon,
+                )
+
+                Screen.SettingsServer -> TopAppBar(
+                    title = { Text(stringResource(R.string.settings_category_server_accounts)) },
+                    navigationIcon = backIcon,
+                )
+
+                Screen.SettingsAbout -> TopAppBar(
+                    title = { Text(stringResource(R.string.about)) },
+                    navigationIcon = backIcon,
+                )
+
                 Screen.Setup -> TopAppBar(
                     title = { Text(stringResource(R.string.setup_title)) },
                     // First-run setup has nothing to return to; reconfigure does.
@@ -175,6 +213,14 @@ fun AppRoot(
                 Screen.ProviderOrder -> TopAppBar(
                     title = { Text(stringResource(R.string.provider_order_title)) },
                     navigationIcon = backIcon,
+                    actions = {
+                        TextButton(
+                            onClick = { settings.resetProviderOrder() },
+                            enabled = settingsState.customProviderOrder.isNotEmpty(),
+                        ) {
+                            Text(stringResource(R.string.provider_order_reset))
+                        }
+                    },
                 )
             }
         },
@@ -194,11 +240,50 @@ fun AppRoot(
                 modifier = Modifier.padding(padding),
                 repository = repository,
                 settings = settings,
+                onOpenBadge = { backStack = backStack.push(Screen.SettingsBadge) },
+                onOpenAlertsSection = { backStack = backStack.push(Screen.SettingsAlerts) },
+                onOpenAppearance = { backStack = backStack.push(Screen.SettingsAppearance) },
+                onOpenSync = { backStack = backStack.push(Screen.SettingsSync) },
+                onOpenServer = { backStack = backStack.push(Screen.SettingsServer) },
+                onOpenAbout = { backStack = backStack.push(Screen.SettingsAbout) },
+            )
+
+            Screen.SettingsBadge -> SettingsBadgeScreen(
+                modifier = Modifier.padding(padding),
+                repository = repository,
+                settings = settings,
+            )
+
+            Screen.SettingsAlerts -> SettingsAlertsScreen(
+                modifier = Modifier.padding(padding),
+                settings = settings,
+                onOpenAlertRules = { backStack = backStack.push(Screen.AlertRules) },
+                onOpenBudgets = { backStack = backStack.push(Screen.Budgets) },
+            )
+
+            Screen.SettingsAppearance -> SettingsAppearanceScreen(
+                modifier = Modifier.padding(padding),
+                settings = settings,
+                onOpenProviderOrder = { backStack = backStack.push(Screen.ProviderOrder) },
+            )
+
+            Screen.SettingsSync -> SettingsSyncScreen(
+                modifier = Modifier.padding(padding),
+                repository = repository,
+                settings = settings,
+                tokenStore = tokenStore,
+            )
+
+            Screen.SettingsServer -> SettingsServerScreen(
+                modifier = Modifier.padding(padding),
+                repository = repository,
+                settings = settings,
                 tokenStore = tokenStore,
                 onReconfigure = { backStack = backStack.push(Screen.Setup) },
-                onOpenAlerts = { backStack = backStack.push(Screen.AlertRules) },
-                onOpenBudgets = { backStack = backStack.push(Screen.Budgets) },
-                onOpenProviderOrder = { backStack = backStack.push(Screen.ProviderOrder) },
+            )
+
+            Screen.SettingsAbout -> SettingsAboutScreen(
+                modifier = Modifier.padding(padding),
             )
 
             Screen.ProviderOrder -> ProviderOrderScreen(

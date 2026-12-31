@@ -435,6 +435,8 @@ enum ProviderCatalog {
             return "opencode"
         case "mistral":
             return "mistral"
+        case "openai", "openai_codex":
+            return "openai"
         default:
             return nil
         }

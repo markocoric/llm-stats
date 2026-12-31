@@ -164,7 +164,6 @@
     <string name="settings_account_tags_summary">Lično / Posao po nalogu</string>
     <string name="settings_api_docs">API dokumentacija</string>
     <string name="settings_api_docs_summary">Pregled REST endpointa</string>
-    <string name="settings_change_server">Promeni server</string>
     <string name="settings_sign_out">Odjavi se</string>
     <string name="settings_sign_out_summary">Briše token i keširane podatke na ovom uređaju</string>
     <string name="settings_version">Verzija</string>
@@ -185,6 +184,34 @@
     <string name="settings_tag_update_failed">Nije moguće ažurirati oznaku</string>
     <string name="settings_export_saved">Izvoz %1$s sačuvan</string>
     <string name="settings_export_failed">Izvoz nije uspeo: %1$s</string>
+    <string name="settings_hub_pinned">zakačen</string>
+    <string name="settings_hub_alerts_on">Upozorenja uključena</string>
+    <string name="settings_hub_alerts_off">Upozorenja isključena</string>
+    <plurals name="settings_hub_budgets_count">
+        <item quantity="one">%1$d budžet</item>
+        <item quantity="few">%1$d budžeta</item>
+        <item quantity="many">%1$d budžeta</item>
+        <item quantity="other">%1$d budžeta</item>
+    </plurals>
+    <string name="settings_warn_notifications_title">Obaveštenja su isključena</string>
+    <string name="settings_warn_battery_title">Optimizacija baterije je aktivna</string>
+    <string name="settings_warn_battery_subtitle">Može odložiti osvežavanje bedža u pozadini</string>
+    <string name="settings_fix">Reši</string>
+    <string name="settings_category_alerts_budgets">Obaveštenja i budžeti</string>
+    <string name="settings_category_appearance_language">Izgled i jezik</string>
+    <string name="settings_category_server_accounts">Server i nalozi</string>
+    <string name="settings_group_alerts">Upozorenja</string>
+    <string name="settings_group_system">Sistem</string>
+    <string name="settings_system_notifications_summary">Kanali i dozvole u Android podešavanjima</string>
+    <string name="settings_battery_unrestricted">Dozvoljena neograničena pozadinska sinhronizacija</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_caption">Primenjuje se na celu aplikaciju i grafikone.</string>
+    <string name="settings_group_display">Prikaz</string>
+    <string name="settings_group_background_sync">Pozadinska sinhronizacija</string>
+    <string name="settings_group_export">Izvoz podataka</string>
+    <string name="settings_token_status">Token i sinhronizacija</string>
+    <string name="settings_group_accounts_api">Nalozi i API</string>
+    <string name="settings_sign_out_confirm_title">Odjaviti se?</string>
 
     <!-- Badge modes -->
     <string name="badge_mode_total">Ukupno stanje</string>
@@ -331,4 +358,6 @@
     <string name="provider_order_reset">Vrati podrazumevano</string>
     <string name="provider_order_move_up">Pomeri gore</string>
     <string name="provider_order_move_down">Pomeri dole</string>
+    <string name="provider_order_hint">Prevucite ručku ili dugo pritisnite provajdera za promenu redosleda.</string>
+    <string name="provider_order_drag">Prevuci za promenu redosleda</string>
 </resources>
