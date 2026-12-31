@@ -9,6 +9,12 @@ enum MenuBarBadge {
         preferredProvider: String,
         preferredAccountID: String
     ) -> String? {
+        // Prefer the server-rendered badge when present; older servers omit it
+        // and fall through to the local calculation below.
+        if let badgeText = summary.badgeText {
+            return badgeText
+        }
+
         switch mode {
         case .total:
             return totalBadge(summary)

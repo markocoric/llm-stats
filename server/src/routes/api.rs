@@ -104,6 +104,12 @@ pub struct SummaryResponse {
     pub totals_by_currency: BTreeMap<String, f64>,
     pub has_warnings: bool,
     pub accounts: Vec<AccountView>,
+    /// Pre-rendered badge text for the requested mode and preferences.
+    ///
+    /// Clients that know this field use it directly; older clients and
+    /// responses without a `badge_mode` query parameter leave it as `null` and
+    /// fall back to their local calculation.
+    pub badge_text: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -207,8 +213,35 @@ fn matches_primary(window: &QuotaWindow, snapshot: &Snapshot) -> bool {
     remaining_matches && window.reset_at == snapshot.reset_at
 }
 
-pub async fn summary(State(state): State<AppState>) -> Result<Json<SummaryResponse>, ApiError> {
-    Ok(Json(build_summary(&state).await?))
+#[derive(Debug, Default, Deserialize)]
+pub struct SummaryQuery {
+    #[serde(default)]
+    pub badge_mode: Option<String>,
+    #[serde(default)]
+    pub preferred_provider: String,
+    #[serde(default)]
+    pub preferred_account_id: String,
+}
+
+pub async fn summary(
+    State(state): State<AppState>,
+    Query(query): Query<SummaryQuery>,
+) -> Result<Json<SummaryResponse>, ApiError> {
+    let mut response = build_summary(&state).await?;
+    apply_badge_query(&mut response, &query);
+    Ok(Json(response))
+}
+
+fn apply_badge_query(response: &mut SummaryResponse, query: &SummaryQuery) {
+    let badge = query.badge_mode.as_deref().and_then(|mode| {
+        compute_badge_text(
+            response,
+            mode,
+            &query.preferred_provider,
+            &query.preferred_account_id,
+        )
+    });
+    response.badge_text = badge;
 }
 
 async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
@@ -251,6 +284,7 @@ async fn build_summary(state: &AppState) -> Result<SummaryResponse, ApiError> {
         totals_by_currency,
         has_warnings,
         accounts: views,
+        badge_text: None,
     })
 }
 
@@ -606,6 +640,349 @@ pub async fn refresh_all(State(state): State<AppState>) -> Result<Json<SummaryRe
         RefreshAllOutcome::Throttled { retry_after_secs } => {
             Err(ApiError::TooManyRequests { retry_after_secs })
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Badge text
+// ---------------------------------------------------------------------------
+
+const BADGE_SEPARATOR: &str = " · ";
+const PRIMARY_EPSILON: f64 = 0.005;
+
+/// Renders the compact badge for `badge_mode`, matching the shared vectors in
+/// `tests/badge-cases.json`. `None` means there is nothing worth showing.
+pub fn compute_badge_text(
+    summary: &SummaryResponse,
+    badge_mode: &str,
+    preferred_provider: &str,
+    preferred_account_id: &str,
+) -> Option<String> {
+    match badge_mode {
+        "total" => total_badge(summary),
+        "lowestPercent" => lowest_percent_badge(summary).or_else(|| total_badge(summary)),
+        "preferredProvider" => {
+            let text = if preferred_provider.is_empty() {
+                None
+            } else {
+                provider_badge(preferred_provider, summary)
+            };
+            match text {
+                Some(text) => Some(format!(
+                    "{} {text}",
+                    short_provider_code(preferred_provider)
+                )),
+                None => total_badge(summary),
+            }
+        }
+        "account" => {
+            let account = if preferred_account_id.is_empty() {
+                None
+            } else {
+                summary
+                    .accounts
+                    .iter()
+                    .find(|account| account.id == preferred_account_id)
+            };
+            let text = account.and_then(account_badge);
+            match (account, text) {
+                (Some(account), Some(text)) => {
+                    Some(format!("{} {text}", short_provider_code(&account.provider)))
+                }
+                _ => total_badge(summary),
+            }
+        }
+        _ => total_badge(summary),
+    }
+}
+
+fn total_badge(summary: &SummaryResponse) -> Option<String> {
+    if let Some(usd) = summary.totals_by_currency.get("USD").copied() {
+        if usd.is_finite() && usd > 0.0 {
+            return Some(format_compact_currency(usd, "USD"));
+        }
+    }
+    if let Some(cny) = summary.totals_by_currency.get("CNY").copied() {
+        if cny.is_finite() && cny > 0.0 {
+            return Some(format_compact_currency(cny, "CNY"));
+        }
+    }
+    lowest_percent_badge(summary)
+}
+
+fn lowest_percent_badge(summary: &SummaryResponse) -> Option<String> {
+    summary
+        .accounts
+        .iter()
+        .filter(|account| account.enabled)
+        .filter_map(|account| account.latest.as_ref().and_then(lowest_percent))
+        .min_by(f64::total_cmp)
+        .map(format_percent)
+}
+
+fn provider_badge(provider: &str, summary: &SummaryResponse) -> Option<String> {
+    let accounts: Vec<&AccountView> = summary
+        .accounts
+        .iter()
+        .filter(|account| account.provider == provider && account.enabled)
+        .collect();
+
+    if let Some(lowest) = accounts
+        .iter()
+        .filter_map(|account| account.latest.as_ref().and_then(lowest_percent))
+        .min_by(f64::total_cmp)
+    {
+        return Some(format_percent(lowest));
+    }
+
+    for code in ["USD", "CNY"] {
+        let mut total = 0.0;
+        let mut window_values = Vec::new();
+
+        for account in &accounts {
+            let Some(snapshot) = account.latest.as_ref() else {
+                continue;
+            };
+            if snapshot.status != "ok" || snapshot.unit != code {
+                continue;
+            }
+            let Some(remaining) = snapshot.remaining.filter(|value| value.is_finite()) else {
+                continue;
+            };
+            total = safe_add(total, remaining).unwrap_or(f64::INFINITY);
+
+            for window in &snapshot.windows {
+                if window.unit.as_str() != code {
+                    continue;
+                }
+                let Some(window_remaining) = window.remaining.filter(|value| value.is_finite())
+                else {
+                    continue;
+                };
+                if represents_primary(window_remaining, window.reset_at.as_deref(), snapshot) {
+                    continue;
+                }
+                window_values.push(format!(
+                    "{}: {}",
+                    shorten_window_label(&window.label),
+                    format_compact_currency(window_remaining, code)
+                ));
+            }
+        }
+
+        if total.is_finite() && total > 0.0 {
+            let primary_text = format_compact_currency(total, code);
+            return if window_values.is_empty() {
+                Some(primary_text)
+            } else {
+                Some(format!(
+                    "{primary_text}{BADGE_SEPARATOR}{}",
+                    window_values.join(BADGE_SEPARATOR)
+                ))
+            };
+        }
+    }
+
+    None
+}
+
+fn shorten_window_label(label: &str) -> String {
+    let lower = label.to_lowercase();
+    if lower.contains("vibe") {
+        "Vibe".to_string()
+    } else if lower.contains("api") {
+        "API".to_string()
+    } else if lower.contains("session") {
+        "Session".to_string()
+    } else if lower.contains("weekly") {
+        "Weekly".to_string()
+    } else if lower.contains("monthly") {
+        "Monthly".to_string()
+    } else {
+        label.chars().take(10).collect()
+    }
+}
+
+fn account_badge(account: &AccountView) -> Option<String> {
+    let snapshot = account.latest.as_ref()?;
+    if snapshot.status != "ok" {
+        return None;
+    }
+
+    let percentages = percent_windows(snapshot);
+    if percentages.len() > 1 {
+        let text = percentages
+            .iter()
+            .map(|value| format_percent(*value))
+            .collect::<Vec<_>>()
+            .join(BADGE_SEPARATOR);
+        return Some(text);
+    }
+    if let Some(single) = percentages.first() {
+        return Some(format_percent(*single));
+    }
+
+    let remaining = snapshot.remaining.filter(|value| value.is_finite())?;
+    let unit = snapshot.unit.to_uppercase();
+    let primary_text = match unit.as_str() {
+        "USD" | "CNY" => format_compact_currency(remaining, &unit),
+        _ => format_value(remaining, &unit),
+    };
+
+    if unit == "USD" || unit == "CNY" {
+        let window_values: Vec<String> = snapshot
+            .windows
+            .iter()
+            .filter(|window| window.unit.as_str() == unit)
+            .filter_map(|window| {
+                let window_remaining = window.remaining.filter(|value| value.is_finite())?;
+                if represents_primary(window_remaining, window.reset_at.as_deref(), snapshot) {
+                    return None;
+                }
+                Some(format!(
+                    "{}: {}",
+                    shorten_window_label(&window.label),
+                    format_compact_currency(window_remaining, &unit)
+                ))
+            })
+            .collect();
+        if !window_values.is_empty() {
+            return Some(format!(
+                "{primary_text}{BADGE_SEPARATOR}{}",
+                window_values.join(BADGE_SEPARATOR)
+            ));
+        }
+    }
+
+    Some(primary_text)
+}
+
+fn percent_windows(snapshot: &SnapshotView) -> Vec<f64> {
+    if snapshot.status != "ok" || snapshot.unit != "PERCENT" {
+        return Vec::new();
+    }
+
+    let mut percentages = Vec::new();
+    if let Some(remaining) = snapshot.remaining.filter(|value| value.is_finite()) {
+        percentages.push(remaining);
+    }
+    for window in &snapshot.windows {
+        if window.unit.as_str() != "PERCENT" {
+            continue;
+        }
+        let Some(remaining) = window.remaining.filter(|value| value.is_finite()) else {
+            continue;
+        };
+        // The API already drops the primary window; guard anyway so a
+        // duplicate can never render as "98% · 98% · 75%".
+        if represents_primary(remaining, window.reset_at.as_deref(), snapshot) {
+            continue;
+        }
+        percentages.push(remaining);
+    }
+    percentages
+}
+
+fn represents_primary(remaining: f64, reset_at: Option<&str>, snapshot: &SnapshotView) -> bool {
+    let Some(primary) = snapshot.remaining.filter(|value| value.is_finite()) else {
+        return false;
+    };
+    (primary - remaining).abs() < PRIMARY_EPSILON && reset_at == snapshot.reset_at.as_deref()
+}
+
+fn lowest_percent(snapshot: &SnapshotView) -> Option<f64> {
+    percent_windows(snapshot).into_iter().min_by(f64::total_cmp)
+}
+
+fn format_percent(value: f64) -> String {
+    format!("{}%", value.round() as i64)
+}
+
+fn format_compact_currency(value: f64, code: &str) -> String {
+    if !value.is_finite() {
+        return format!("— {code}");
+    }
+    let digits = if value >= 100.0 {
+        0
+    } else if value >= 10.0 {
+        1
+    } else {
+        2
+    };
+    format!("{} {code}", format_fixed(value, digits))
+}
+
+fn format_fixed(value: f64, digits: u32) -> String {
+    let scale = 10_f64.powi(digits as i32);
+    let rounded = (value * scale).round();
+    let negative = rounded < 0.0;
+    let magnitude = rounded.abs();
+
+    if !magnitude.is_finite() || magnitude >= 1e15 {
+        let sign = if negative { "-" } else { "" };
+        return format!("{sign}{magnitude:.0}");
+    }
+
+    let scaled = magnitude as u64;
+    let scale_int = scale as u64;
+    let integer_part = scaled / scale_int;
+    let fraction_part = scaled % scale_int;
+    let sign = if negative { "-" } else { "" };
+    if digits == 0 {
+        return format!("{sign}{integer_part}");
+    }
+    let fraction = format!("{fraction_part:0width$}", width = digits as usize);
+    format!("{sign}{integer_part}.{fraction}")
+}
+
+fn format_value(value: f64, unit: &str) -> String {
+    match unit.to_uppercase().as_str() {
+        "USD" | "CNY" => format_compact_currency(value, &unit.to_uppercase()),
+        "PERCENT" => format_percent(value),
+        "TOKENS" => format!("{} tokens", compact_name(value)),
+        _ => format!("{value:.2} credits"),
+    }
+}
+
+fn compact_name(value: f64) -> String {
+    let absolute = value.abs();
+    let (divisor, suffix) = if absolute >= 1_000_000_000.0 {
+        (1_000_000_000.0, Some("B"))
+    } else if absolute >= 1_000_000.0 {
+        (1_000_000.0, Some("M"))
+    } else if absolute >= 1_000.0 {
+        (1_000.0, Some("K"))
+    } else {
+        (1.0, None)
+    };
+
+    match suffix {
+        None => format!("{value:.0}"),
+        Some(suffix) => {
+            let scaled = (value / divisor * 10.0).round() / 10.0;
+            let text = if scaled.fract() == 0.0 {
+                format!("{scaled:.0}")
+            } else {
+                format!("{scaled:.1}")
+            };
+            format!("{text} {suffix}")
+        }
+    }
+}
+
+fn short_provider_code(provider: &str) -> &'static str {
+    match provider {
+        "ollama" => "O",
+        "deepseek" => "DS",
+        "qwen_token_plan" => "Q",
+        "kimi" => "K",
+        "mimo" => "M",
+        "minimax" => "MM",
+        "zai" => "Z",
+        "kimi_coding" => "KC",
+        "opencode_go" => "OC",
+        "mistral" => "M",
+        _ => "•",
     }
 }
 

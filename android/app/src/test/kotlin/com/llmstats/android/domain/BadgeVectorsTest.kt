@@ -91,6 +91,32 @@ class BadgeVectorsTest {
         )
     }
 
+    @Test
+    fun serverBadgeTextTakesPrecedenceOverLocalCalculation() {
+        val summary = Summary(
+            totalsByCurrency = mapOf("USD" to 7.56),
+            accounts = emptyList(),
+            badgeText = "O 83%",
+        )
+        for (mode in BadgeMode.entries) {
+            assertEquals(
+                "server badge must win in ${mode.storageKey} mode",
+                "O 83%",
+                Badge.value(mode, summary, "ollama", "acc-1"),
+            )
+        }
+    }
+
+    @Test
+    fun missingServerBadgeTextFallsBackToLocalCalculation() {
+        val summary = Summary(
+            totalsByCurrency = mapOf("USD" to 7.56),
+            accounts = emptyList(),
+            badgeText = null,
+        )
+        assertEquals("7.56 USD", Badge.value(BadgeMode.TOTAL, summary, "", ""))
+    }
+
     /**
      * Pins the rounding rules directly, so a vector file edit alone cannot make
      * the suite green.

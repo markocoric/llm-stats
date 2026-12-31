@@ -30,31 +30,37 @@ object Badge {
         summary: Summary,
         preferredProvider: String,
         preferredAccountId: String,
-    ): String? = when (mode) {
-        BadgeMode.TOTAL -> totalBadge(summary)
+    ): String? {
+        // Prefer the server-rendered badge when present; older servers omit it
+        // and fall through to the local calculation below.
+        summary.badgeText?.let { return it }
 
-        BadgeMode.LOWEST_PERCENT -> lowestPercentBadge(summary) ?: totalBadge(summary)
+        return when (mode) {
+            BadgeMode.TOTAL -> totalBadge(summary)
 
-        BadgeMode.PREFERRED_PROVIDER -> {
-            val text = preferredProvider
-                .takeIf { it.isNotEmpty() }
-                ?.let { providerBadge(it, summary) }
-            if (text == null) {
-                totalBadge(summary)
-            } else {
-                "${ProviderCatalog.shortCode(preferredProvider)} $text"
+            BadgeMode.LOWEST_PERCENT -> lowestPercentBadge(summary) ?: totalBadge(summary)
+
+            BadgeMode.PREFERRED_PROVIDER -> {
+                val text = preferredProvider
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { providerBadge(it, summary) }
+                if (text == null) {
+                    totalBadge(summary)
+                } else {
+                    "${ProviderCatalog.shortCode(preferredProvider)} $text"
+                }
             }
-        }
 
-        BadgeMode.ACCOUNT -> {
-            val account = preferredAccountId
-                .takeIf { it.isNotEmpty() }
-                ?.let { id -> summary.accounts.firstOrNull { it.id == id } }
-            val text = account?.let { accountBadge(it) }
-            if (account == null || text == null) {
-                totalBadge(summary)
-            } else {
-                "${ProviderCatalog.shortCode(account.provider)} $text"
+            BadgeMode.ACCOUNT -> {
+                val account = preferredAccountId
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { id -> summary.accounts.firstOrNull { it.id == id } }
+                val text = account?.let { accountBadge(it) }
+                if (account == null || text == null) {
+                    totalBadge(summary)
+                } else {
+                    "${ProviderCatalog.shortCode(account.provider)} $text"
+                }
             }
         }
     }

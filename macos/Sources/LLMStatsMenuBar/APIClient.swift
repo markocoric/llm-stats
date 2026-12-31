@@ -53,13 +53,30 @@ struct APIClient {
         session = URLSession(configuration: configuration)
     }
 
-    func summary(baseURL: URL, token: String) async throws -> Summary {
-        try await request(
+    func summary(
+        baseURL: URL,
+        token: String,
+        badgeMode: String = "",
+        preferredProvider: String = "",
+        preferredAccountID: String = ""
+    ) async throws -> Summary {
+        var queryItems: [URLQueryItem] = []
+        if !badgeMode.isEmpty {
+            queryItems.append(URLQueryItem(name: "badge_mode", value: badgeMode))
+        }
+        if !preferredProvider.isEmpty {
+            queryItems.append(URLQueryItem(name: "preferred_provider", value: preferredProvider))
+        }
+        if !preferredAccountID.isEmpty {
+            queryItems.append(URLQueryItem(name: "preferred_account_id", value: preferredAccountID))
+        }
+        return try await request(
             baseURL: baseURL,
             path: "api/v1/summary",
             method: "GET",
             token: token,
-            timeout: 20
+            timeout: 20,
+            queryItems: queryItems
         )
     }
 
@@ -88,9 +105,10 @@ struct APIClient {
         path: String,
         method: String,
         token: String,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        queryItems: [URLQueryItem] = []
     ) async throws -> T {
-        let url = buildURL(baseURL: baseURL, path: path)
+        let url = buildURL(baseURL: baseURL, path: path, queryItems: queryItems)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = timeout
@@ -130,12 +148,21 @@ struct APIClient {
         }
     }
 
-    private func buildURL(baseURL: URL, path: String) -> URL {
+    private func buildURL(
+        baseURL: URL,
+        path: String,
+        queryItems: [URLQueryItem] = []
+    ) -> URL {
         var url = baseURL
         for component in path.split(separator: "/") {
             url.appendPathComponent(String(component))
         }
-        return url
+        guard !queryItems.isEmpty,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        components.queryItems = queryItems
+        return components.url ?? url
     }
 
     private static func friendlyMessage(for error: URLError) -> String {

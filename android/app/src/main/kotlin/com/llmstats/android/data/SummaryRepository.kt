@@ -89,7 +89,12 @@ class SummaryRepository(
                 return@withContext next
             }
 
-            val outcome = clientFactory(url, token).summary()
+            val prefs = settings.current
+            val outcome = clientFactory(url, token).summary(
+                badgeMode = settings.mode.storageKey,
+                preferredProvider = prefs.preferredProvider,
+                preferredAccountId = prefs.preferredAccountId,
+            )
             val next = when (outcome) {
                 is ApiClient.Outcome.Success -> {
                     writeCache(outcome.summary)
@@ -135,6 +140,31 @@ class SummaryRepository(
             is RenderState.Stale -> existing
             else -> bootState()
         }
+    }
+
+    /**
+     * Drops the server-rendered badge from the current summary and cache.
+     *
+     * Called when badge preferences change so the local fallback renders the
+     * new mode immediately instead of showing a badge computed for the old one
+     * until the next sync returns a fresh `badge_text`.
+     */
+    fun invalidateServerBadge() {
+        fun strip(summary: Summary): Summary = summary.copy(badgeText = null)
+
+        val next = when (val existing = mutable.value) {
+            is RenderState.Fresh -> RenderState.Fresh(strip(existing.summary))
+            is RenderState.Stale ->
+                RenderState.Stale(existing.summary?.let(::strip), existing.detail)
+            is RenderState.Unreachable ->
+                RenderState.Unreachable(existing.summary?.let(::strip), existing.reason)
+            is RenderState.Reauth -> RenderState.Reauth(existing.summary?.let(::strip))
+            is RenderState.Invalid ->
+                RenderState.Invalid(existing.summary?.let(::strip), existing.detail)
+            else -> return
+        }
+        mutable.value = next
+        next.summaryOrNull?.let(::writeCache)
     }
 
     private fun cachedOrLastKnown(): Summary? = when (val existing = mutable.value) {

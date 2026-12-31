@@ -288,7 +288,13 @@ final class StatusViewModel {
         }
 
         do {
-            let fetched = try await client.summary(baseURL: baseURL, token: token)
+            let fetched = try await client.summary(
+                baseURL: baseURL,
+                token: token,
+                badgeMode: menuBarBadgeMode.rawValue,
+                preferredProvider: preferredProvider,
+                preferredAccountID: preferredAccountID
+            )
             apply(fetched)
             logger.info("Fetched summary with \(fetched.accounts.count, privacy: .public) accounts")
         } catch {
@@ -392,6 +398,9 @@ final class StatusViewModel {
         }
 
         let previousServer = serverURL
+        let previousBadgeMode = menuBarBadgeMode
+        let previousPreferredProvider = self.preferredProvider
+        let previousPreferredAccountID = self.preferredAccountID
         let interval = max(30, interval)
         let provider = ProviderCatalog.order.contains(preferredProvider) ? preferredProvider : ""
 
@@ -413,6 +422,12 @@ final class StatusViewModel {
         self.preferredAccountID = preferredAccountID
         self.alertsEnabled = alertsEnabled
         self.alertRules = alertRules
+
+        if previousBadgeMode != menuBarBadgeMode
+            || previousPreferredProvider != provider
+            || previousPreferredAccountID != preferredAccountID {
+            clearServerBadge()
+        }
 
         if previousServer != url.absoluteString {
             summary = nil
@@ -514,6 +529,21 @@ final class StatusViewModel {
     }
 
     // MARK: Private
+
+    /// Drops the server-rendered badge so the local fallback renders changed
+    /// badge preferences immediately until the next fetch returns a fresh one.
+    private func clearServerBadge() {
+        guard let existing = summary, existing.badgeText != nil else { return }
+        let stripped = Summary(
+            generatedAt: existing.generatedAt,
+            totalsByCurrency: existing.totalsByCurrency,
+            hasWarnings: existing.hasWarnings,
+            accounts: existing.accounts,
+            badgeText: nil
+        )
+        summary = stripped
+        AppSettings.saveCachedSummary(stripped)
+    }
 
     private func apply(_ fetched: Summary) {
         summary = fetched

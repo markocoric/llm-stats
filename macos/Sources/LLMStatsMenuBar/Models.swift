@@ -7,12 +7,29 @@ struct Summary: Codable, Sendable {
     let totalsByCurrency: [String: Double]
     let hasWarnings: Bool
     let accounts: [AccountSummary]
+    /// Server-rendered badge for the requested mode; nil on older servers.
+    let badgeText: String?
+
+    init(
+        generatedAt: String,
+        totalsByCurrency: [String: Double],
+        hasWarnings: Bool,
+        accounts: [AccountSummary],
+        badgeText: String? = nil
+    ) {
+        self.generatedAt = generatedAt
+        self.totalsByCurrency = totalsByCurrency
+        self.hasWarnings = hasWarnings
+        self.accounts = accounts
+        self.badgeText = badgeText
+    }
 
     enum CodingKeys: String, CodingKey {
         case generatedAt = "generated_at"
         case totalsByCurrency = "totals_by_currency"
         case hasWarnings = "has_warnings"
         case accounts
+        case badgeText = "badge_text"
     }
 }
 

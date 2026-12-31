@@ -85,6 +85,37 @@ class ApiClientTest {
     }
 
     @Test
+    fun summarySendsBadgePreferencesAsQueryParameters() {
+        server.enqueue(MockResponse.Builder().code(200).body(summaryJson).build())
+
+        val outcome = client().summary(
+            badgeMode = "preferredProvider",
+            preferredProvider = "qwen_token_plan",
+            preferredAccountId = "a1 a&b",
+        )
+
+        assertTrue("expected Success, got $outcome", outcome is ApiClient.Outcome.Success)
+        val target = server.takeRequest().target
+        assertTrue(target, target.contains("badge_mode=preferredProvider"))
+        assertTrue(target, target.contains("preferred_provider=qwen_token_plan"))
+        assertTrue(target, target.contains("preferred_account_id=a1%20a%26b"))
+    }
+
+    @Test
+    fun serverBadgeTextIsDecodedWhenPresent() {
+        val withBadge = summaryJson.replace(
+            "\"has_warnings\": false,",
+            "\"has_warnings\": false, \"badge_text\": \"O 83%\",",
+        )
+        server.enqueue(MockResponse.Builder().code(200).body(withBadge).build())
+
+        val outcome = client().summary()
+
+        assertTrue("expected Success, got $outcome", outcome is ApiClient.Outcome.Success)
+        assertEquals("O 83%", (outcome as ApiClient.Outcome.Success).summary.badgeText)
+    }
+
+    @Test
     fun unauthorizedIsClassifiedSeparatelyFromNetworkFailure() {
         for (code in listOf(401, 403)) {
             server.enqueue(
@@ -296,7 +327,11 @@ class SummaryRepositoryCacheTest {
 
     private class FakeClient(private val outcome: ApiClient.Outcome) :
         ApiClient("https://ignored", "ignored") {
-        override fun summary(): Outcome = outcome
+        override fun summary(
+            badgeMode: String,
+            preferredProvider: String,
+            preferredAccountId: String,
+        ): Outcome = outcome
     }
 
     @Test
@@ -388,7 +423,11 @@ class SummaryRepositoryCacheTest {
             tokens = { "t" },
             clientFactory = { _, _ ->
                 object : ApiClient("https://ignored", "ignored") {
-                    override fun summary(): Outcome {
+                    override fun summary(
+                        badgeMode: String,
+                        preferredProvider: String,
+                        preferredAccountId: String,
+                    ): Outcome {
                         started.countDown()
                         gate.await()
                         return fakeSuccess()
@@ -447,7 +486,11 @@ class SummaryRepositoryCacheTest {
             tokens = { "t" },
             clientFactory = { _, _ ->
                 object : ApiClient("https://ignored", "ignored") {
-                    override fun summary(): Outcome {
+                    override fun summary(
+                        badgeMode: String,
+                        preferredProvider: String,
+                        preferredAccountId: String,
+                    ): Outcome {
                         val index = nextCall.getAndIncrement()
                         started.countDown()
                         gates[index].await()

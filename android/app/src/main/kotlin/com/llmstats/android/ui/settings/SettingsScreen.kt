@@ -345,7 +345,9 @@ fun SettingsScreen(
             selected = mode.storageKey,
             onSelect = { key ->
                 settings.update { it.copy(badgeMode = key) }
+                repository.invalidateServerBadge()
                 repaint(context, repository)
+                SyncScheduler.syncNow(context)
             },
             onDismiss = { dialog = null },
         )
@@ -363,7 +365,9 @@ fun SettingsScreen(
             selected = current.preferredProvider,
             onSelect = { value ->
                 settings.update { it.copy(preferredProvider = value) }
+                repository.invalidateServerBadge()
                 repaint(context, repository)
+                SyncScheduler.syncNow(context)
             },
             onDismiss = { dialog = null },
         )
@@ -377,7 +381,9 @@ fun SettingsScreen(
             selected = current.preferredAccountId,
             onSelect = { value ->
                 settings.update { it.copy(preferredAccountId = value) }
+                repository.invalidateServerBadge()
                 repaint(context, repository)
+                SyncScheduler.syncNow(context)
             },
             onDismiss = { dialog = null },
         )

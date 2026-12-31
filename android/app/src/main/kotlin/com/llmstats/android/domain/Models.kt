@@ -18,6 +18,8 @@ data class Summary(
     @SerialName("totals_by_currency") val totalsByCurrency: Map<String, Double> = emptyMap(),
     @SerialName("has_warnings") val hasWarnings: Boolean = false,
     val accounts: List<AccountSummary> = emptyList(),
+    /** Server-computed badge for the requested mode; null on older servers. */
+    @SerialName("badge_text") val badgeText: String? = null,
 )
 
 @Serializable

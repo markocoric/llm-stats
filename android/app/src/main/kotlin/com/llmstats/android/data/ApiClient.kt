@@ -64,8 +64,13 @@ open class ApiClient(
         data class Invalid(val detail: String) : HistoryOutcome
     }
 
-    open fun summary(): Outcome {
-        val url = apiUrl("/summary") ?: return Outcome.Invalid("server URL is not configured")
+    open fun summary(
+        badgeMode: String = "",
+        preferredProvider: String = "",
+        preferredAccountId: String = "",
+    ): Outcome {
+        val query = summaryQuery(badgeMode, preferredProvider, preferredAccountId)
+        val url = apiUrl("/summary$query") ?: return Outcome.Invalid("server URL is not configured")
         val request = authorized(url).get().build()
         return when (val raw = call(request) { json.decodeFromString(Summary.serializer(), it) }) {
             is Raw.Success -> Outcome.Success(raw.value)
@@ -121,6 +126,26 @@ open class ApiClient(
             is Raw.Unreachable -> HistoryOutcome.Unreachable(raw.reason)
         }
     }
+
+    private fun summaryQuery(
+        badgeMode: String,
+        preferredProvider: String,
+        preferredAccountId: String,
+    ): String {
+        val params = buildList {
+            if (badgeMode.isNotEmpty()) add("badge_mode=${encode(badgeMode)}")
+            if (preferredProvider.isNotEmpty()) {
+                add("preferred_provider=${encode(preferredProvider)}")
+            }
+            if (preferredAccountId.isNotEmpty()) {
+                add("preferred_account_id=${encode(preferredAccountId)}")
+            }
+        }
+        return if (params.isEmpty()) "" else "?" + params.joinToString("&")
+    }
+
+    private fun encode(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     private fun authorized(url: String): Request.Builder = Request.Builder()
         .url(url)

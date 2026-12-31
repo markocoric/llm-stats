@@ -5,6 +5,38 @@ import XCTest
 final class MenuBarBadgeTests: XCTestCase {
     private let ollamaID = "ollama-personal"
 
+    // MARK: - Server badge
+
+    func testServerBadgeTextTakesPrecedenceOverLocalCalculation() {
+        let summary = Summary(
+            generatedAt: "2026-12-08T09:00:00Z",
+            totalsByCurrency: ["USD": 7.56],
+            hasWarnings: false,
+            accounts: [],
+            badgeText: "O 83%"
+        )
+
+        for mode in MenuBarBadgeMode.allCases {
+            XCTAssertEqual(
+                badge(mode, summary: summary),
+                "O 83%",
+                "server badge must win in \(mode.rawValue) mode"
+            )
+        }
+    }
+
+    func testMissingServerBadgeTextFallsBackToLocalCalculation() {
+        let summary = Summary(
+            generatedAt: "2026-12-08T09:00:00Z",
+            totalsByCurrency: ["USD": 7.56],
+            hasWarnings: false,
+            accounts: [],
+            badgeText: nil
+        )
+
+        XCTAssertEqual(badge(.total, summary: summary), "7.56 USD")
+    }
+
     // MARK: - Account mode
 
     func testAccountBadgeShowsSessionAndWeeklyWindows() {
