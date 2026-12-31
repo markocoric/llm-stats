@@ -30,6 +30,32 @@ data class Summary(
     @SerialName("budget_alerts") val budgetAlerts: List<BudgetAlert> = emptyList(),
 )
 
+/** Mirrors `GET /api/v1/analytics`. */
+@Serializable
+data class AnalyticsResponse(
+    val range: String = "",
+    @SerialName("total_spend_usd") val totalSpendUsd: Double = 0.0,
+    @SerialName("total_tokens") val totalTokens: Long = 0,
+    @SerialName("daily_data") val dailyData: List<DailyDataPoint> = emptyList(),
+    @SerialName("provider_breakdown") val providerBreakdown: List<ProviderBreakdown> = emptyList(),
+)
+
+/** One day of aggregated spend across every provider. */
+@Serializable
+data class DailyDataPoint(
+    val date: String = "",
+    @SerialName("spend_usd") val spendUsd: Double = 0.0,
+    val tokens: Long = 0,
+)
+
+/** One provider's share of spend in the selected analytics range. */
+@Serializable
+data class ProviderBreakdown(
+    val provider: String = "",
+    @SerialName("spend_usd") val spendUsd: Double = 0.0,
+    val percentage: Double = 0.0,
+)
+
 /** One provider's contribution to the 24h spend overview. */
 @Serializable
 data class ProviderUsage(

@@ -1,5 +1,6 @@
 //! HTTP routing.
 
+pub mod analytics;
 pub mod api;
 pub mod version;
 pub mod web;
@@ -58,6 +59,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/budgets/{id}", axum::routing::delete(api::delete_budget))
         .route("/refresh", post(api::refresh_all))
         .route("/export", get(api::export))
+        .route("/analytics", get(analytics::get_analytics))
         .route("/logout", post(api::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

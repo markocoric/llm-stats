@@ -1,0 +1,185 @@
+//! Cross-provider analytics built from materialized daily usage aggregates.
+
+use std::collections::BTreeMap;
+
+use axum::extract::{Query, State};
+use axum::Json;
+use chrono::{Duration, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::db::accounts;
+use crate::db::daily_usage;
+use crate::error::ApiError;
+use crate::providers::safe_add;
+use crate::state::AppState;
+
+#[derive(Debug, Default, Deserialize)]
+pub struct AnalyticsQuery {
+    /// One of `24h`, `7d`, `30d`, `90d`. Defaults to `7d`.
+    #[serde(default)]
+    pub range: Option<String>,
+    /// Inclusive start date (`YYYY-MM-DD`) for a custom range.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// Inclusive end date (`YYYY-MM-DD`) for a custom range.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DailyDataPoint {
+    pub date: String,
+    pub spend_usd: f64,
+    pub tokens: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProviderBreakdown {
+    pub provider: String,
+    pub spend_usd: f64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+pub struct AnalyticsResponse {
+    pub range: String,
+    pub total_spend_usd: f64,
+    pub total_tokens: i64,
+    pub daily_data: Vec<DailyDataPoint>,
+    pub provider_breakdown: Vec<ProviderBreakdown>,
+}
+
+pub async fn get_analytics(
+    State(state): State<AppState>,
+    Query(query): Query<AnalyticsQuery>,
+) -> Result<Json<AnalyticsResponse>, ApiError> {
+    let (range, from_date, to_date) = resolve_range(&query)?;
+
+    let accounts = accounts::list(&state.db, false).await?;
+
+    let mut daily_map: BTreeMap<String, DailyDataPoint> = BTreeMap::new();
+    let mut provider_map: BTreeMap<String, f64> = BTreeMap::new();
+    let mut total_spend = 0.0;
+    let mut total_tokens = 0i64;
+
+    for account in &accounts {
+        let records =
+            daily_usage::get_daily_usage(&state.db, &account.id, &from_date, &to_date).await?;
+
+        for record in records {
+            let entry = daily_map
+                .entry(record.date.clone())
+                .or_insert_with(|| DailyDataPoint {
+                    date: record.date.clone(),
+                    spend_usd: 0.0,
+                    tokens: 0,
+                });
+            if let Some(sum) = safe_add(entry.spend_usd, record.max_usage_24h_usd) {
+                entry.spend_usd = sum;
+            }
+            entry.tokens = entry.tokens.saturating_add(record.max_usage_24h_tokens);
+
+            let provider = provider_map.entry(record.provider).or_insert(0.0);
+            if let Some(sum) = safe_add(*provider, record.max_usage_24h_usd) {
+                *provider = sum;
+            }
+
+            if let Some(sum) = safe_add(total_spend, record.max_usage_24h_usd) {
+                total_spend = sum;
+            }
+            total_tokens = total_tokens.saturating_add(record.max_usage_24h_tokens);
+        }
+    }
+
+    let daily_data: Vec<DailyDataPoint> = daily_map.into_values().collect();
+
+    let mut provider_breakdown: Vec<ProviderBreakdown> = provider_map
+        .into_iter()
+        .map(|(provider, spend)| ProviderBreakdown {
+            provider,
+            spend_usd: spend,
+            percentage: if total_spend > 0.0 && total_spend.is_finite() {
+                (spend / total_spend) * 100.0
+            } else {
+                0.0
+            },
+        })
+        .collect();
+    provider_breakdown.sort_by(|left, right| {
+        right
+            .spend_usd
+            .total_cmp(&left.spend_usd)
+            .then_with(|| left.provider.cmp(&right.provider))
+    });
+
+    Ok(Json(AnalyticsResponse {
+        range,
+        total_spend_usd: total_spend,
+        total_tokens,
+        daily_data,
+        provider_breakdown,
+    }))
+}
+
+/// Resolves the requested query into a label plus an inclusive date window.
+fn resolve_range(query: &AnalyticsQuery) -> Result<(String, String, String), ApiError> {
+    let from = query
+        .from
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let to = query
+        .to
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    match (from, to) {
+        (Some(from), Some(to)) => {
+            let start = parse_date(from)?;
+            let end = parse_date(to)?;
+            if start > end {
+                return Err(ApiError::BadRequest(
+                    "from must not be after to".to_string(),
+                ));
+            }
+            Ok((
+                "custom".to_string(),
+                start.format("%Y-%m-%d").to_string(),
+                end.format("%Y-%m-%d").to_string(),
+            ))
+        }
+        (Some(_), None) | (None, Some(_)) => Err(ApiError::BadRequest(
+            "both from and to are required for a custom range".to_string(),
+        )),
+        (None, None) => {
+            let range = query
+                .range
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("7d");
+            let today = Utc::now().date_naive();
+            let days = match range {
+                "24h" => 0,
+                "7d" => 6,
+                "30d" => 29,
+                "90d" => 89,
+                _ => return Err(ApiError::BadRequest(format!("invalid range {range:?}"))),
+            };
+            let start = today
+                .checked_sub_signed(Duration::days(days))
+                .ok_or_else(|| ApiError::BadRequest("range is out of bounds".to_string()))?;
+            Ok((
+                range.to_string(),
+                start.format("%Y-%m-%d").to_string(),
+                today.format("%Y-%m-%d").to_string(),
+            ))
+        }
+    }
+}
+
+fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
+    NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .map_err(|_| ApiError::BadRequest(format!("invalid date {raw:?}; expected YYYY-MM-DD")))
+}

@@ -345,6 +345,57 @@ class ApiClientTest {
         assertTrue(outcome is ApiClient.HistoryOutcome.Invalid)
         assertEquals(0, server.requestCount)
     }
+
+    // ------------------------------------------------------------- analytics
+
+    private val analyticsJson = """
+        {
+          "range": "7d",
+          "total_spend_usd": 10.0,
+          "total_tokens": 700,
+          "daily_data": [
+            {"date": "2026-12-30", "spend_usd": 3.0, "tokens": 200},
+            {"date": "2026-12-31", "spend_usd": 7.0, "tokens": 500}
+          ],
+          "provider_breakdown": [
+            {"provider": "deepseek", "spend_usd": 5.0, "percentage": 50.0},
+            {"provider": "mistral", "spend_usd": 5.0, "percentage": 50.0}
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun analyticsRequestsRangeAndDecodesAggregates() {
+        server.enqueue(MockResponse.Builder().code(200).body(analyticsJson).build())
+
+        val analytics = requireNotNull(client().analytics("7d"))
+
+        assertEquals("7d", analytics.range)
+        assertEquals(10.0, analytics.totalSpendUsd, 0.0001)
+        assertEquals(700L, analytics.totalTokens)
+        assertEquals(2, analytics.dailyData.size)
+        assertEquals("2026-12-30", analytics.dailyData.first().date)
+        assertEquals(3.0, analytics.dailyData.first().spendUsd, 0.0001)
+        assertEquals(2, analytics.providerBreakdown.size)
+        assertEquals("deepseek", analytics.providerBreakdown.first().provider)
+        assertEquals(50.0, analytics.providerBreakdown.first().percentage, 0.0001)
+
+        val request = server.takeRequest()
+        assertEquals("Bearer test-token", request.headers["authorization"])
+        assertEquals("/api/v1/analytics?range=7d", request.target)
+    }
+
+    @Test
+    fun analyticsReturnsNullOnUnusableResponseAndBlankToken() {
+        server.enqueue(MockResponse.Builder().code(500).body("boom").build())
+        assertNull(client().analytics("7d"))
+
+        server.enqueue(MockResponse.Builder().code(200).body("<html>login</html>").build())
+        assertNull(client().analytics("7d"))
+
+        assertNull(client(token = " ").analytics("7d"))
+        assertEquals(2, server.requestCount)
+    }
 }
 
 /**

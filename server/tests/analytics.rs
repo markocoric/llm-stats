@@ -229,3 +229,149 @@ async fn history_endpoint_returns_usage_analytics() {
     assert_eq!(analytics["days_until_exhaustion"], 7.0);
     assert_eq!(analytics["unit"], "USD");
 }
+
+#[tokio::test]
+async fn analytics_endpoint_aggregates_daily_usage_for_7d() {
+    use chrono::{Duration, Utc};
+    use llm_stats_server::db::daily_usage;
+
+    let test = test_app().await;
+    let mistral = accounts::create(
+        &test.db,
+        NewAccount {
+            label: "Mistral".to_string(),
+            provider: "mistral".to_string(),
+            encrypted_secret: "ciphertext".to_string(),
+            config_json: "{}".to_string(),
+            warn_threshold: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .expect("create mistral account");
+    let deepseek = accounts::create(
+        &test.db,
+        NewAccount {
+            label: "DeepSeek".to_string(),
+            provider: "deepseek".to_string(),
+            encrypted_secret: "ciphertext".to_string(),
+            config_json: "{}".to_string(),
+            warn_threshold: None,
+            sort_order: 1,
+        },
+    )
+    .await
+    .expect("create deepseek account");
+
+    let today = Utc::now().date_naive();
+    let day = |offset: i64| {
+        (today + Duration::days(offset))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+
+    daily_usage::upsert_daily_usage_for_date(
+        &test.db,
+        &mistral.id,
+        "mistral",
+        &day(0),
+        Some(2.0),
+        Some(100),
+    )
+    .await
+    .expect("upsert");
+    // Same day, lower reading: MAX semantics must keep 2.0.
+    daily_usage::upsert_daily_usage_for_date(
+        &test.db,
+        &mistral.id,
+        "mistral",
+        &day(0),
+        Some(1.0),
+        Some(50),
+    )
+    .await
+    .expect("upsert");
+    daily_usage::upsert_daily_usage_for_date(
+        &test.db,
+        &mistral.id,
+        "mistral",
+        &day(-1),
+        Some(3.0),
+        Some(200),
+    )
+    .await
+    .expect("upsert");
+    daily_usage::upsert_daily_usage_for_date(
+        &test.db,
+        &deepseek.id,
+        "deepseek",
+        &day(0),
+        Some(5.0),
+        Some(400),
+    )
+    .await
+    .expect("upsert");
+    // Outside the 7d window.
+    daily_usage::upsert_daily_usage_for_date(
+        &test.db,
+        &deepseek.id,
+        "deepseek",
+        &day(-10),
+        Some(99.0),
+        Some(999),
+    )
+    .await
+    .expect("upsert");
+
+    let auth = format!("Bearer {TEST_TOKEN}");
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/analytics?range=7d")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("analytics request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["range"], "7d");
+    assert_eq!(body["total_spend_usd"], 10.0);
+    assert_eq!(body["total_tokens"], 700);
+
+    let daily = body["daily_data"].as_array().expect("daily_data");
+    assert_eq!(daily.len(), 2);
+    assert_eq!(daily[0]["date"], day(-1));
+    assert_eq!(daily[0]["spend_usd"], 3.0);
+    assert_eq!(daily[1]["date"], day(0));
+    assert_eq!(daily[1]["spend_usd"], 7.0);
+    assert_eq!(daily[1]["tokens"], 500);
+
+    let breakdown = body["provider_breakdown"].as_array().expect("breakdown");
+    assert_eq!(breakdown.len(), 2);
+    assert_eq!(breakdown[0]["provider"], "deepseek");
+    assert_eq!(breakdown[0]["spend_usd"], 5.0);
+    assert_eq!(breakdown[0]["percentage"], 50.0);
+    assert_eq!(breakdown[1]["provider"], "mistral");
+    assert_eq!(breakdown[1]["spend_usd"], 5.0);
+}
+
+#[tokio::test]
+async fn analytics_endpoint_rejects_invalid_ranges() {
+    let test = test_app().await;
+    let auth = format!("Bearer {TEST_TOKEN}");
+    for query in [
+        "range=1y",
+        "range=custom",
+        "from=2026-12-01",
+        "from=bad&to=2026-12-02",
+    ] {
+        let (status, _, _) = send(
+            &test.app,
+            request(Method::GET, &format!("/api/v1/analytics?{query}"))
+                .header("authorization", auth.as_str())
+                .body(Body::empty())
+                .expect("analytics request"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "query={query}");
+    }
+}

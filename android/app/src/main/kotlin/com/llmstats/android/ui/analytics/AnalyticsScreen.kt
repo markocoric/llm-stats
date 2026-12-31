@@ -20,9 +20,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,58 +40,123 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.llmstats.android.data.RenderState
-import com.llmstats.android.data.summaryOrNull
+import com.llmstats.android.data.AnalyticsLoader
+import com.llmstats.android.domain.AnalyticsResponse
+import com.llmstats.android.domain.ChartPoint
 import com.llmstats.android.domain.Format
+import com.llmstats.android.domain.HistoryChartData
+import com.llmstats.android.domain.ProviderBreakdown
 import com.llmstats.android.domain.ProviderCatalog
-import com.llmstats.android.domain.ProviderUsage
-import com.llmstats.android.domain.Summary
 import com.llmstats.android.theme.DashboardColors
 import com.llmstats.android.theme.LocalDarkTheme
-import kotlin.math.roundToInt
+import com.llmstats.android.ui.history.HistoryChart
 
 private val CardShape = RoundedCornerShape(16.dp)
 private val DotShape = CircleShape
+private val QueryRanges = listOf("24h", "7d", "30d", "90d")
+private const val DefaultRange = "7d"
+
+/** What the analytics screen renders; kept separate from the network outcome. */
+private sealed interface AnalyticsViewState {
+    data object Loading : AnalyticsViewState
+    data class Ready(val response: AnalyticsResponse) : AnalyticsViewState
+    data object Empty : AnalyticsViewState
+    data object Error : AnalyticsViewState
+}
 
 /**
- * Cross-provider 24h spend overview.
+ * Cross-provider spend analytics served from materialized daily aggregates.
  *
- * Providers report different units (USD, percent, tokens); only monetary
- * `usage_24h_usd` values are comparable, so the server aggregates those into
- * `total_usage_24h_usd` and `provider_usage_24h` and this screen renders them.
- * When no account reports monetary spend the total falls back to an explanatory
- * message instead of a misleading `$0.00`.
+ * The server owns the aggregation (`GET /api/v1/analytics`), so the client no
+ * longer derives totals or burn rates from the summary; it only selects a range
+ * and renders the daily series and provider breakdown the server returns.
  */
 @Composable
 fun AnalyticsScreen(
+    loader: AnalyticsLoader,
     modifier: Modifier = Modifier,
-    state: RenderState,
 ) {
-    val summary = state.summaryOrNull
+    var range by remember { mutableStateOf(DefaultRange) }
+    var viewState by remember { mutableStateOf<AnalyticsViewState>(AnalyticsViewState.Loading) }
+    val requestSeq = remember { intArrayOf(0) }
+
+    LaunchedEffect(range, loader) {
+        requestSeq[0] += 1
+        val seq = requestSeq[0]
+        viewState = AnalyticsViewState.Loading
+        val response = loader.load(range)
+        if (seq == requestSeq[0]) {
+            viewState = when {
+                response == null -> AnalyticsViewState.Error
+                response.dailyData.isEmpty() && response.providerBreakdown.isEmpty() &&
+                    response.totalSpendUsd <= 0.0 && response.totalTokens <= 0 ->
+                    AnalyticsViewState.Empty
+                else -> AnalyticsViewState.Ready(response)
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        if (summary == null) {
-            Text(
-                text = "No data yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return@Column
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in QueryRanges) {
+                FilterChip(
+                    selected = option == range,
+                    onClick = { range = option },
+                    label = { Text(option) },
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(12.dp))
 
-        TotalSpend(summary)
-        Spacer(modifier = Modifier.height(16.dp))
-        ProviderUsageList(summary)
+        when (val current = viewState) {
+            AnalyticsViewState.Loading -> {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+
+            AnalyticsViewState.Empty -> {
+                Text(
+                    text = "No spend data available",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            AnalyticsViewState.Error -> {
+                Text(
+                    text = "Could not load analytics.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            is AnalyticsViewState.Ready -> {
+                val response = current.response
+                TotalSpend(response)
+                val chart = response.toSpendChartData()
+                if (chart != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    SpendChart(chart)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                ProviderUsageList(response.providerBreakdown)
+            }
+        }
     }
 }
 
 @Composable
-private fun TotalSpend(summary: Summary) {
-    val total = summary.totalUsage24hUsd?.takeIf { it.isFinite() && it > 0.0 }
+private fun TotalSpend(response: AnalyticsResponse) {
+    val total = response.totalSpendUsd.takeIf { it.isFinite() && it > 0.0 }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
@@ -94,7 +166,7 @@ private fun TotalSpend(summary: Summary) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Total 24h Spend",
+                text = "Total Spend · ${response.range.ifBlank { DefaultRange }}",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -111,18 +183,48 @@ private fun TotalSpend(summary: Summary) {
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                 )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${Format.compactTokens(response.totalTokens)} tokens",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ProviderUsageList(summary: Summary) {
-    val total = summary.totalUsage24hUsd?.takeIf { it.isFinite() && it > 0.0 }
-    val providers = summary.providerUsage24h
-        .filter { it.usageUsd.isFinite() && it.usageUsd > 0.0 }
+private fun SpendChart(chart: HistoryChartData) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = DashboardColors.cardColor(LocalDarkTheme.current),
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Daily Spend",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            HistoryChart(
+                data = chart,
+                accent = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().height(180.dp),
+                valueLabel = "spent",
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderUsageList(entries: List<ProviderBreakdown>) {
+    val providers = entries
+        .filter { it.spendUsd.isFinite() && it.spendUsd > 0.0 }
         .sortedWith(
-            compareByDescending<ProviderUsage> { it.usageUsd }
+            compareByDescending<ProviderBreakdown> { it.spendUsd }
                 .thenBy { it.provider },
         )
 
@@ -130,20 +232,16 @@ private fun ProviderUsageList(summary: Summary) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (entry in providers) {
-            ProviderUsageCard(entry = entry, total = total)
+            ProviderUsageCard(entry)
         }
     }
 }
 
 @Composable
-private fun ProviderUsageCard(entry: ProviderUsage, total: Double?) {
+private fun ProviderUsageCard(entry: ProviderBreakdown) {
     val accent = DashboardColors.providerColor(entry.provider)
-    val fraction = if (total != null && total > 0.0) {
-        (entry.usageUsd / total).toFloat().coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val percent = (fraction * 100f).roundToInt()
+    val fraction = (entry.percentage / 100.0).toFloat().coerceIn(0f, 1f)
+    val percent = entry.percentage.takeIf { it.isFinite() }?.toInt() ?: 0
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -171,14 +269,14 @@ private fun ProviderUsageCard(entry: ProviderUsage, total: Double?) {
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "$" + Format.fixed(entry.usageUsd, 2),
+                        text = "$" + Format.fixed(entry.spendUsd, 2),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$percent% of 24h spend",
+                    text = "$percent% of spend",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -230,4 +328,38 @@ private fun ProviderIcon(
                 .background(accent),
         )
     }
+}
+
+/**
+ * Turns the server's daily spend series into chart geometry for [HistoryChart].
+ * A daily date has no clock component, so it is anchored to midnight UTC for
+ * the shared axis label formatter.
+ */
+private fun AnalyticsResponse.toSpendChartData(): HistoryChartData? {
+    val days = dailyData.filter { it.date.isNotBlank() && it.spendUsd.isFinite() }
+    if (days.isEmpty()) return null
+
+    val maxSpend = days.maxOf { it.spendUsd }
+    val maxY = if (maxSpend > 0.0) maxSpend * 1.1 else 1.0
+    val range = (maxY - 0.0).takeIf { it > 0.0 } ?: 1.0
+    val lastIndex = (days.size - 1).coerceAtLeast(1)
+    val points = days.mapIndexed { index, day ->
+        ChartPoint(
+            x = index.toFloat() / lastIndex.toFloat(),
+            y = ((day.spendUsd / range).toFloat()).coerceIn(0f, 1f),
+            remaining = day.spendUsd,
+            fetchedAt = "${day.date}T00:00:00Z",
+        )
+    }
+
+    return HistoryChartData(
+        points = points,
+        unit = "USD",
+        minY = 0.0,
+        maxY = maxY,
+        okCount = days.size,
+        latestValue = days.lastOrNull()?.spendUsd,
+        firstAt = days.first().date + "T00:00:00Z",
+        lastAt = days.last().date + "T00:00:00Z",
+    )
 }

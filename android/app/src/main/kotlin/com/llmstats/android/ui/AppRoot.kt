@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.llmstats.android.data.AnalyticsLoader
 import com.llmstats.android.data.HistoryLoader
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
@@ -83,6 +84,7 @@ fun AppRoot(
     var historyAccount by remember { mutableStateOf<AccountSummary?>(null) }
     var handledNavigation by remember { mutableStateOf<Long?>(null) }
     val historyLoader = remember { HistoryLoader(settings, tokenStore) }
+    val analyticsLoader = remember { AnalyticsLoader(settings, tokenStore) }
     val screen = backStack.current
 
     // Notification taps open the target account's History screen once the
@@ -203,7 +205,7 @@ fun AppRoot(
 
             Screen.Analytics -> AnalyticsScreen(
                 modifier = Modifier.padding(padding),
-                state = state,
+                loader = analyticsLoader,
             )
 
             Screen.History -> {

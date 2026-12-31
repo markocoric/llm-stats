@@ -16,6 +16,7 @@ use crate::alerts;
 use crate::config::Config;
 use crate::crypto::SecretCipher;
 use crate::db::accounts::{self, Account};
+use crate::db::daily_usage;
 use crate::db::snapshots::{self, NewSnapshot, STATUS_ERROR, STATUS_OK};
 use crate::db::{self, Database};
 use crate::providers::{self, ProviderKind, Unit};
@@ -220,6 +221,21 @@ impl Poller {
 
         match snapshots::insert(&self.db, &snapshot).await {
             Ok(()) => {
+                if let Err(error) = daily_usage::upsert_daily_usage(
+                    &self.db,
+                    &account.id,
+                    &account.provider,
+                    snapshot.usage_24h_usd,
+                    snapshot.usage_24h_tokens,
+                )
+                .await
+                {
+                    tracing::error!(
+                        account_id = %account.id,
+                        %error,
+                        "failed to update daily usage aggregate"
+                    );
+                }
                 tracing::info!(
                     account_id = %account.id,
                     provider = %account.provider,

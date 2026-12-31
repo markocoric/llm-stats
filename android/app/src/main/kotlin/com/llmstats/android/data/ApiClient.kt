@@ -1,5 +1,6 @@
 package com.llmstats.android.data
 
+import com.llmstats.android.domain.AnalyticsResponse
 import com.llmstats.android.domain.Budget
 import com.llmstats.android.domain.HistoryResponse
 import com.llmstats.android.domain.Summary
@@ -128,6 +129,35 @@ open class ApiClient(
             Raw.Throttled -> HistoryOutcome.Throttled
             is Raw.Invalid -> HistoryOutcome.Invalid(raw.detail)
             is Raw.Unreachable -> HistoryOutcome.Unreachable(raw.reason)
+        }
+    }
+
+    /**
+     * Reads server-side analytics for one of `24h|7d|30d|90d`.
+     *
+     * The screen treats analytics as a best-effort panel: any transport or
+     * payload failure returns `null` so the UI can show a retryable empty state
+     * instead of crashing the composition.
+     */
+    open fun analytics(range: String): AnalyticsResponse? {
+        val url = apiUrl("/analytics?range=${encode(range)}") ?: return null
+        if (token.isBlank()) return null
+        val request = authorized(url).get().build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    json.decodeFromString(
+                        AnalyticsResponse.serializer(),
+                        response.body.string(),
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: Exception) {
+            null
         }
     }
 
