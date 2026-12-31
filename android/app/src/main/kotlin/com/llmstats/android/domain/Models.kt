@@ -81,6 +81,25 @@ data class ProviderCostComparison(
     val recommendation: String? = null,
 )
 
+/** Mirrors `GET /api/v1/plan-recommendation`. */
+@Serializable
+data class PlanRecommendationResponse(
+    @SerialName("period_days") val periodDays: Int = 90,
+    val recommendations: List<PlanRecommendation> = emptyList(),
+)
+
+/** One provider's subscription-vs-PAYG recommendation. */
+@Serializable
+data class PlanRecommendation(
+    val provider: String = "",
+    @SerialName("current_avg_monthly_spend") val currentAvgMonthlySpend: Double = 0.0,
+    @SerialName("plan_name") val planName: String = "",
+    @SerialName("plan_cost") val planCost: Double = 0.0,
+    @SerialName("potential_savings") val potentialSavings: Double = 0.0,
+    val action: String = "stay_payg",
+    val message: String = "",
+)
+
 /** One provider's contribution to the 24h spend overview. */
 @Serializable
 data class ProviderUsage(

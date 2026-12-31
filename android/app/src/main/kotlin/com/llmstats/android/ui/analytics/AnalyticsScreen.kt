@@ -133,6 +133,8 @@ fun AnalyticsScreen(
 
         if (tab == AnalyticsTab.Cost) {
             CostIntelligenceScreen(loader = loader)
+            Spacer(modifier = Modifier.height(20.dp))
+            PlanRecommendationScreen(loader = loader)
         } else {
             when (val current = viewState) {
                 AnalyticsViewState.Loading -> {

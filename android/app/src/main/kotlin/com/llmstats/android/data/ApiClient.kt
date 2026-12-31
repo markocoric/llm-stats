@@ -2,6 +2,7 @@ package com.llmstats.android.data
 
 import com.llmstats.android.domain.AnalyticsResponse
 import com.llmstats.android.domain.CostIntelligenceResponse
+import com.llmstats.android.domain.PlanRecommendationResponse
 import com.llmstats.android.domain.Budget
 import com.llmstats.android.domain.HistoryResponse
 import com.llmstats.android.domain.Summary
@@ -177,6 +178,34 @@ open class ApiClient(
                 if (response.isSuccessful) {
                     json.decodeFromString(
                         CostIntelligenceResponse.serializer(),
+                        response.body.string(),
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Reads the server's 90-day subscription plan recommendation.
+     *
+     * Best-effort like [costIntelligence]: any transport or payload failure
+     * returns `null` so the screen can show an empty state instead of crashing.
+     */
+    open fun planRecommendation(): PlanRecommendationResponse? {
+        val url = apiUrl("/plan-recommendation") ?: return null
+        if (token.isBlank()) return null
+        val request = authorized(url).get().build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    json.decodeFromString(
+                        PlanRecommendationResponse.serializer(),
                         response.body.string(),
                     )
                 } else {

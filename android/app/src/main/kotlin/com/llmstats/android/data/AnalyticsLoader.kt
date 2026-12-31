@@ -2,6 +2,7 @@ package com.llmstats.android.data
 
 import com.llmstats.android.domain.AnalyticsResponse
 import com.llmstats.android.domain.CostIntelligenceResponse
+import com.llmstats.android.domain.PlanRecommendationResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,5 +25,10 @@ class AnalyticsLoader(
     suspend fun loadCostIntelligence(): CostIntelligenceResponse? = withContext(Dispatchers.IO) {
         val client = clientFactory(settings.current.serverUrl, tokens.load().orEmpty())
         client.costIntelligence()
+    }
+
+    suspend fun loadPlanRecommendation(): PlanRecommendationResponse? = withContext(Dispatchers.IO) {
+        val client = clientFactory(settings.current.serverUrl, tokens.load().orEmpty())
+        client.planRecommendation()
     }
 }

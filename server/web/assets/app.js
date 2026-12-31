@@ -36,6 +36,7 @@
     analyticsSeq: 0,
     analyticsChart: null,
     costSeq: 0,
+    planSeq: 0,
     view: 'subscriptions',
     summaryTimer: null,
     countdownTimer: null,
@@ -912,12 +913,14 @@
     state.summary = null;
     state.analyticsSeq += 1;
     state.costSeq += 1;
+    state.planSeq += 1;
     destroyAnalyticsChart();
     $('#accounts').replaceChildren();
     $('#totals').replaceChildren();
     $('#provider-list').replaceChildren();
     $('#cost-recommendations').replaceChildren();
     $('#cost-table').replaceChildren();
+    $('#plan-cards').replaceChildren();
     showView('subscriptions');
     showLogin();
     toast('Signed out.', 'ok');
@@ -1284,6 +1287,7 @@
     if (isAnalytics) {
       loadAnalytics();
       loadCostIntelligence();
+      loadPlanRecommendation();
     }
   }
 
@@ -1563,6 +1567,76 @@
         ),
       );
       table.append(row);
+    }
+  }
+
+  // ------------------------------------------------------ plan recommendations
+
+  async function loadPlanRecommendation() {
+    const seq = ++state.planSeq;
+    try {
+      const data = await api('/api/v1/plan-recommendation');
+      if (seq !== state.planSeq) return;
+      renderPlanRecommendation(data);
+    } catch (error) {
+      if (seq !== state.planSeq) return;
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      $('#plan-cards').replaceChildren();
+      const empty = $('#plan-empty');
+      empty.textContent = `Could not load plan recommendations: ${error.message}`;
+      empty.hidden = false;
+    }
+  }
+
+  function renderPlanRecommendation(data) {
+    const recommendations = Array.isArray(data?.recommendations) ? data.recommendations : [];
+    const container = $('#plan-cards');
+    const empty = $('#plan-empty');
+
+    container.replaceChildren();
+
+    if (!recommendations.length) {
+      empty.textContent = 'No subscription plans available.';
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+
+    for (const recommendation of recommendations) {
+      const canSwitch = recommendation.action === 'switch';
+      const meta = providerMeta(recommendation.provider);
+      const card = el('div', `plan-card ${canSwitch ? 'save' : 'stay'}`);
+
+      const head = el('div', 'plan-card-head');
+      const title = el('div', 'plan-card-title');
+      const dot = el('span', 'provider-dot');
+      dot.style.background = meta.accent;
+      title.append(dot, el('strong', null, recommendation.plan_name || meta.label));
+      head.append(
+        title,
+        el('span', `plan-badge ${canSwitch ? 'good' : 'muted'}`, canSwitch ? 'Switch' : 'Stay on PAYG'),
+      );
+
+      const stats = el('div', 'plan-stats');
+      stats.append(
+        el('span', null, `Current: ${formatUnitValue(recommendation.current_avg_monthly_spend, 'USD')}/mo`),
+        el('span', null, `Plan: ${formatUnitValue(recommendation.plan_cost, 'USD')}/mo`),
+      );
+
+      const savings = el(
+        'div',
+        `plan-savings ${canSwitch ? 'good' : 'muted'}`,
+        `Potential savings: ${formatUnitValue(recommendation.potential_savings, 'USD')}/month`,
+      );
+
+      card.append(head, stats, savings);
+      if (typeof recommendation.message === 'string' && recommendation.message.trim()) {
+        card.append(el('p', 'plan-message', recommendation.message));
+      }
+      container.append(card);
     }
   }
 

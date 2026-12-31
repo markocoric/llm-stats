@@ -1,0 +1,25 @@
+{
+  "plans": [
+    {
+      "provider": "openai",
+      "name": "ChatGPT Plus",
+      "monthly_cost_usd": 20.0,
+      "benefits": ["Priority access", "Faster response times"],
+      "break_even_usage_usd": 20.0
+    },
+    {
+      "provider": "mistral",
+      "name": "Mistral Le Chat Premium",
+      "monthly_cost_usd": 20.0,
+      "benefits": ["Access to latest models", "Higher limits"],
+      "break_even_usage_usd": 20.0
+    },
+    {
+      "provider": "anthropic",
+      "name": "Claude Pro",
+      "monthly_cost_usd": 20.0,
+      "benefits": ["5x more usage", "Priority access"],
+      "break_even_usage_usd": 20.0
+    }
+  ]
+}

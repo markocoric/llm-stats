@@ -3,6 +3,7 @@
 pub mod analytics;
 pub mod api;
 pub mod cost_intelligence;
+pub mod plan_recommendation;
 pub mod version;
 pub mod web;
 
@@ -64,6 +65,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/cost-intelligence",
             get(cost_intelligence::get_cost_intelligence),
+        )
+        .route(
+            "/plan-recommendation",
+            get(plan_recommendation::get_plan_recommendation),
         )
         .route("/logout", post(api::logout))
         .route_layer(middleware::from_fn_with_state(
