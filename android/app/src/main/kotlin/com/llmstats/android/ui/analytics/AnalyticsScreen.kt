@@ -55,6 +55,7 @@ private val CardShape = RoundedCornerShape(16.dp)
 private val DotShape = CircleShape
 private val QueryRanges = listOf("24h", "7d", "30d", "90d")
 private const val DefaultRange = "7d"
+private val TagFilters = listOf("All", "Personal", "Work")
 
 /** Analytics views: monetary spend, token breakdown and cost intelligence. */
 private enum class AnalyticsTab(val label: String) {
@@ -62,6 +63,7 @@ private enum class AnalyticsTab(val label: String) {
     Tokens("Tokens"),
     Cost("Cost"),
     Pricing("Pricing"),
+    Local("Local"),
 }
 
 /** What the analytics screen renders; kept separate from the network outcome. */
@@ -85,15 +87,17 @@ fun AnalyticsScreen(
     modifier: Modifier = Modifier,
 ) {
     var range by remember { mutableStateOf(DefaultRange) }
+    var tagFilter by remember { mutableStateOf("All") }
     var tab by remember { mutableStateOf(AnalyticsTab.Spend) }
     var viewState by remember { mutableStateOf<AnalyticsViewState>(AnalyticsViewState.Loading) }
     val requestSeq = remember { intArrayOf(0) }
 
-    LaunchedEffect(range, loader) {
+    LaunchedEffect(range, tagFilter, loader) {
         requestSeq[0] += 1
         val seq = requestSeq[0]
         viewState = AnalyticsViewState.Loading
-        val response = loader.load(range)
+        val tag = if (tagFilter == "All") "" else tagFilter
+        val response = loader.load(range, tag)
         if (seq == requestSeq[0]) {
             viewState = when {
                 response == null -> AnalyticsViewState.Error
@@ -120,6 +124,16 @@ fun AnalyticsScreen(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in TagFilters) {
+                FilterChip(
+                    selected = option == tagFilter,
+                    onClick = { tagFilter = option },
+                    label = { Text(option) },
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in AnalyticsTab.entries) {
@@ -138,6 +152,8 @@ fun AnalyticsScreen(
             PlanRecommendationScreen(loader = loader)
         } else if (tab == AnalyticsTab.Pricing) {
             PricingHistoryScreen(loader = loader)
+        } else if (tab == AnalyticsTab.Local) {
+            LocalOllamaTab(loader = loader)
         } else {
             when (val current = viewState) {
                 AnalyticsViewState.Loading -> {
@@ -179,7 +195,7 @@ fun AnalyticsScreen(
                             ProviderUsageList(response.providerBreakdown)
                         }
                         AnalyticsTab.Tokens -> TokensContent(response)
-                        AnalyticsTab.Cost, AnalyticsTab.Pricing -> Unit
+                        AnalyticsTab.Cost, AnalyticsTab.Pricing, AnalyticsTab.Local -> Unit
                     }
                 }
             }

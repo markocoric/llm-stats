@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{now_rfc3339, Database, DbError};
 
 const ACCOUNT_COLUMNS: &str = "id, label, provider, encrypted_secret, config_json, \
-     warn_threshold, enabled, sort_order, created_at, updated_at";
+     warn_threshold, enabled, sort_order, created_at, updated_at, COALESCE(tag, 'Personal') AS tag";
 
 /// Hard cap on stored accounts. Bounds database growth and the number of
 /// provider calls / CLI processes a single deployment can spawn.
@@ -29,6 +29,7 @@ pub struct Account {
     pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
+    pub tag: String,
 }
 
 impl Account {
@@ -47,6 +48,8 @@ pub struct NewAccount {
     pub config_json: String,
     pub warn_threshold: Option<f64>,
     pub sort_order: i64,
+    /// Account tag, e.g. `Personal` or `Work`.
+    pub tag: String,
 }
 
 /// Mutable fields for an account update. `None` means "leave unchanged";
@@ -59,6 +62,7 @@ pub struct AccountChanges {
     pub warn_threshold: Option<Option<f64>>,
     pub enabled: Option<bool>,
     pub sort_order: Option<i64>,
+    pub tag: Option<String>,
 }
 
 pub async fn list(db: &Database, enabled_only: bool) -> Result<Vec<Account>, DbError> {
@@ -101,6 +105,7 @@ pub async fn create(db: &Database, new: NewAccount) -> Result<Account, DbError> 
         sort_order: new.sort_order,
         created_at: now.clone(),
         updated_at: now,
+        tag: new.tag,
     };
 
     // Atomic conditional insert: the count check and the insert happen in a
@@ -109,8 +114,8 @@ pub async fn create(db: &Database, new: NewAccount) -> Result<Account, DbError> 
         .conn()
         .execute(
             "INSERT INTO accounts \
-             (id, label, provider, encrypted_secret, config_json, warn_threshold, enabled, sort_order, created_at, updated_at) \
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? \
+             (id, label, provider, encrypted_secret, config_json, warn_threshold, enabled, sort_order, created_at, updated_at, tag) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? \
              WHERE (SELECT COUNT(*) FROM accounts) < ?",
             params![
                 account.id.clone(),
@@ -123,6 +128,7 @@ pub async fn create(db: &Database, new: NewAccount) -> Result<Account, DbError> 
                 account.sort_order,
                 account.created_at.clone(),
                 account.updated_at.clone(),
+                account.tag.clone(),
                 MAX_ACCOUNTS,
             ],
         )
@@ -163,12 +169,15 @@ pub async fn update(
     if let Some(sort_order) = changes.sort_order {
         account.sort_order = sort_order;
     }
+    if let Some(tag) = changes.tag {
+        account.tag = tag;
+    }
     account.updated_at = now_rfc3339();
 
     db.conn()
         .execute(
             "UPDATE accounts SET label = ?, encrypted_secret = ?, config_json = ?, \
-             warn_threshold = ?, enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?",
+             warn_threshold = ?, enabled = ?, sort_order = ?, updated_at = ?, tag = ? WHERE id = ?",
             params![
                 account.label.clone(),
                 account.encrypted_secret.clone(),
@@ -177,6 +186,7 @@ pub async fn update(
                 bool_to_i64(account.enabled),
                 account.sort_order,
                 account.updated_at.clone(),
+                account.tag.clone(),
                 account.id.clone(),
             ],
         )
@@ -235,5 +245,6 @@ fn row_to_account(row: &libsql::Row) -> Result<Account, DbError> {
         sort_order: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
+        tag: row.get(10)?,
     })
 }

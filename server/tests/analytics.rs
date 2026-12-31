@@ -177,6 +177,7 @@ async fn history_endpoint_returns_usage_analytics() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -248,6 +249,7 @@ async fn analytics_endpoint_aggregates_daily_usage_for_7d() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -261,6 +263,7 @@ async fn analytics_endpoint_aggregates_daily_usage_for_7d() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 1,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -410,6 +413,7 @@ async fn analytics_endpoint_reports_input_output_token_split() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await

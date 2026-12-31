@@ -186,6 +186,7 @@ fun AppRoot(
                 modifier = Modifier.padding(padding),
                 repository = repository,
                 settings = settings,
+                tokenStore = tokenStore,
                 onReconfigure = { backStack = backStack.push(Screen.Setup) },
                 onOpenAlerts = { backStack = backStack.push(Screen.AlertRules) },
                 onOpenBudgets = { backStack = backStack.push(Screen.Budgets) },

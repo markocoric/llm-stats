@@ -441,6 +441,7 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
             config_json: "{}".to_string(),
             warn_threshold: Some(50.0),
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -455,6 +456,7 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
             config_json: "{}".to_string(),
             warn_threshold: Some(10.0),
             sort_order: 1,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -576,6 +578,7 @@ async fn summary_aggregates_provider_usage_24h_usd() {
         encrypted_secret: "placeholder".to_string(),
         config_json: "{}".to_string(),
         warn_threshold: None,
+        tag: "Personal".to_string(),
         sort_order,
     };
     let deepseek = accounts::create(&test.db, new_account("DeepSeek", "deepseek", 0))
@@ -659,6 +662,7 @@ async fn kimi_prepaid_snapshot_has_no_windows_and_warns_on_low_balance() {
             config_json: r#"{"region":"intl"}"#.to_string(),
             warn_threshold: Some(10.0),
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -762,6 +766,7 @@ async fn prepaid_providers_report_balances_without_windows() {
                 config_json: config.to_string(),
                 warn_threshold: Some(100.0),
                 sort_order: index as i64,
+                tag: "Personal".to_string(),
             },
         )
         .await
@@ -848,6 +853,7 @@ async fn minimax_token_plan_windows_are_exposed_and_deduplicated() {
             config_json: r#"{"region":"intl","product":"token_plan"}"#.to_string(),
             warn_threshold: Some(50.0),
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -933,6 +939,7 @@ async fn history_ranges_use_hour_and_six_hour_buckets() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await

@@ -24,6 +24,12 @@ pub struct AnalyticsQuery {
     /// Inclusive end date (`YYYY-MM-DD`) for a custom range.
     #[serde(default)]
     pub to: Option<String>,
+    /// Group breakdown by `tag` (account tag).
+    #[serde(default)]
+    pub group_by: Option<String>,
+    /// Only include accounts with this tag (case-insensitive).
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -42,6 +48,13 @@ pub struct ProviderBreakdown {
     pub percentage: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TagBreakdown {
+    pub tag: String,
+    pub spend_usd: f64,
+    pub percentage: f64,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct AnalyticsResponse {
     pub range: String,
@@ -53,6 +66,9 @@ pub struct AnalyticsResponse {
     pub tokens_per_dollar: f64,
     pub daily_data: Vec<DailyDataPoint>,
     pub provider_breakdown: Vec<ProviderBreakdown>,
+    /// Spend per account tag, populated when `group_by=tag` is requested.
+    #[serde(default)]
+    pub tag_breakdown: Vec<TagBreakdown>,
 }
 
 pub async fn get_analytics(
@@ -60,11 +76,35 @@ pub async fn get_analytics(
     Query(query): Query<AnalyticsQuery>,
 ) -> Result<Json<AnalyticsResponse>, ApiError> {
     let (range, from_date, to_date) = resolve_range(&query)?;
+    let group_by_tag = match query
+        .group_by
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => false,
+        Some("tag") => true,
+        Some(other) => {
+            return Err(ApiError::BadRequest(format!(
+                "unsupported group_by {other:?}; use tag"
+            )))
+        }
+    };
+    let tag_filter = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
 
-    let accounts = accounts::list(&state.db, false).await?;
+    let accounts: Vec<_> = accounts::list(&state.db, false)
+        .await?
+        .into_iter()
+        .filter(|account| tag_filter.map_or(true, |tag| account.tag.eq_ignore_ascii_case(tag)))
+        .collect();
 
     let mut daily_map: BTreeMap<String, DailyDataPoint> = BTreeMap::new();
     let mut provider_map: BTreeMap<String, f64> = BTreeMap::new();
+    let mut tag_map: BTreeMap<String, f64> = BTreeMap::new();
     let mut total_spend = 0.0;
     let mut total_tokens = 0i64;
     let mut total_input_tokens = 0i64;
@@ -94,6 +134,13 @@ pub async fn get_analytics(
             let provider = provider_map.entry(record.provider).or_insert(0.0);
             if let Some(sum) = safe_add(*provider, record.max_usage_24h_usd) {
                 *provider = sum;
+            }
+
+            if group_by_tag {
+                let tag = tag_map.entry(account.tag.clone()).or_insert(0.0);
+                if let Some(sum) = safe_add(*tag, record.max_usage_24h_usd) {
+                    *tag = sum;
+                }
             }
 
             if let Some(sum) = safe_add(total_spend, record.max_usage_24h_usd) {
@@ -126,6 +173,29 @@ pub async fn get_analytics(
             .then_with(|| left.provider.cmp(&right.provider))
     });
 
+    let mut tag_breakdown: Vec<TagBreakdown> = if group_by_tag {
+        tag_map
+            .into_iter()
+            .map(|(tag, spend)| TagBreakdown {
+                tag,
+                spend_usd: spend,
+                percentage: if total_spend > 0.0 && total_spend.is_finite() {
+                    (spend / total_spend) * 100.0
+                } else {
+                    0.0
+                },
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    tag_breakdown.sort_by(|left, right| {
+        right
+            .spend_usd
+            .total_cmp(&left.spend_usd)
+            .then_with(|| left.tag.cmp(&right.tag))
+    });
+
     let tokens_per_dollar = safe_div(total_tokens as f64, total_spend).unwrap_or(0.0);
 
     Ok(Json(AnalyticsResponse {
@@ -137,6 +207,7 @@ pub async fn get_analytics(
         tokens_per_dollar,
         daily_data,
         provider_breakdown,
+        tag_breakdown,
     }))
 }
 

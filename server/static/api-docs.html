@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Stats — REST API Docs</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         margin: 0; padding: 24px; max-width: 960px; margin-inline: auto;
+         color: #1f2937; background: #f8fafc; line-height: 1.5; }
+  h1 { font-size: 28px; margin-bottom: 4px; }
+  .subtitle { color: #64748b; margin-top: 0; }
+  h2 { margin-top: 32px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+  .endpoint { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+              padding: 14px 16px; margin: 12px 0; }
+  .method { display: inline-block; padding: 2px 8px; border-radius: 6px;
+            font-weight: 700; font-size: 12px; margin-right: 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .get { background: #dbeafe; color: #1d4ed8; }
+  .post { background: #dcfce7; color: #15803d; }
+  .patch { background: #fef3c7; color: #b45309; }
+  .delete { background: #fee2e2; color: #b91c1c; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 8px;
+        overflow-x: auto; font-size: 13px; }
+  .auth { background: #eff6ff; border-left: 4px solid #3b82f6; padding: 10px 14px;
+          border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
+</style>
+</head>
+<body>
+<h1>LLM Stats REST API</h1>
+<p class="subtitle">Versioned JSON API for the self-hosted multi-subscription LLM quota tracker.</p>
+
+<p class="auth">
+  All <code>/api/v1/*</code> endpoints except <code>/health</code>, <code>/version</code>
+  and <code>/login</code> require <code>Authorization: Bearer &lt;CLIENT_API_TOKEN&gt;</code>
+  (or the session cookie issued by <code>POST /api/v1/login</code>).
+</p>
+
+<h2>System</h2>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/health</code>
+  <p>Public liveness probe.</p>
+  <pre>{"status":"ok","version":"2.0.0"}</pre>
+</div>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/version</code>
+  <p>Public server version, minimum supported client version and feature flags.</p>
+  <pre>{"version":"2.0.0","min_client_version":"2.0.0","features":["badge_text","export"]}</pre>
+</div>
+
+<div class="endpoint">
+  <span class="method post">POST</span><code>/api/v1/login</code>
+  <p>Admin password login. Sets the session cookie.</p>
+  <pre>{"password":"…"}</pre>
+</div>
+
+<h2>Summary</h2>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/summary</code>
+  <p>All accounts with their latest snapshot, totals, alerts and badge text.
+  Optional query parameters: <code>badge_mode</code>, <code>preferred_provider</code>,
+  <code>preferred_account_id</code>.</p>
+  <pre>{
+  "generated_at": "2026-12-31T12:00:00Z",
+  "totals_by_currency": {"USD": 42.5},
+  "has_warnings": false,
+  "accounts": [{
+    "id": "…", "label": "Work", "provider": "ollama", "tag": "Work",
+    "enabled": true, "sort_order": 0, "warn_threshold": 10.0,
+    "is_warning": false, "config": {}, "latest": null
+  }]
+}</pre>
+</div>
+
+<h2>Accounts</h2>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/accounts</code>
+  <p>Lists accounts (same <code>AccountView</code> shape as in <code>/summary</code>).</p>
+</div>
+
+<div class="endpoint">
+  <span class="method post">POST</span><code>/api/v1/accounts</code>
+  <p>Creates an account. <code>tag</code> is optional and defaults to <code>"Personal"</code>.</p>
+  <pre>{
+  "label": "Ollama Work",
+  "provider": "ollama",
+  "secret": "session=…",
+  "tag": "Work",
+  "warn_threshold": 10.0
+}</pre>
+</div>
+
+<div class="endpoint">
+  <span class="method patch">PATCH</span><code>/api/v1/accounts/{id}</code>
+  <p>Updates any subset of <code>label</code>, <code>secret</code>, <code>tag</code>,
+  <code>warn_threshold</code>, <code>config_json</code>, <code>enabled</code>,
+  <code>sort_order</code>.</p>
+  <pre>{"tag":"Work"}</pre>
+</div>
+
+<div class="endpoint">
+  <span class="method delete">DELETE</span><code>/api/v1/accounts/{id}</code>
+  <p>Deletes an account and its snapshots. Returns <code>204 No Content</code>.</p>
+</div>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/accounts/{id}/history?range=24h|7d|30d</code>
+  <p>Snapshot history plus server-computed usage analytics.</p>
+</div>
+
+<div class="endpoint">
+  <span class="method post">POST</span><code>/api/v1/accounts/{id}/refresh</code>
+  <p>Polls one provider now (throttled).</p>
+</div>
+
+<h2>Analytics</h2>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/analytics?range=7d&amp;tag=Work&amp;group_by=tag</code>
+  <p>Cross-provider spend and token analytics from materialized daily aggregates.
+  <code>range</code> is <code>24h|7d|30d|90d</code> or use <code>from</code>/<code>to</code>
+  (<code>YYYY-MM-DD</code>). Optional <code>tag</code> filters accounts by tag
+  (case-insensitive); <code>group_by=tag</code> adds a <code>tag_breakdown</code>.</p>
+  <pre>{
+  "range": "7d",
+  "total_spend_usd": 12.34,
+  "total_tokens": 120000,
+  "total_input_tokens": 80000,
+  "total_output_tokens": 40000,
+  "tokens_per_dollar": 9724.5,
+  "daily_data": [{"date":"2026-12-30","spend_usd":4.5,"tokens":40000,
+                  "input_tokens":25000,"output_tokens":15000}],
+  "provider_breakdown": [{"provider":"ollama","spend_usd":12.34,"percentage":100.0}],
+  "tag_breakdown": [{"tag":"Work","spend_usd":12.34,"percentage":100.0}]
+}</pre>
+</div>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/cost-intelligence</code>
+  <p>30-day effective cost per 1M tokens compared with reference pricing.</p>
+</div>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/plan-recommendation</code>
+  <p>90-day subscription vs PAYG recommendation.</p>
+</div>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/pricing-history?provider=ollama&amp;range=30d</code>
+  <p>Recorded reference price history for one provider.</p>
+</div>
+
+<h2>Local Ollama</h2>
+
+<div class="endpoint">
+  <span class="method post">POST</span><code>/api/v1/local-ollama/report</code>
+  <p>Client-pushed status of a local Ollama instance (list of installed models).</p>
+  <pre>{
+  "device_id": "android_id",
+  "status": "ok",
+  "models": [
+    {"model_name": "llama3:8b", "size_bytes": 4700000000, "vram_usage_bytes": null}
+  ]
+}</pre>
+  <pre>{"ok":true,"device_id":"android_id","models_recorded":1,"recorded_at":1798723200}</pre>
+</div>
+
+<div class="endpoint">
+  <span class="method get">GET</span><code>/api/v1/local-ollama</code>
+  <p>Latest reported status per device.</p>
+  <pre>{
+  "generated_at": "2026-12-31T12:00:00Z",
+  "devices": [{
+    "device_id": "android_id",
+    "recorded_at": 1798723200,
+    "models": [{"model_name":"llama3:8b","size_bytes":4700000000,"vram_usage_bytes":null}]
+  }]
+}</pre>
+</div>
+
+<h2>Alerts, Budgets &amp; Export</h2>
+
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td>GET / POST</td><td><code>/api/v1/alerts</code></td><td>List / upsert alert rules</td></tr>
+  <tr><td>DELETE</td><td><code>/api/v1/alerts/{id}</code></td><td>Delete an alert rule</td></tr>
+  <tr><td>GET / POST</td><td><code>/api/v1/budgets</code></td><td>List / upsert budgets</td></tr>
+  <tr><td>DELETE</td><td><code>/api/v1/budgets/{id}</code></td><td>Delete a budget</td></tr>
+  <tr><td>POST</td><td><code>/api/v1/refresh</code></td><td>Poll every enabled account now</td></tr>
+  <tr><td>GET</td><td><code>/api/v1/export?format=json|csv</code></td><td>Download a full export</td></tr>
+  <tr><td>POST</td><td><code>/api/v1/logout</code></td><td>Revoke all sessions</td></tr>
+</table>
+</body>
+</html>

@@ -8,6 +8,9 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,12 +34,15 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,10 +61,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.llmstats.android.BuildConfig
+import com.llmstats.android.data.ApiClient
 import com.llmstats.android.data.ExportManager
+import com.llmstats.android.data.LocalOllamaSync
 import com.llmstats.android.data.SettingsStore
 import com.llmstats.android.data.SummaryRepository
+import com.llmstats.android.data.TokenStore
 import com.llmstats.android.data.summaryOrNull
+import com.llmstats.android.domain.AccountSummary
 import com.llmstats.android.domain.Badge
 import com.llmstats.android.domain.BadgeMode
 import com.llmstats.android.domain.Format
@@ -66,9 +76,11 @@ import com.llmstats.android.domain.ProviderCatalog
 import com.llmstats.android.domain.ThemeMode
 import com.llmstats.android.notify.QuotaNotifier
 import com.llmstats.android.sync.SyncScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class PrefDialog { BadgeMode, Provider, Account, Interval }
+private enum class PrefDialog { BadgeMode, Provider, Account, Interval, AccountTags }
 
 /**
  * Material 3 preference screen.
@@ -88,6 +100,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     repository: SummaryRepository,
     settings: SettingsStore,
+    tokenStore: TokenStore,
     onReconfigure: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenBudgets: () -> Unit,
@@ -132,6 +145,11 @@ fun SettingsScreen(
         }
     }
 
+    val deviceId = remember(context) {
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            .orEmpty()
+            .ifBlank { "android" }
+    }
     val mode = BadgeMode.fromStorageKey(current.badgeMode)
     val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val batteryExempt = isIgnoringBatteryOptimizations(context)
@@ -216,6 +234,16 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "local-ollama") {
+            SettingsSection(title = "Local Ollama", icon = Icons.Filled.Build) {
+                LocalOllamaSettings(
+                    settings = settings,
+                    tokenStore = tokenStore,
+                    deviceId = deviceId,
+                )
+            }
+        }
+
         item(key = "notifications") {
             SettingsSection(title = "Notifications", icon = Icons.Filled.Notifications) {
                 SwitchRow(
@@ -292,6 +320,18 @@ fun SettingsScreen(
                 InfoText(
                     "Token is stored in the Android Keystore · app ${BuildConfig.VERSION_NAME} · " +
                         "last sync ${Format.relative(summary?.generatedAt.orEmpty())}",
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Edit,
+                    title = "Account tags",
+                    summary = "Personal / Work per account",
+                    onClick = { dialog = PrefDialog.AccountTags },
+                )
+                PreferenceRow(
+                    icon = Icons.Filled.Info,
+                    title = "API docs",
+                    summary = "REST endpoint reference",
+                    onClick = { openUrl(context, apiDocsUrl(current.serverUrl)) },
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 PreferenceRow(
@@ -376,6 +416,18 @@ fun SettingsScreen(
             onSelect = { value ->
                 settings.update { it.copy(preferredAccountId = value) }
                 repaint(context, repository)
+                SyncScheduler.syncNow(context)
+            },
+            onDismiss = { dialog = null },
+        )
+
+        PrefDialog.AccountTags -> AccountTagsDialog(
+            accounts = summary?.accounts.orEmpty(),
+            settings = settings,
+            tokenStore = tokenStore,
+            context = context,
+            onUpdated = {
+                repository.requestRefresh()
                 SyncScheduler.syncNow(context)
             },
             onDismiss = { dialog = null },
@@ -579,6 +631,147 @@ private fun SingleChoiceDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+
+@Composable
+private fun LocalOllamaSettings(
+    settings: SettingsStore,
+    tokenStore: TokenStore,
+    deviceId: String,
+) {
+    var address by remember { mutableStateOf(settings.current.localOllamaUrl) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val sync = remember(settings, tokenStore, deviceId) {
+        LocalOllamaSync(settings = settings, tokens = tokenStore, deviceId = deviceId)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = address,
+            onValueChange = { value ->
+                address = value
+                settings.update { it.copy(localOllamaUrl = value) }
+            },
+            label = { Text("Server address") },
+            placeholder = { Text("http://192.168.1.50:11434") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            enabled = !busy && address.isNotBlank(),
+            onClick = {
+                busy = true
+                status = "Syncing…"
+                scope.launch {
+                    val outcome = sync.sync(address)
+                    status = when (outcome) {
+                        is LocalOllamaSync.Outcome.Success ->
+                            "Synced ${outcome.models.size} model(s) to the server"
+                        is LocalOllamaSync.Outcome.LocalFailure ->
+                            "Local Ollama: ${outcome.reason}"
+                        is LocalOllamaSync.Outcome.ServerFailure ->
+                            "Server: ${outcome.reason}"
+                    }
+                    busy = false
+                }
+            },
+        ) { Text(if (busy) "Syncing…" else "Sync Now") }
+        status?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        InfoText(
+            "Polls http://<address>/api/tags from this phone and reports the model " +
+                "list to your LLM Stats server.",
+        )
+    }
+}
+
+@Composable
+private fun AccountTagsDialog(
+    accounts: List<AccountSummary>,
+    settings: SettingsStore,
+    tokenStore: TokenStore,
+    context: Context,
+    onUpdated: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var overrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Account tags", color = MaterialTheme.colorScheme.onSurface) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (accounts.isEmpty()) {
+                    Text(
+                        text = "No accounts loaded yet. Sync once to tag accounts.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                for (account in accounts) {
+                    val tag = overrides[account.id] ?: account.tag
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        Text(
+                            text = account.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (option in listOf("Personal", "Work")) {
+                                FilterChip(
+                                    selected = tag.equals(option, ignoreCase = true),
+                                    onClick = {
+                                        overrides = overrides + (account.id to option)
+                                        scope.launch {
+                                            val ok = withContext(Dispatchers.IO) {
+                                                ApiClient(
+                                                    settings.current.serverUrl,
+                                                    tokenStore.load().orEmpty(),
+                                                ).updateAccountTag(account.id, option)
+                                            }
+                                            if (ok) {
+                                                toast(context, "${account.label}: $option")
+                                                onUpdated()
+                                            } else {
+                                                toast(context, "Could not update tag")
+                                            }
+                                        }
+                                    },
+                                    label = { Text(option) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        },
+    )
+}
+
+private fun apiDocsUrl(serverUrl: String): String {
+    val base = serverUrl.trim().trimEnd('/')
+    if (base.isEmpty()) return SOURCE_URL
+    val withScheme = if (base.startsWith("http://", true) || base.startsWith("https://", true)) {
+        base
+    } else {
+        "https://$base"
+    }
+    return "$withScheme/docs"
 }
 
 @Composable

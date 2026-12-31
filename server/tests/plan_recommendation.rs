@@ -119,6 +119,7 @@ async fn plan_recommendation_endpoint_returns_recommendations() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -132,6 +133,7 @@ async fn plan_recommendation_endpoint_returns_recommendations() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 1,
+            tag: "Personal".to_string(),
         },
     )
     .await

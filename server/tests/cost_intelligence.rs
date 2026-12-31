@@ -160,6 +160,7 @@ async fn cost_intelligence_endpoint_returns_provider_comparison() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await
@@ -173,6 +174,7 @@ async fn cost_intelligence_endpoint_returns_provider_comparison() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 1,
+            tag: "Personal".to_string(),
         },
     )
     .await

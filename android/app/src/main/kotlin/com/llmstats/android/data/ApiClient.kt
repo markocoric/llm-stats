@@ -5,6 +5,8 @@ import com.llmstats.android.domain.CostIntelligenceResponse
 import com.llmstats.android.domain.PlanRecommendationResponse
 import com.llmstats.android.domain.Budget
 import com.llmstats.android.domain.HistoryResponse
+import com.llmstats.android.domain.LocalOllamaReportRequest
+import com.llmstats.android.domain.LocalOllamaStatusResponse
 import com.llmstats.android.domain.PricingHistoryPoint
 import com.llmstats.android.domain.Summary
 import java.io.IOException
@@ -142,8 +144,12 @@ open class ApiClient(
      * payload failure returns `null` so the UI can show a retryable empty state
      * instead of crashing the composition.
      */
-    open fun analytics(range: String): AnalyticsResponse? {
-        val url = apiUrl("/analytics?range=${encode(range)}") ?: return null
+    open fun analytics(range: String, tag: String = ""): AnalyticsResponse? {
+        val query = buildString {
+            append("range=${encode(range)}")
+            if (tag.isNotBlank()) append("&tag=${encode(tag)}")
+        }
+        val url = apiUrl("/analytics?$query") ?: return null
         if (token.isBlank()) return null
         val request = authorized(url).get().build()
         return try {
@@ -248,6 +254,53 @@ open class ApiClient(
         } catch (_: Exception) {
             null
         }
+    }
+
+
+    /**
+     * Updates the tag of one account via `PATCH /api/v1/accounts/{id}`.
+     */
+    open fun updateAccountTag(accountId: String, tag: String): Boolean {
+        val encoded = URLEncoder.encode(accountId, Charsets.UTF_8.name()).replace("+", "%20")
+        val url = apiUrl("/accounts/$encoded") ?: return false
+        val body = json.encodeToString(
+            TagUpdateRequest.serializer(),
+            TagUpdateRequest(tag = tag),
+        ).toRequestBody(JSON_MEDIA)
+        val request = authorized(url).patch(body).build()
+        return executeNoContent(request)
+    }
+
+    /** Reads the latest local Ollama status reported to the server. */
+    open fun localOllama(): LocalOllamaStatusResponse? {
+        val url = apiUrl("/local-ollama") ?: return null
+        if (token.isBlank()) return null
+        val request = authorized(url).get().build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    json.decodeFromString(
+                        LocalOllamaStatusResponse.serializer(),
+                        response.body.string(),
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Reports the local Ollama model list to the server. */
+    open fun reportLocalOllama(report: LocalOllamaReportRequest): Boolean {
+        val url = apiUrl("/local-ollama/report") ?: return false
+        val body = json.encodeToString(LocalOllamaReportRequest.serializer(), report)
+            .toRequestBody(JSON_MEDIA)
+        val request = authorized(url).post(body).build()
+        return executeNoContent(request)
     }
 
     /** Asks the server to record the current reference prices. */
@@ -447,6 +500,9 @@ open class ApiClient(
 
 /** Minimum server version required by this client. */
 const val REQUIRED_SERVER_VERSION = "2.0.0"
+
+@Serializable
+private data class TagUpdateRequest(val tag: String)
 
 /** Response of `GET /api/v1/version`. */
 @Serializable

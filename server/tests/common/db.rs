@@ -55,6 +55,7 @@ pub async fn create_account(db: &Database, label: &str) -> Account {
             config_json: "{}".to_string(),
             warn_threshold: Some(10.0),
             sort_order: 3,
+            tag: "Personal".to_string(),
         },
     )
     .await

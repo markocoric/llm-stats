@@ -41,6 +41,16 @@ data class AnalyticsResponse(
     @SerialName("tokens_per_dollar") val tokensPerDollar: Double = 0.0,
     @SerialName("daily_data") val dailyData: List<DailyDataPoint> = emptyList(),
     @SerialName("provider_breakdown") val providerBreakdown: List<ProviderBreakdown> = emptyList(),
+    /** Spend per account tag, populated when the server groups by tag. */
+    @SerialName("tag_breakdown") val tagBreakdown: List<TagBreakdown> = emptyList(),
+)
+
+/** One account tag's share of spend. */
+@Serializable
+data class TagBreakdown(
+    val tag: String = "",
+    @SerialName("spend_usd") val spendUsd: Double = 0.0,
+    val percentage: Double = 0.0,
 )
 
 /** One day of aggregated spend across every provider. */
@@ -148,6 +158,8 @@ data class AccountSummary(
     val enabled: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0,
     @SerialName("warn_threshold") val warnThreshold: Double? = null,
+    /** Account tag, e.g. Personal or Work. */
+    val tag: String = "Personal",
     @SerialName("is_warning") val isWarning: Boolean = false,
     val latest: Snapshot? = null,
 )
@@ -284,3 +296,35 @@ val AccountSummary.warningSubject: String?
         return lowestLabel?.let { "$it is below the warning threshold" }
             ?: "Below the warning threshold"
     }
+
+/** Mirrors `GET /api/v1/local-ollama`. */
+@Serializable
+data class LocalOllamaStatusResponse(
+    @SerialName("generated_at") val generatedAt: String = "",
+    val devices: List<DeviceOllamaStatus> = emptyList(),
+)
+
+/** Latest local Ollama report from one device. */
+@Serializable
+data class DeviceOllamaStatus(
+    @SerialName("device_id") val deviceId: String = "",
+    @SerialName("recorded_at") val recordedAt: Long = 0,
+    val models: List<LocalOllamaModelView> = emptyList(),
+)
+
+/** One model reported by a local Ollama instance. */
+@Serializable
+data class LocalOllamaModelView(
+    @SerialName("model_name") val modelName: String = "",
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    @SerialName("vram_usage_bytes") val vramUsageBytes: Long? = null,
+)
+
+/** Request body of `POST /api/v1/local-ollama/report`. */
+@Serializable
+data class LocalOllamaReportRequest(
+    @SerialName("device_id") val deviceId: String,
+    val models: List<LocalOllamaModelView> = emptyList(),
+    val status: String = "ok",
+    @SerialName("recorded_at") val recordedAt: Long? = null,
+)

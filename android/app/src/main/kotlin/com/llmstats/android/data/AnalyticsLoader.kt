@@ -2,6 +2,7 @@ package com.llmstats.android.data
 
 import com.llmstats.android.domain.AnalyticsResponse
 import com.llmstats.android.domain.CostIntelligenceResponse
+import com.llmstats.android.domain.LocalOllamaStatusResponse
 import com.llmstats.android.domain.PlanRecommendationResponse
 import com.llmstats.android.domain.PricingHistoryPoint
 import kotlinx.coroutines.Dispatchers
@@ -18,9 +19,14 @@ class AnalyticsLoader(
     private val tokens: TokenProvider,
     private val clientFactory: (url: String, token: String) -> ApiClient = ::ApiClient,
 ) {
-    suspend fun load(range: String): AnalyticsResponse? = withContext(Dispatchers.IO) {
+    suspend fun load(range: String, tag: String = ""): AnalyticsResponse? = withContext(Dispatchers.IO) {
         val client = clientFactory(settings.current.serverUrl, tokens.load().orEmpty())
-        client.analytics(range)
+        client.analytics(range, tag)
+    }
+
+    suspend fun loadLocalOllama(): LocalOllamaStatusResponse? = withContext(Dispatchers.IO) {
+        val client = clientFactory(settings.current.serverUrl, tokens.load().orEmpty())
+        client.localOllama()
     }
 
     suspend fun loadCostIntelligence(): CostIntelligenceResponse? = withContext(Dispatchers.IO) {

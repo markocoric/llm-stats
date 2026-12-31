@@ -153,6 +153,7 @@ async fn summary_includes_budget_alerts() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await

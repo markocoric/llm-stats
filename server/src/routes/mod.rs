@@ -3,6 +3,7 @@
 pub mod analytics;
 pub mod api;
 pub mod cost_intelligence;
+pub mod local_ollama;
 pub mod plan_recommendation;
 pub mod pricing_history;
 pub mod version;
@@ -75,6 +76,8 @@ pub fn build_router(state: AppState) -> Router {
             "/pricing-history",
             get(pricing_history::get_pricing_history),
         )
+        .route("/local-ollama", get(local_ollama::latest))
+        .route("/local-ollama/report", post(local_ollama::report))
         .route(
             "/admin/record-pricing",
             post(pricing_history::record_pricing),
@@ -91,6 +94,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/login", post(api::login))
         .nest("/api/v1", protected)
         .route("/", get(web::index))
+        .route("/docs", get(web::api_docs))
         .route("/assets/{*path}", get(web::asset))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(

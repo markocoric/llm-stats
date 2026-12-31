@@ -28,6 +28,8 @@ class SettingsStore(
     @Serializable
     data class Settings(
         val serverUrl: String = "",
+        /** Base URL of the local Ollama instance, e.g. http://192.168.1.50:11434. */
+        val localOllamaUrl: String = "",
         val badgeMode: String = BadgeMode.TOTAL.storageKey,
         /** Colour scheme preference; see [ThemeMode]. */
         val themeMode: ThemeMode = ThemeMode.SYSTEM,

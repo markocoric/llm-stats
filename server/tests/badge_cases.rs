@@ -144,6 +144,7 @@ impl From<AccountFixture> for AccountView {
             provider: account.provider,
             enabled: account.enabled,
             sort_order: account.sort_order,
+            tag: "Personal".to_string(),
             warn_threshold: account.warn_threshold,
             is_warning: account.is_warning,
             config: Value::Null,
@@ -281,6 +282,7 @@ async fn summary_endpoint_computes_badge_text_from_query_preferences() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await

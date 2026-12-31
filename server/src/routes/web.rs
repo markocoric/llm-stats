@@ -13,6 +13,8 @@ use rust_embed::RustEmbed;
 #[folder = "web/"]
 struct Assets;
 
+const API_DOCS_HTML: &str = include_str!("../../static/api-docs.html");
+
 const INDEX_CACHE: &str = "no-cache";
 const ASSET_CACHE: &str = "no-cache";
 const VENDOR_CACHE: &str = "public, max-age=31536000, immutable";
@@ -30,6 +32,19 @@ pub async fn index() -> Response {
                 .into_response()
         }
     }
+}
+
+/// Serves the embedded REST API documentation page at `/docs`.
+pub async fn api_docs() -> Response {
+    let mut response = Response::new(Body::from(API_DOCS_HTML));
+    *response.status_mut() = StatusCode::OK;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(INDEX_CACHE));
+    response
 }
 
 /// Serves files mounted under `/assets/...`.

@@ -144,6 +144,7 @@ pub struct AccountView {
     pub provider: String,
     pub enabled: bool,
     pub sort_order: i64,
+    pub tag: String,
     pub warn_threshold: Option<f64>,
     pub is_warning: bool,
     pub config: Value,
@@ -413,6 +414,7 @@ fn account_view(account: &Account, latest: Option<Snapshot>) -> AccountView {
         provider: provider.clone(),
         enabled: account.enabled,
         sort_order: account.sort_order,
+        tag: account.tag.clone(),
         warn_threshold: account.warn_threshold,
         is_warning,
         config,
@@ -477,6 +479,9 @@ pub struct CreateAccountRequest {
     pub warn_threshold: Option<f64>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+    /// Account tag, e.g. `Personal` or `Work`. Defaults to `Personal`.
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -493,6 +498,8 @@ pub struct UpdateAccountRequest {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<f64>>, D::Error>
@@ -519,6 +526,10 @@ pub async fn create_account(
     let provider = ProviderKind::from_str(&body.provider).map_err(ApiError::BadRequest)?;
     let secret = validate_secret(&body.secret)?;
     let warn_threshold = validate_threshold(body.warn_threshold)?;
+    let tag = match body.tag.as_deref().map(str::trim) {
+        Some(raw) if !raw.is_empty() => validate_tag(raw)?,
+        _ => "Personal".to_string(),
+    };
     let config_json = config_to_string(body.config_json)?;
 
     let encrypted_secret = state.cipher.encrypt(secret).map_err(|error| {
@@ -534,6 +545,7 @@ pub async fn create_account(
             config_json,
             warn_threshold,
             sort_order: body.sort_order.unwrap_or(0),
+            tag,
         },
     )
     .await?;
@@ -579,6 +591,10 @@ pub async fn update_account(
 
     if let Some(sort_order) = body.sort_order {
         changes.sort_order = Some(sort_order);
+    }
+
+    if let Some(tag) = body.tag {
+        changes.tag = Some(validate_tag(&tag)?);
     }
 
     let updated = accounts::update(&state.db, &id, changes)
@@ -1290,6 +1306,19 @@ fn validate_label(raw: &str) -> Result<String, ApiError> {
         ));
     }
     Ok(label.to_string())
+}
+
+fn validate_tag(raw: &str) -> Result<String, ApiError> {
+    let tag = raw.trim();
+    if tag.is_empty() {
+        return Err(ApiError::BadRequest("tag must not be empty".to_string()));
+    }
+    if tag.chars().count() > 64 {
+        return Err(ApiError::BadRequest(
+            "tag must be at most 64 characters".to_string(),
+        ));
+    }
+    Ok(tag.to_string())
 }
 
 fn validate_secret(raw: &str) -> Result<&str, ApiError> {

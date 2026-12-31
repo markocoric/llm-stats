@@ -42,6 +42,7 @@ async fn account_creation_is_capped_atomically() {
             config_json: "{}".to_string(),
             warn_threshold: None,
             sort_order: 0,
+            tag: "Personal".to_string(),
         },
     )
     .await;
@@ -324,6 +325,7 @@ async fn concurrent_account_creation_never_exceeds_cap() {
                     config_json: "{}".to_string(),
                     warn_threshold: None,
                     sort_order: index as i64,
+                    tag: "Personal".to_string(),
                 },
             )
             .await
