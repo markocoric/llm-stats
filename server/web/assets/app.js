@@ -22,6 +22,7 @@
     kimi_coding: { label: 'Kimi For Coding', accent: '#4f46e5' },
     opencode_go: { label: 'OpenCode Go', accent: '#f43f5e' },
     mistral: { label: 'Mistral', accent: '#ff8205' },
+    openai_codex: { label: 'OpenAI Codex', accent: '#10a37f' },
   };
 
   const PRICING_PROVIDERS = [
@@ -982,6 +983,8 @@
         'API key from the OpenCode CLI login (OpenCode Go subscription). Zen credits are a separate surface with no API key and are not tracked here.',
       mistral:
         'Mistral API key from console.mistral.ai/api-keys. Requires see_org_inference_usage permission.',
+      openai_codex:
+        'ChatGPT / Codex subscription (chatgpt.com/backend-api/wham/usage). Enter "local" to read ~/.codex/auth.json (optional config.home), or paste an access_token / auth.json payload.',
     };
     $('#account-provider-hint').textContent = hints[provider] || '';
   }

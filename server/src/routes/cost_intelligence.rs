@@ -178,6 +178,7 @@ fn normalize_provider_key(provider: &str) -> &str {
     match provider {
         "qwen_token_plan" | "qwencloud" => "qwen",
         "kimi_coding" => "kimi",
+        "openai_codex" => "openai",
         other => other,
     }
 }
@@ -216,6 +217,7 @@ fn display_provider_name(provider: &str) -> String {
         "minimax" => "MiniMax".to_string(),
         "zai" => "Z.ai".to_string(),
         "opencode_go" => "OpenCode Go".to_string(),
+        "openai_codex" => "OpenAI Codex".to_string(),
         other => {
             let mut chars = other.chars();
             match chars.next() {

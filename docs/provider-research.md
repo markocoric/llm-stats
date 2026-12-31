@@ -1,13 +1,14 @@
 # Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral, OpenAI
 
 > **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo PAYG, MiniMax (balance +
-> Token Plan), Z.ai GLM Coding Plan, OpenCode Go and Mistral are implemented
-> (`server/src/providers/*.rs`, provider ids `kimi`, `kimi_coding`, `mimo`,
-> `minimax`, `zai`, `opencode_go`, `mistral`); the rest is research only. The
-> fixtures in `server/tests/fixtures/` are **documented samples, not live
-> captures** — no key for these providers exists on this machine, so re-verify
-> against a real response before trusting a new field. The Mistral budget sample
-> (§11) is a live capture.
+> Token Plan), Z.ai GLM Coding Plan, OpenCode Go, Mistral and OpenAI Codex are
+> implemented (`server/src/providers/*.rs`, provider ids `kimi`, `kimi_coding`,
+> `mimo`, `minimax`, `zai`, `opencode_go`, `mistral`, `openai_codex`); the rest
+> is research only. The fixtures in `server/tests/fixtures/` are **documented
+> samples, not live captures** — no key for these providers exists on this
+> machine, so re-verify against a real response before trusting a new field. The
+> Mistral budget sample (§11) and OpenAI Codex usage sample (§12.2) are live
+> captures.
 > **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6; Mistral addendum: 2026-12-18, §11; OpenAI addendum: 2026-12-31, §12).
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
@@ -39,7 +40,7 @@
 | Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
 | Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) / `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | OAuth (Antigravity client) | `groups[]` weekly + 5h | **Community** (unstable, Dec 2026) — **defer** | high |
 | OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` (+ `/v1/organization/usage/completions`) | Bearer `sk-admin-*` (Admin key) | daily USD spend buckets (no remaining credit balance) | **Documented** (no live capture) | low |
-| OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | 5h + weekly `used_percent` + `reset_at` | **Community** (unofficial, OAuth) | medium |
+| OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | dynamic windows (5h/weekly/monthly `used_percent` + `reset_at`) | **Implemented** (live capture) | done |
 
 **Key architectural takeaway:** five of these providers expose the same
 "short session + longer weekly/monthly window" shape as the Ollama legacy plan.
@@ -712,7 +713,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | Mistral | none needed — **implemented**; fixed `api.mistral.ai` host, no `base_url` override |
 | Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
 | OpenAI Platform API | optional `monthly_budget` (USD) and optional `project_id` / `api_key_id` filter; fixed `api.openai.com` host, no `base_url` override |
-| OpenAI ChatGPT / Codex | OAuth credentials (access/refresh token + `ChatGPT-Account-Id`); fixed `chatgpt.com` host, no `base_url` override |
+| OpenAI ChatGPT / Codex | optional `home` (for local `<home>/.codex/auth.json` when secret is `"local"`/`"auth.json"`/`"cli"`), optional `account_id` override; fixed `chatgpt.com` host, no `base_url` override — **implemented** |
 
 The Gemini OAuth surfaces need an explicit **refresh-token** auth mode: the
 `accounts.secret` column stores the refresh token, not an API key, and the
@@ -813,12 +814,12 @@ samples until a token is available.
    `/v1/billing/budget`; USD primary from `api_budget`, `vibe_budget` exposed
    as "Vibe Code monthly", `/v1/billing/subscription` adds
    `llm_stats_plan_name`).
-9. **OpenAI** — research documented (§12). Start with **OpenAI Platform API**
-   (`/v1/organization/costs`, Admin API key) as a clean, documented Bearer
-   adapter tracking monthly USD spend (with optional budget cap for remaining).
-   Defer **ChatGPT / Codex (`wham/usage`)** until OAuth / refresh-token auth
-   support is added or if a local `~/.codex/auth.json` reader is explicitly
-   desired.
+9. **OpenAI** — **ChatGPT / Codex (`openai_codex`)** ✅ done
+   (`server/src/providers/openai_codex.rs`, live capture of
+   `chatgpt.com/backend-api/wham/usage`; hybrid auth: local
+   `<home>/.codex/auth.json` or pasted token/JSON in `secret`, dynamic window
+   labels from `limit_window_seconds`). **OpenAI Platform API**
+   (`/v1/organization/costs`, Admin API key) remains documented research (§12.1).
 
 ---
 
@@ -980,11 +981,11 @@ samples until a token is available.
 
 ---
 
-## 12. OpenAI — research only (2026-12-31)
+## 12. OpenAI — Codex implemented (live capture), Platform API research (2026-12-31)
 
 Two completely separate surfaces with different credentials and data shapes.
-**No live capture yet** — both sections below are based on official docs
-(§12.1) and community-observed Codex CLI traffic (§12.3).
+**ChatGPT / Codex (`openai_codex`)** is implemented against a live capture
+(2026-12-31); **Platform API (`openai`)** is research only.
 
 ### 12.1 Platform API (Costs & Usage) — Documented, stable
 
@@ -1047,7 +1048,19 @@ Official organization-level billing and usage endpoints.
   - **No `base_url` override:** fix the host to `https://api.openai.com` so a
     dashboard-writable `config_json` cannot exfiltrate the Admin key.
 
-### 12.2 ChatGPT Plus / Pro / Codex CLI (`wham/usage`) — Community, unofficial
+### 12.2 ChatGPT Plus / Pro / Codex CLI (`wham/usage`) — Implemented (live capture, 2026-12-31)
+
+> **Implementation:** `server/src/providers/openai_codex.rs` (provider id
+> `openai_codex`, aliases `openai-codex` / `codex` / `chatgpt`). Host is fixed
+> to `https://chatgpt.com` (no `base_url` override). Supports hybrid auth:
+> entering `"local"` / `"auth.json"` / `"cli"` as the secret reads
+> `<home>/.codex/auth.json` (`tokens.access_token` + `tokens.account_id`)
+> without touching `refresh_token` (so single-use refresh-token rotation never
+> invalidates the local Codex CLI session); otherwise `secret` accepts either a
+> raw `access_token` or an `auth.json` JSON blob, with optional
+> `config_json.account_id` override. PII fields (`email`, `user_id`,
+> `account_id`) are scrubbed from stored `raw_json`; `plan_type` is stored as
+> `llm_stats_plan_type`.
 
 Internal ChatGPT backend endpoint used by the OpenAI Codex CLI (`/usage` /
 `/status`) to report subscription rate-limit windows.
@@ -1058,38 +1071,61 @@ Internal ChatGPT backend endpoint used by the OpenAI Codex CLI (`/usage` /
   - `ChatGPT-Account-Id: <account_id>`
   - Credentials originate from `codex login` (stored locally in
     `~/.codex/auth.json`).
-- **Response (community-observed shape):**
+- **Response (redacted live capture, 2026-12-31, `plan_type: "free"`):**
   ```json
   {
+    "user_id": "user-REDACTED",
+    "account_id": "00000000-0000-0000-0000-000000000000",
+    "email": "user@example.com",
+    "plan_type": "free",
     "rate_limit": {
       "allowed": true,
       "limit_reached": false,
       "primary_window": {
-        "used_percent": 15.5,
-        "limit_window_seconds": 18000,
-        "reset_after_seconds": 14200,
-        "reset_at": 1784530149
+        "used_percent": 1,
+        "limit_window_seconds": 2592000,
+        "reset_after_seconds": 2558463,
+        "reset_at": 1801300051
       },
-      "secondary_window": {
-        "used_percent": 42.0,
-        "limit_window_seconds": 604800,
-        "reset_after_seconds": 310500,
-        "reset_at": 1784840000
-      }
+      "secondary_window": null
     },
-    "additional_rate_limits": []
+    "code_review_rate_limit": null,
+    "additional_rate_limits": null,
+    "model_usage": {},
+    "credits": {
+      "has_credits": false,
+      "unlimited": false,
+      "overage_limit_reached": false,
+      "balance": null,
+      "approx_local_messages": null,
+      "approx_cloud_messages": null
+    },
+    "spend_control": {
+      "reached": false,
+      "individual_limit": null
+    },
+    "rate_limit_reached_type": null,
+    "promo": null,
+    "rate_limit_reset_credits": {
+      "available_count": 0,
+      "applicable_available_count": 0
+    }
   }
   ```
 - **Notes / traps:**
   - **Undocumented internal route:** lives under `chatgpt.com/backend-api/`,
     carries no stability guarantee, and may change or be protected by
     anti-bot checks without notice.
-  - **OAuth lifecycle:** access tokens expire and require refresh-token
-    handling (or reading an externally refreshed `~/.codex/auth.json` on the
-    same host), which is the same architectural tradeoff as Gemini CLI (§6.2).
+  - **Single-use refresh-token rotation:** OpenAI rotates `refresh_token` on
+    every refresh (`refresh_token_invalidated`). Reading `access_token` from
+    `~/.codex/auth.json` without refreshing avoids invalidating the user's
+    local Codex CLI session.
+  - **Dynamic window durations:** on `free` plans, `primary_window` has
+    `limit_window_seconds: 2592000` (30 days = Monthly) and `secondary_window`
+    is `null`; on Plus/Pro plans, `18000` = 5h session and `604800` = 7d
+    weekly. Labels must be derived from `limit_window_seconds`, not hardcoded.
   - `used_percent` is **used** (0–100), so `remaining = 100.0 - used_percent`.
   - `reset_at` is Unix **seconds** (unlike Z.ai / MiniMax epoch milliseconds).
-  - `limit_window_seconds`: `18000` = 5h session, `604800` = 7d weekly.
 
 ### 12.3 Mapping (when implemented)
 

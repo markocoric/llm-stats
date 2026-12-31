@@ -604,6 +604,8 @@ struct MenuBarView: View {
             return Color(red: 0xF4 / 255.0, green: 0x3F / 255.0, blue: 0x5E / 255.0)
         case "mistral":
             return Color(red: 0xFF / 255.0, green: 0x82 / 255.0, blue: 0x05 / 255.0)
+        case "openai_codex":
+            return Color(red: 0x10 / 255.0, green: 0xA3 / 255.0, blue: 0x7F / 255.0)
         default:
             return .gray
         }

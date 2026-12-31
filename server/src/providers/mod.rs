@@ -10,6 +10,7 @@ pub mod mimo;
 pub mod minimax;
 pub mod mistral;
 pub mod ollama;
+pub mod openai_codex;
 pub mod opencode_go;
 pub mod qwen;
 pub mod zai;
@@ -37,6 +38,8 @@ pub enum ProviderKind {
     Zai,
     #[serde(rename = "opencode_go")]
     OpenCodeGo,
+    #[serde(rename = "openai_codex")]
+    OpenAiCodex,
 }
 
 impl ProviderKind {
@@ -52,6 +55,7 @@ impl ProviderKind {
             Self::Mistral => "mistral",
             Self::Zai => "zai",
             Self::OpenCodeGo => "opencode_go",
+            Self::OpenAiCodex => "openai_codex",
         }
     }
 
@@ -67,6 +71,7 @@ impl ProviderKind {
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
             Self::OpenCodeGo => Unit::Percent,
+            Self::OpenAiCodex => Unit::Percent,
             Self::KimiCoding => Unit::Percent,
         }
     }
@@ -97,6 +102,7 @@ impl FromStr for ProviderKind {
             "opencode_go" | "opencode-go" | "opencode" | "zen_go" | "opencodego" => {
                 Ok(Self::OpenCodeGo)
             }
+            "openai_codex" | "openai-codex" | "codex" | "chatgpt" => Ok(Self::OpenAiCodex),
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -269,6 +275,7 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::Mistral => mistral::quota_windows(&value),
         ProviderKind::Zai => zai::quota_windows(&value),
         ProviderKind::OpenCodeGo => opencode_go::quota_windows(&value),
+        ProviderKind::OpenAiCodex => openai_codex::quota_windows(&value),
         ProviderKind::KimiCoding => kimi_coding::quota_windows(&value),
         // Prepaid balances: no reset windows.
         ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::MiMo => Vec::new(),
@@ -292,6 +299,7 @@ pub async fn fetch(
         ProviderKind::Mistral => mistral::fetch(client, secret, config).await,
         ProviderKind::Zai => zai::fetch(client, secret, config).await,
         ProviderKind::OpenCodeGo => opencode_go::fetch(client, secret, config).await,
+        ProviderKind::OpenAiCodex => openai_codex::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -818,6 +826,7 @@ mod tests {
             ProviderKind::Mistral,
             ProviderKind::Zai,
             ProviderKind::OpenCodeGo,
+            ProviderKind::OpenAiCodex,
             ProviderKind::KimiCoding,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
@@ -843,6 +852,13 @@ mod tests {
             ProviderKind::from_str("mistral_ai"),
             Ok(ProviderKind::Mistral)
         );
+        for alias in ["openai_codex", "openai-codex", "codex", "chatgpt"] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::OpenAiCodex),
+                "{alias}"
+            );
+        }
         for alias in [
             "kimi_coding",
             "kimi-coding",

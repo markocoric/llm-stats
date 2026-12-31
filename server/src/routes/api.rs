@@ -1287,6 +1287,7 @@ fn short_provider_code(provider: &str) -> &'static str {
         "kimi_coding" => "KC",
         "opencode_go" => "OC",
         "mistral" => "M",
+        "openai_codex" => "CX",
         _ => "•",
     }
 }
