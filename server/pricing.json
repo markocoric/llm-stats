@@ -1,0 +1,15 @@
+{
+  "providers": {
+    "openai": { "avg_input": 15.0, "avg_output": 60.0, "currency": "USD" },
+    "anthropic": { "avg_input": 25.0, "avg_output": 125.0, "currency": "USD" },
+    "mistral": { "avg_input": 5.0, "avg_output": 15.0, "currency": "USD" },
+    "deepseek": { "avg_input": 1.0, "avg_output": 2.0, "currency": "USD" },
+    "ollama": { "avg_input": 0.0, "avg_output": 0.0, "currency": "USD", "note": "Localhost, free" },
+    "qwen": { "avg_input": 2.0, "avg_output": 6.0, "currency": "USD" },
+    "kimi": { "avg_input": 4.0, "avg_output": 12.0, "currency": "USD" },
+    "mimo": { "avg_input": 3.0, "avg_output": 9.0, "currency": "USD" },
+    "minimax": { "avg_input": 2.0, "avg_output": 8.0, "currency": "USD" },
+    "zai": { "avg_input": 5.0, "avg_output": 20.0, "currency": "USD" },
+    "opencode_go": { "avg_input": 10.0, "avg_output": 30.0, "currency": "USD" }
+  }
+}

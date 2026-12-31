@@ -2,6 +2,7 @@
 
 pub mod analytics;
 pub mod api;
+pub mod cost_intelligence;
 pub mod version;
 pub mod web;
 
@@ -60,6 +61,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/refresh", post(api::refresh_all))
         .route("/export", get(api::export))
         .route("/analytics", get(analytics::get_analytics))
+        .route(
+            "/cost-intelligence",
+            get(cost_intelligence::get_cost_intelligence),
+        )
         .route("/logout", post(api::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

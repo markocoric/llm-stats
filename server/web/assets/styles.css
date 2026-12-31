@@ -931,6 +931,255 @@ textarea:focus {
   max-height: 74vh;
 }
 
+/* ---------------------------------------------------------------- analytics */
+
+.view-tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin: 1.25rem 0 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.view-tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+
+.view-tab:hover {
+  color: var(--text);
+}
+
+.view-tab.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.analytics {
+  display: grid;
+  gap: 1.5rem;
+  padding-top: 1.5rem;
+}
+
+.analytics-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.analytics-head h2 {
+  font-size: 1.05rem;
+  letter-spacing: -0.015em;
+}
+
+.analytics-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.9rem;
+}
+
+.stat-card {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.stat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.stat-value {
+  font-size: 2.2rem;
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.analytics-card {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.analytics-card h3 {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.provider-breakdown {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.provider-item {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.provider-item:last-child {
+  border-bottom: 0;
+}
+
+.provider-item .provider-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.provider-item .provider-bar {
+  flex: 0 0 120px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-faint) 20%, transparent);
+  overflow: hidden;
+}
+
+.provider-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.provider-amount {
+  min-width: 84px;
+  text-align: right;
+  font-size: 0.85rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.provider-percentage {
+  min-width: 52px;
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cost-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cost-recommendations {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.cost-recommendation {
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.cost-recommendation.bad {
+  color: var(--danger, #ef4444);
+}
+
+.cost-recommendation.good {
+  color: var(--ok, #16a34a);
+}
+
+.cost-table {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.cost-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) repeat(2, minmax(96px, 1fr)) minmax(76px, 0.7fr);
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.cost-row:last-child {
+  border-bottom: 0;
+}
+
+.cost-row-head {
+  padding-top: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.cost-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.cost-cell.name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.cost-cell.status {
+  font-weight: 650;
+}
+
+.cost-cell.status.good {
+  color: var(--ok, #16a34a);
+}
+
+.cost-cell.status.bad {
+  color: var(--danger, #ef4444);
+}
+
+@media (max-width: 640px) {
+  .cost-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .cost-row-head {
+    display: none;
+  }
+
+  .cost-cell.status {
+    text-align: right;
+  }
+}
+
 /* ---------------------------------------------------------------- toasts */
 
 .toast-region {
@@ -1009,6 +1258,14 @@ textarea:focus {
 
   .check {
     padding-top: 0;
+  }
+
+  .provider-item .provider-bar {
+    display: none;
+  }
+
+  .stat-value {
+    font-size: 1.8rem;
   }
 }
 

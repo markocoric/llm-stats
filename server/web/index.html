@@ -94,9 +94,82 @@
       <div class="app">
         <p id="offline-banner" class="banner" role="status" hidden></p>
 
-        <section id="totals" class="totals" aria-label="Totals"></section>
+        <nav class="view-tabs" aria-label="Views">
+          <button
+            id="nav-subscriptions"
+            class="view-tab active"
+            type="button"
+            aria-pressed="true"
+          >
+            Subscriptions
+          </button>
+          <button id="nav-analytics" class="view-tab" type="button" aria-pressed="false">
+            Analytics
+          </button>
+        </nav>
 
-        <main id="accounts" class="accounts" aria-live="polite"></main>
+        <div id="subscriptions-section">
+          <section id="totals" class="totals" aria-label="Totals"></section>
+
+          <main id="accounts" class="accounts" aria-live="polite"></main>
+        </div>
+
+        <section id="analytics-section" class="analytics" aria-label="Analytics" hidden>
+          <div class="analytics-head">
+            <h2>Analytics</h2>
+            <div class="range-switch" role="group" aria-label="Analytics range">
+              <button class="range-btn" type="button" data-range="24h">24h</button>
+              <button
+                class="range-btn active"
+                type="button"
+                data-range="7d"
+                aria-pressed="true"
+              >
+                7d
+              </button>
+              <button class="range-btn" type="button" data-range="30d">30d</button>
+              <button class="range-btn" type="button" data-range="90d">90d</button>
+            </div>
+          </div>
+
+          <div class="analytics-summary">
+            <div class="stat-card">
+              <span class="stat-label">Total Spend</span>
+              <span id="total-spend-value" class="stat-value">$0.00</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Total Tokens</span>
+              <span id="total-tokens-value" class="stat-value">0</span>
+            </div>
+          </div>
+
+          <div class="analytics-card">
+            <h3>Daily Spend</h3>
+            <div class="chart-wrap">
+              <canvas
+                id="daily-spend-chart"
+                aria-label="Daily spend over time"
+                role="img"
+              ></canvas>
+            </div>
+            <p id="analytics-empty" class="empty" hidden></p>
+          </div>
+
+          <div class="analytics-card">
+            <h3>By Provider</h3>
+            <div id="provider-list" class="provider-breakdown"></div>
+          </div>
+
+          <div class="analytics-card" id="cost-intelligence-card">
+            <div class="cost-card-head">
+              <h3>Cost Intelligence</h3>
+              <span class="muted small">30d · USD per 1M tokens</span>
+            </div>
+            <div id="cost-recommendations" class="cost-recommendations" hidden></div>
+            <div id="cost-table" class="cost-table"></div>
+            <p id="cost-empty" class="empty" hidden></p>
+          </div>
+        </section>
       </div>
     </div>
 

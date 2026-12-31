@@ -56,10 +56,11 @@ private val DotShape = CircleShape
 private val QueryRanges = listOf("24h", "7d", "30d", "90d")
 private const val DefaultRange = "7d"
 
-/** Analytics views: monetary spend and token breakdown. */
+/** Analytics views: monetary spend, token breakdown and cost intelligence. */
 private enum class AnalyticsTab(val label: String) {
     Spend("Spend"),
     Tokens("Tokens"),
+    Cost("Cost"),
 }
 
 /** What the analytics screen renders; kept separate from the network outcome. */
@@ -130,46 +131,51 @@ fun AnalyticsScreen(
         }
         Spacer(modifier = Modifier.height(12.dp))
 
-        when (val current = viewState) {
-            AnalyticsViewState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            AnalyticsViewState.Empty -> {
-                Text(
-                    text = "No spend data available",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            AnalyticsViewState.Error -> {
-                Text(
-                    text = "Could not load analytics.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            is AnalyticsViewState.Ready -> {
-                val response = current.response
-                when (tab) {
-                    AnalyticsTab.Spend -> {
-                        TotalSpend(response)
-                        val chart = response.toSpendChartData()
-                        if (chart != null) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            SpendChart(chart)
-                        }
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ProviderUsageList(response.providerBreakdown)
+        if (tab == AnalyticsTab.Cost) {
+            CostIntelligenceScreen(loader = loader)
+        } else {
+            when (val current = viewState) {
+                AnalyticsViewState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
                     }
-                    AnalyticsTab.Tokens -> TokensContent(response)
+                }
+
+                AnalyticsViewState.Empty -> {
+                    Text(
+                        text = "No spend data available",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                AnalyticsViewState.Error -> {
+                    Text(
+                        text = "Could not load analytics.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                is AnalyticsViewState.Ready -> {
+                    val response = current.response
+                    when (tab) {
+                        AnalyticsTab.Spend -> {
+                            TotalSpend(response)
+                            val chart = response.toSpendChartData()
+                            if (chart != null) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                SpendChart(chart)
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                            ProviderUsageList(response.providerBreakdown)
+                        }
+                        AnalyticsTab.Tokens -> TokensContent(response)
+                        AnalyticsTab.Cost -> Unit
+                    }
                 }
             }
         }

@@ -396,6 +396,68 @@ class ApiClientTest {
         assertNull(client(token = " ").analytics("7d"))
         assertEquals(2, server.requestCount)
     }
+
+    // ------------------------------------------------------ cost intelligence
+
+    private val costIntelligenceJson = """
+        {
+          "period": "30d",
+          "total_spend": 21.0,
+          "total_tokens": 1500000,
+          "providers": [
+            {
+              "name": "mistral",
+              "your_cost_per_m": 20.0,
+              "market_avg_per_m": 10.0,
+              "diff_percentage": 100.0,
+              "status": "expensive",
+              "recommendation": "Expensive: Consider switching to DeepSeek."
+            },
+            {
+              "name": "deepseek",
+              "your_cost_per_m": 2.0,
+              "market_avg_per_m": 1.5,
+              "diff_percentage": 33.33,
+              "status": "good",
+              "recommendation": null
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun costIntelligenceDecodesProviderComparison() {
+        server.enqueue(MockResponse.Builder().code(200).body(costIntelligenceJson).build())
+
+        val cost = requireNotNull(client().costIntelligence())
+
+        assertEquals("30d", cost.period)
+        assertEquals(21.0, cost.totalSpend, 0.0001)
+        assertEquals(1_500_000L, cost.totalTokens)
+        assertEquals(2, cost.providers.size)
+        assertEquals("mistral", cost.providers.first().name)
+        assertEquals(20.0, cost.providers.first().yourCostPerM, 0.0001)
+        assertEquals(10.0, cost.providers.first().marketAvgPerM, 0.0001)
+        assertEquals("expensive", cost.providers.first().status)
+        assertEquals(
+            "Expensive: Consider switching to DeepSeek.",
+            cost.providers.first().recommendation,
+        )
+        assertNull(cost.providers[1].recommendation)
+
+        val request = server.takeRequest()
+        assertEquals("Bearer test-token", request.headers["authorization"])
+        assertEquals("/api/v1/cost-intelligence", request.target)
+    }
+
+    @Test
+    fun costIntelligenceReturnsNullOnUnusableResponse() {
+        server.enqueue(MockResponse.Builder().code(500).body("boom").build())
+        assertNull(client().costIntelligence())
+
+        assertNull(client(token = " ").costIntelligence())
+        assertEquals(1, server.requestCount)
+    }
 }
 
 /**

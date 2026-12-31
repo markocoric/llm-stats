@@ -106,6 +106,42 @@ pub async fn upsert_daily_usage_for_date(
     Ok(())
 }
 
+/// Returns daily aggregates for every account in an inclusive date range,
+/// oldest first.
+pub async fn get_daily_usage_between(
+    db: &Database,
+    from_date: &str,
+    to_date: &str,
+) -> Result<Vec<DailyUsage>, DbError> {
+    let sql = format!(
+        "SELECT {DAILY_USAGE_COLUMNS} FROM daily_usage \
+         WHERE date >= ? AND date <= ? \
+         ORDER BY date ASC, provider ASC"
+    );
+    let mut rows = db
+        .conn()
+        .query(&sql, params![from_date.to_string(), to_date.to_string()])
+        .await?;
+
+    let mut result = Vec::new();
+    while let Some(row) = rows.next().await? {
+        result.push(DailyUsage {
+            id: row.get(0)?,
+            account_id: row.get(1)?,
+            provider: row.get(2)?,
+            date: row.get(3)?,
+            max_usage_24h_usd: row.get(4)?,
+            max_usage_24h_tokens: row.get(5)?,
+            input_tokens: row.get(6)?,
+            output_tokens: row.get(7)?,
+            snapshot_count: row.get(8)?,
+            created_at: row.get(9)?,
+        });
+    }
+
+    Ok(result)
+}
+
 /// Returns daily aggregates for one account in an inclusive date range, oldest first.
 pub async fn get_daily_usage(
     db: &Database,

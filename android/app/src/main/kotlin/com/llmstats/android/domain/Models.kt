@@ -61,6 +61,26 @@ data class ProviderBreakdown(
     val percentage: Double = 0.0,
 )
 
+/** Mirrors `GET /api/v1/cost-intelligence`. */
+@Serializable
+data class CostIntelligenceResponse(
+    val period: String = "30d",
+    @SerialName("total_spend") val totalSpend: Double = 0.0,
+    @SerialName("total_tokens") val totalTokens: Long = 0,
+    val providers: List<ProviderCostComparison> = emptyList(),
+)
+
+/** One provider's effective cost per 1M tokens compared with market pricing. */
+@Serializable
+data class ProviderCostComparison(
+    val name: String = "",
+    @SerialName("your_cost_per_m") val yourCostPerM: Double = 0.0,
+    @SerialName("market_avg_per_m") val marketAvgPerM: Double = 0.0,
+    @SerialName("diff_percentage") val diffPercentage: Double = 0.0,
+    val status: String = "good",
+    val recommendation: String? = null,
+)
+
 /** One provider's contribution to the 24h spend overview. */
 @Serializable
 data class ProviderUsage(

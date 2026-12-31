@@ -8,6 +8,7 @@
     '24h': 'last 24 hours',
     '7d': 'last 7 days',
     '30d': 'last 30 days',
+    '90d': 'last 90 days',
   };
 
   const PROVIDERS = {
@@ -31,6 +32,11 @@
     historyRange: '7d',
     historySeq: 0,
     chart: null,
+    analyticsRange: '7d',
+    analyticsSeq: 0,
+    analyticsChart: null,
+    costSeq: 0,
+    view: 'subscriptions',
     summaryTimer: null,
     countdownTimer: null,
     loading: false,
@@ -904,8 +910,15 @@
       // The cookie may already be invalid; sign out locally regardless.
     }
     state.summary = null;
+    state.analyticsSeq += 1;
+    state.costSeq += 1;
+    destroyAnalyticsChart();
     $('#accounts').replaceChildren();
     $('#totals').replaceChildren();
+    $('#provider-list').replaceChildren();
+    $('#cost-recommendations').replaceChildren();
+    $('#cost-table').replaceChildren();
+    showView('subscriptions');
     showLogin();
     toast('Signed out.', 'ok');
   }
@@ -1088,7 +1101,7 @@
   // ------------------------------------------------------- history dialog
 
   function setActiveRange(range) {
-    for (const button of $$('.range-btn')) {
+    for (const button of $$('#history-dialog .range-btn')) {
       const active = button.dataset.range === range;
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
@@ -1250,6 +1263,309 @@
     });
   }
 
+  // ------------------------------------------------------------- analytics
+
+  function showView(view) {
+    state.view = view;
+    const isAnalytics = view === 'analytics';
+
+    $('#subscriptions-section').hidden = isAnalytics;
+    $('#analytics-section').hidden = !isAnalytics;
+
+    for (const [id, active] of [
+      ['#nav-subscriptions', !isAnalytics],
+      ['#nav-analytics', isAnalytics],
+    ]) {
+      const button = $(id);
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+
+    if (isAnalytics) {
+      loadAnalytics();
+      loadCostIntelligence();
+    }
+  }
+
+  function setActiveAnalyticsRange(range) {
+    for (const button of $$('#analytics-section .range-btn')) {
+      const active = button.dataset.range === range;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  async function loadAnalytics() {
+    const seq = ++state.analyticsSeq;
+    const range = state.analyticsRange;
+
+    try {
+      const data = await api(`/api/v1/analytics?range=${encodeURIComponent(range)}`);
+      if (seq !== state.analyticsSeq) return;
+      renderAnalytics(data);
+    } catch (error) {
+      if (seq !== state.analyticsSeq) return;
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      destroyAnalyticsChart();
+      $('#daily-spend-chart').hidden = true;
+      $('#total-spend-value').textContent = '—';
+      $('#total-tokens-value').textContent = '—';
+      $('#provider-list').replaceChildren();
+      const empty = $('#analytics-empty');
+      empty.textContent = `Could not load analytics: ${error.message}`;
+      empty.hidden = false;
+    }
+  }
+
+  function destroyAnalyticsChart() {
+    if (state.analyticsChart) {
+      state.analyticsChart.destroy();
+      state.analyticsChart = null;
+    }
+  }
+
+  function renderAnalytics(data) {
+    const totalSpend = Number(data.total_spend_usd);
+    const totalTokens = Number(data.total_tokens);
+
+    $('#total-spend-value').textContent = formatUnitValue(
+      Number.isFinite(totalSpend) ? totalSpend : 0,
+      'USD',
+    );
+    $('#total-tokens-value').textContent = formatCompact(
+      Number.isFinite(totalTokens) ? totalTokens : 0,
+    );
+
+    renderDailyChart(Array.isArray(data.daily_data) ? data.daily_data : []);
+    renderProviderBreakdown(
+      Array.isArray(data.provider_breakdown) ? data.provider_breakdown : [],
+    );
+  }
+
+  function renderDailyChart(dailyData) {
+    const canvas = $('#daily-spend-chart');
+    const empty = $('#analytics-empty');
+
+    destroyAnalyticsChart();
+
+    if (!dailyData.length) {
+      empty.textContent = 'No usage recorded in this range yet.';
+      empty.hidden = false;
+      canvas.hidden = true;
+      return;
+    }
+
+    if (typeof Chart === 'undefined') {
+      empty.textContent = 'Chart library failed to load.';
+      empty.hidden = false;
+      canvas.hidden = true;
+      return;
+    }
+
+    empty.hidden = true;
+    canvas.hidden = false;
+
+    const css = getComputedStyle(document.documentElement);
+    const muted = css.getPropertyValue('--text-muted').trim() || '#94a3b8';
+    const grid = css.getPropertyValue('--chart-grid').trim() || 'rgba(148,163,184,.14)';
+    const accent = css.getPropertyValue('--accent').trim() || '#6366f1';
+
+    const context = canvas.getContext('2d');
+    const gradient = context.createLinearGradient(0, 0, 0, canvas.clientHeight || 300);
+    gradient.addColorStop(0, hexToRgba(accent, 0.32));
+    gradient.addColorStop(1, hexToRgba(accent, 0.02));
+
+    state.analyticsChart = new Chart(context, {
+      type: 'line',
+      data: {
+        labels: dailyData.map((point) => point.date),
+        datasets: [
+          {
+            label: 'Daily Spend',
+            data: dailyData.map((point) =>
+              Number.isFinite(point.spend_usd) ? point.spend_usd : 0,
+            ),
+            borderColor: accent,
+            backgroundColor: gradient,
+            fill: true,
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            pointHoverBackgroundColor: accent,
+            tension: 0.32,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 320 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'rgba(8, 13, 26, 0.94)',
+            borderColor: grid,
+            borderWidth: 1,
+            padding: 10,
+            displayColors: false,
+            callbacks: {
+              label: (item) => `${formatUnitValue(item.parsed.y, 'USD')} spend`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: muted, maxTicksLimit: 8, maxRotation: 0 },
+            grid: { display: false },
+          },
+          y: {
+            beginAtZero: true,
+            ticks: {
+              color: muted,
+              maxTicksLimit: 5,
+              callback: (value) => formatAxisValue(value, 'USD'),
+            },
+            grid: { color: grid },
+          },
+        },
+      },
+    });
+  }
+
+  function renderProviderBreakdown(providers) {
+    const container = $('#provider-list');
+    container.replaceChildren();
+
+    if (!providers.length) {
+      container.append(el('p', 'empty', 'No provider usage in this range yet.'));
+      return;
+    }
+
+    for (const provider of providers) {
+      const meta = providerMeta(provider.provider);
+      const percentage = Number.isFinite(provider.percentage)
+        ? clamp(provider.percentage, 0, 100)
+        : 0;
+
+      const item = el('div', 'provider-item');
+
+      const name = el('div', 'provider-name');
+      const dot = el('span', 'provider-dot');
+      dot.style.background = meta.accent;
+      name.append(dot, el('span', null, meta.label));
+
+      const bar = el('div', 'provider-bar');
+      const fill = el('span', 'provider-bar-fill');
+      fill.style.width = `${percentage}%`;
+      fill.style.background = meta.accent;
+      bar.append(fill);
+
+      item.append(
+        name,
+        bar,
+        el('div', 'provider-amount', formatUnitValue(provider.spend_usd, 'USD')),
+        el('div', 'provider-percentage', `${percentage.toFixed(1)}%`),
+      );
+      container.append(item);
+    }
+  }
+
+  // ------------------------------------------------------ cost intelligence
+
+  async function loadCostIntelligence() {
+    const seq = ++state.costSeq;
+    try {
+      const data = await api('/api/v1/cost-intelligence');
+      if (seq !== state.costSeq) return;
+      renderCostIntelligence(data);
+    } catch (error) {
+      if (seq !== state.costSeq) return;
+      if (error.status === 401) {
+        showLogin();
+        return;
+      }
+      $('#cost-recommendations').replaceChildren();
+      $('#cost-recommendations').hidden = true;
+      $('#cost-table').replaceChildren();
+      const empty = $('#cost-empty');
+      empty.textContent = `Could not load cost intelligence: ${error.message}`;
+      empty.hidden = false;
+    }
+  }
+
+  function renderCostIntelligence(data) {
+    const providers = Array.isArray(data?.providers) ? data.providers : [];
+    const recommendations = $('#cost-recommendations');
+    const table = $('#cost-table');
+    const empty = $('#cost-empty');
+
+    recommendations.replaceChildren();
+    table.replaceChildren();
+
+    if (!providers.length) {
+      recommendations.hidden = true;
+      empty.textContent = 'No provider cost data available for the last 30 days.';
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+
+    const recs = providers.filter(
+      (provider) =>
+        typeof provider.recommendation === 'string' && provider.recommendation.trim(),
+    );
+    recommendations.hidden = recs.length === 0;
+    for (const provider of recs) {
+      const meta = providerMeta(provider.name);
+      const expensive = provider.status === 'expensive';
+      const item = el(
+        'div',
+        `cost-recommendation ${expensive ? 'bad' : 'good'}`,
+      );
+      item.append(
+        el('strong', null, `${meta.label}: `),
+        document.createTextNode(provider.recommendation),
+      );
+      recommendations.append(item);
+    }
+
+    const header = el('div', 'cost-row cost-row-head');
+    header.append(
+      el('span', 'cost-cell name', 'Provider'),
+      el('span', 'cost-cell', 'Your Cost / 1M'),
+      el('span', 'cost-cell', 'Market Avg / 1M'),
+      el('span', 'cost-cell status', 'Status'),
+    );
+    table.append(header);
+
+    for (const provider of providers) {
+      const meta = providerMeta(provider.name);
+      const expensive = provider.status === 'expensive';
+
+      const row = el('div', 'cost-row');
+      const name = el('div', 'cost-cell name');
+      const dot = el('span', 'provider-dot');
+      dot.style.background = meta.accent;
+      name.append(dot, el('span', null, meta.label));
+
+      row.append(
+        name,
+        el('div', 'cost-cell', formatUnitValue(provider.your_cost_per_m, 'USD')),
+        el('div', 'cost-cell', formatUnitValue(provider.market_avg_per_m, 'USD')),
+        el(
+          'div',
+          `cost-cell status ${expensive ? 'bad' : 'good'}`,
+          expensive ? 'Expensive' : 'Good',
+        ),
+      );
+      table.append(row);
+    }
+  }
+
   // ------------------------------------------------------------ confirm UI
 
   let confirmResolve = null;
@@ -1298,13 +1614,24 @@
       }
     });
 
-    for (const button of $$('.range-btn')) {
+    for (const button of $$('#history-dialog .range-btn')) {
       button.addEventListener('click', () => {
         state.historyRange = button.dataset.range || '7d';
         setActiveRange(state.historyRange);
         loadHistory();
       });
     }
+
+    for (const button of $$('#analytics-section .range-btn')) {
+      button.addEventListener('click', () => {
+        state.analyticsRange = button.dataset.range || '7d';
+        setActiveAnalyticsRange(state.analyticsRange);
+        loadAnalytics();
+      });
+    }
+
+    $('#nav-subscriptions').addEventListener('click', () => showView('subscriptions'));
+    $('#nav-analytics').addEventListener('click', () => showView('analytics'));
 
     for (const closer of $$('[data-close-dialog]')) {
       closer.addEventListener('click', () => {
@@ -1370,6 +1697,8 @@
   async function boot() {
     bindEvents();
     setActiveRange('7d');
+    setActiveAnalyticsRange(state.analyticsRange);
+    showView('subscriptions');
 
     try {
       const summary = await api('/api/v1/summary');
