@@ -86,7 +86,7 @@ pub fn calculate_plan_recommendations(
         let entry = spend_by_provider
             .entry(record.provider.clone())
             .or_insert(0.0);
-        if let Some(sum) = safe_add(*entry, record.max_usage_24h_usd) {
+        if let Some(sum) = safe_add(*entry, record.effective_usage_usd()) {
             *entry = sum;
         }
     }

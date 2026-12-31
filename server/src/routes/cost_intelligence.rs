@@ -100,15 +100,17 @@ pub fn calculate_cost_intelligence(
 
     for record in records {
         let entry = by_provider.entry(record.provider.clone()).or_default();
-        if let Some(sum) = safe_add(entry.spend_usd, record.max_usage_24h_usd) {
+        let spend = record.effective_usage_usd();
+        let tokens = record.effective_tokens();
+        if let Some(sum) = safe_add(entry.spend_usd, spend) {
             entry.spend_usd = sum;
         }
-        entry.tokens = entry.tokens.saturating_add(record.max_usage_24h_tokens);
+        entry.tokens = entry.tokens.saturating_add(tokens);
 
-        if let Some(sum) = safe_add(total_spend, record.max_usage_24h_usd) {
+        if let Some(sum) = safe_add(total_spend, spend) {
             total_spend = sum;
         }
-        total_tokens = total_tokens.saturating_add(record.max_usage_24h_tokens);
+        total_tokens = total_tokens.saturating_add(tokens);
     }
 
     let cheapest = cheapest_provider(pricing);
