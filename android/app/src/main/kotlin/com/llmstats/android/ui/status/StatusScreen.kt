@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,8 +26,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -40,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.llmstats.android.data.RenderState
@@ -77,28 +81,33 @@ private val DotShape = CircleShape
  */
 @Composable
 fun StatusScreen(
+    modifier: Modifier = Modifier,
     state: RenderState,
     settings: SettingsStore,
     focusAccountId: String?,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
     onAccountClick: (AccountSummary) -> Unit,
 ) {
     val summary = state.summaryOrNull
 
-    Column {
+    Column(modifier = modifier.fillMaxSize()) {
         Banner(state = state, onRetry = onRefresh)
 
         // Wraps the list rather than one of its rows: pull-to-refresh needs a
         // scrollable descendant, and the empty state is a list with one item so
-        // the gesture works there too.
+        // the gesture works there too. Weight lets the list take all remaining
+        // height, so the action buttons below always stay on screen.
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (summary == null || summary.accounts.isEmpty()) {
@@ -147,6 +156,49 @@ fun StatusScreen(
                 }
             }
         }
+
+        // Fixed footer below the scrolling list: the buttons are always reachable
+        // regardless of how many accounts are loaded.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onRefresh,
+                modifier = Modifier.weight(1f),
+                enabled = !isRefreshing,
+            ) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text("Refresh")
+            }
+
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Settings")
+            }
+        }
+
+        Text(
+            text = "Provider keys stay on the server; this app only reads it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 16.dp),
+        )
     }
 }
 

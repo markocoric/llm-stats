@@ -1,21 +1,13 @@
 package com.llmstats.android.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -26,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.llmstats.android.data.HistoryLoader
@@ -222,44 +213,21 @@ fun AppRoot(
                 }
             }
 
-            Screen.Status -> Column(
+            Screen.Status -> StatusScreen(
                 modifier = Modifier
-                    .fillMaxSize()
                     .padding(padding)
                     .padding(horizontal = 16.dp),
-            ) {
-                StatusScreen(
-                    state = state,
-                    settings = settings,
-                    focusAccountId = navigation?.accountId,
-                    isRefreshing = refreshing,
-                    onRefresh = onRefresh,
-                    onAccountClick = { account ->
-                        historyAccount = account
-                        backStack = backStack.push(Screen.History)
-                    },
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(onClick = onRefresh) { Text("Refresh now") }
-                    OutlinedButton(
-                        onClick = { backStack = backStack.push(Screen.Settings) },
-                    ) { Text("Settings") }
-                }
-
-                Text(
-                    text = "Provider keys stay on the server; this app only reads it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 24.dp),
-                )
-            }
+                state = state,
+                settings = settings,
+                focusAccountId = navigation?.accountId,
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                onOpenSettings = { backStack = backStack.push(Screen.Settings) },
+                onAccountClick = { account ->
+                    historyAccount = account
+                    backStack = backStack.push(Screen.History)
+                },
+            )
         }
     }
 }
