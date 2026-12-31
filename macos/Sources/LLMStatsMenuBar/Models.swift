@@ -4,7 +4,7 @@ import Foundation
 
 /// Response of `GET /api/v1/version`.
 struct ServerVersion: Codable, Equatable, Sendable {
-    static let required = "2.0.0"
+    static let required = "1.0.0"
 
     let version: String
     let minClientVersion: String

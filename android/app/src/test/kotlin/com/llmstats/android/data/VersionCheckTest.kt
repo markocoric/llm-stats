@@ -71,7 +71,7 @@ class VersionCheckTest {
 
     @Test
     fun olderServerVersionBlocksTheApp() {
-        val version = ServerVersion(version = "1.9.9", minClientVersion = "1.0.0")
+        val version = ServerVersion(version = "0.9.9", minClientVersion = "0.1.0")
 
         assertFalse(version.isSupported())
         assertFalse(ServerVersion(version = "0.1.0").isSupported())
@@ -79,9 +79,9 @@ class VersionCheckTest {
 
     @Test
     fun currentAndNewerServerVersionsAreAllowed() {
-        assertTrue(ServerVersion(version = "2.0.0").isSupported())
-        assertTrue(ServerVersion(version = "2.0.1").isSupported())
-        assertTrue(ServerVersion(version = "2.1.0").isSupported())
+        assertTrue(ServerVersion(version = "1.0.0").isSupported())
+        assertTrue(ServerVersion(version = "1.0.1").isSupported())
+        assertTrue(ServerVersion(version = "1.1.0").isSupported())
         assertTrue(ServerVersion(version = "10.0.0").isSupported())
     }
 
