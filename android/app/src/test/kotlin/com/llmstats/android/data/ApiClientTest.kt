@@ -15,6 +15,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -200,6 +201,49 @@ class ApiClientTest {
             "expected Unreachable, got $outcome",
             outcome is ApiClient.Outcome.Unreachable,
         )
+    }
+
+    // ---------------------------------------------------------------- export
+
+    @Test
+    fun downloadExportSendsFormatQueryAndReturnsBodyBytes() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("id,label,provider,enabled\n")
+                .build(),
+        )
+
+        val bytes = client().downloadExport("csv")
+
+        assertEquals("id,label,provider,enabled\n", bytes?.decodeToString())
+        val request = server.takeRequest()
+        assertEquals("Bearer test-token", request.headers["authorization"])
+        assertEquals("/api/v1/export?format=csv", request.target)
+    }
+
+    @Test
+    fun downloadExportUsesJsonQuery() {
+        server.enqueue(MockResponse.Builder().code(200).body("{}").build())
+
+        assertEquals("{}", client().downloadExport("json")?.decodeToString())
+        assertEquals("/api/v1/export?format=json", server.takeRequest().target)
+    }
+
+    @Test
+    fun downloadExportReturnsNullOn404SoCallerFallsBack() {
+        server.enqueue(MockResponse.Builder().code(404).body("not found").build())
+
+        assertNull(client().downloadExport("json"))
+    }
+
+    @Test
+    fun downloadExportReturnsNullOnServerErrorAndBlankToken() {
+        server.enqueue(MockResponse.Builder().code(500).body("boom").build())
+        assertNull(client().downloadExport("json"))
+
+        assertNull(client(token = "  ").downloadExport("json"))
+        assertEquals(1, server.requestCount)
     }
 
     // --------------------------------------------------------------- history

@@ -9,6 +9,7 @@ import com.llmstats.android.domain.Summary
 import com.llmstats.android.domain.ThemeMode
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,6 +98,98 @@ class ExportManagerTest {
         assertTrue(csv.contains("rule-1,acc-1,PERCENT_THRESHOLD,25.0,true,1234"))
         assertTrue(csv.contains("# Budgets"))
         assertTrue(csv.contains("budget-1,openai,50.0,USD"))
+    }
+
+    private fun exportFixture(
+        dir: File,
+        download: (String) -> ByteArray?,
+    ): Pair<ExportManager, SummaryRepository> {
+        val settings = SettingsStore(File(dir, "settings.json"))
+        settings.update {
+            it.copy(
+                serverUrl = "https://stats.example.test",
+                alertRules = this.settings.alertRules,
+                budgets = this.settings.budgets,
+            )
+        }
+        val repository = SummaryRepository(
+            cacheFile = File(dir, "cache.json"),
+            settings = settings,
+            tokens = { "test-token" },
+            clientFactory = { _, _ ->
+                object : ApiClient("https://ignored", "ignored") {
+                    override fun downloadExport(format: String): ByteArray? = download(format)
+                }
+            },
+        )
+        return ExportManager(dir, settings, repository) to repository
+    }
+
+    @Test
+    fun exportUsesServerGeneratedBytesWhenAvailable() = runBlocking {
+        val dir = Files.createTempDirectory("export").toFile()
+        try {
+            val requested = mutableListOf<String>()
+            val remote = "{\"server\":true}".encodeToByteArray()
+            val (manager, _) = exportFixture(dir) { format ->
+                requested += format
+                remote
+            }
+
+            val file = manager.exportToJSON()
+
+            assertEquals("json", requested.single())
+            assertEquals("{\"server\":true}", file.readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exportFallsBackToLocalJsonWhenServerReturnsNotFound() = runBlocking {
+        val dir = Files.createTempDirectory("export").toFile()
+        try {
+            val requested = mutableListOf<String>()
+            val (manager, _) = exportFixture(dir) { format ->
+                requested += format
+                null
+            }
+
+            val file = manager.exportToJSON()
+            val content = file.readText()
+
+            assertEquals("json", requested.single())
+            assertTrue(content.contains("\"exported_at\""))
+            assertTrue(content.contains("\"alert_rules\""))
+            assertTrue(content.contains("budget-1"))
+            assertTrue(content.contains("rule-1"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exportFallsBackToLocalCsvWhenServerReturnsNotFound() = runBlocking {
+        val dir = Files.createTempDirectory("export").toFile()
+        try {
+            val requested = mutableListOf<String>()
+            val (manager, _) = exportFixture(dir) { format ->
+                requested += format
+                null
+            }
+
+            val file = manager.exportToCSV()
+            val content = file.readText()
+
+            assertEquals("csv", requested.single())
+            assertTrue(content.contains("# Accounts"))
+            assertTrue(content.contains("# Latest snapshots"))
+            assertTrue(content.contains("# Alert rules"))
+            assertTrue(content.contains("# Budgets"))
+            assertTrue(content.contains("budget-1,openai,50.0,USD"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

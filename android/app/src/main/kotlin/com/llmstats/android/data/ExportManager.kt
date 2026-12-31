@@ -15,41 +15,73 @@ import kotlinx.serialization.json.Json
 
 /**
  * Builds a portable snapshot of everything this device knows: the accounts and
- * their latest quota numbers from the cached summary, plus the client-side alert
- * rules and budgets that live only in [SettingsStore].
+ * their latest quota numbers, plus the alert rules and budgets.
+ *
+ * Newer servers generate the file (`GET /api/v1/export`) so alert rules and
+ * budgets stored on the server are included and the device only saves the
+ * bytes. If the server is older (404) or unreachable, the local generator below
+ * builds the same document from the cached summary and [SettingsStore].
  *
  * The server token is deliberately excluded — an export is meant to be shared or
  * opened in a spreadsheet, and credentials must never leave the Keystore.
  */
-class ExportManager(
-    private val context: Context,
+class ExportManager internal constructor(
+    private val cacheDir: File,
     private val settings: SettingsStore,
     private val repository: SummaryRepository,
     private val json: Json = Json { prettyPrint = true; encodeDefaults = true },
 ) {
 
+    constructor(
+        context: Context,
+        settings: SettingsStore,
+        repository: SummaryRepository,
+        json: Json = Json { prettyPrint = true; encodeDefaults = true },
+    ) : this(context.cacheDir, settings, repository, json)
+
     /**
      * Writes the export as pretty-printed JSON into the app's cache directory.
+     * Prefers the server-generated file and falls back to local generation.
      * Callers copy the returned file to a user-chosen destination.
      */
     suspend fun exportToJSON(): File = withContext(Dispatchers.IO) {
-        val document = document()
-        val file = exportFile("json")
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(ExportDocument.serializer(), document))
-        file
+        val remote = repository.downloadExport("json")
+        if (remote != null) {
+            writeExport("json", remote)
+        } else {
+            exportLocalJSON()
+        }
     }
 
     /** Writes the export as sectioned CSV into the app's cache directory. */
     suspend fun exportToCSV(): File = withContext(Dispatchers.IO) {
-        val file = exportFile("csv")
+        val remote = repository.downloadExport("csv")
+        if (remote != null) {
+            writeExport("csv", remote)
+        } else {
+            exportLocalCSV()
+        }
+    }
+
+    private fun exportLocalJSON(): File {
+        val document = document()
+        return writeExport(
+            "json",
+            json.encodeToString(ExportDocument.serializer(), document).encodeToByteArray(),
+        )
+    }
+
+    private fun exportLocalCSV(): File = writeExport("csv", encodeCsv(document()).encodeToByteArray())
+
+    private fun writeExport(extension: String, bytes: ByteArray): File {
+        val file = exportFile(extension)
         file.parentFile?.mkdirs()
-        file.writeText(encodeCsv(document()))
-        file
+        file.writeBytes(bytes)
+        return file
     }
 
     private fun exportFile(extension: String): File =
-        File(File(context.cacheDir, EXPORT_DIR), "llm-stats-export-$extension.$extension")
+        File(File(cacheDir, EXPORT_DIR), "llm-stats-export-$extension.$extension")
 
     private fun document(): ExportDocument = buildDocument(
         summary = repository.current.summaryOrNull,

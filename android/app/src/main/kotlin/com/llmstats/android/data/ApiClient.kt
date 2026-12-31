@@ -159,6 +159,28 @@ open class ApiClient(
         return executeNoContent(request)
     }
 
+    /**
+     * Downloads a server-generated export (`GET /api/v1/export?format=...`).
+     *
+     * Returns `null` on 404 so callers can fall back to local generation on an
+     * older server. Transport errors and other non-2xx responses also return
+     * `null`: an export must remain possible from cached data while offline.
+     */
+    open fun downloadExport(format: String): ByteArray? {
+        val url = apiUrl("/export?format=${encode(format)}") ?: return null
+        if (token.isBlank()) return null
+        val request = authorized(url).get().build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) response.body.bytes() else null
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun executeNoContent(request: Request): Boolean {
         if (token.isBlank()) return false
         return try {

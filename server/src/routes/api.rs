@@ -3,8 +3,10 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::Response;
 use axum::Json;
 use axum_extra::extract::cookie::{Cookie, CookieJar};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -760,6 +762,73 @@ fn range_to_days(raw: Option<&str>) -> Result<(&'static str, i64, Bucket), ApiEr
             "unsupported range {other:?}; use 24h, 7d or 30d"
         ))),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Export
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ExportQuery {
+    #[serde(default)]
+    pub format: Option<String>,
+}
+
+/// Serves a complete export as a downloadable JSON or CSV attachment.
+///
+/// Older clients keep their local export generator and fall back to it when
+/// this endpoint returns 404, so the route is additive and needs no version
+/// negotiation.
+pub async fn export(
+    State(state): State<AppState>,
+    Query(query): Query<ExportQuery>,
+) -> Result<Response, ApiError> {
+    let format = query
+        .format
+        .as_deref()
+        .unwrap_or("json")
+        .trim()
+        .to_ascii_lowercase();
+    if !matches!(format.as_str(), "json" | "csv") {
+        return Err(ApiError::BadRequest(format!(
+            "unsupported export format {format:?}; use json or csv"
+        )));
+    }
+
+    let accounts = accounts::list(&state.db, false).await?;
+    let latest = snapshots::latest_all(&state.db).await?;
+    let alert_rules = alert_rules::list_all_rules(&state.db).await?;
+    let budgets = budgets::list_all(&state.db).await?;
+    let document =
+        crate::export::build_document(&accounts, &latest, alert_rules, budgets, db::now_rfc3339());
+
+    let (content_type, extension, body) = if format == "csv" {
+        (
+            "text/csv; charset=utf-8",
+            "csv",
+            crate::export::encode_csv(&document).into_bytes(),
+        )
+    } else {
+        (
+            "application/json",
+            "json",
+            serde_json::to_vec_pretty(&document)?,
+        )
+    };
+
+    let date = chrono::Utc::now().format("%Y-%m-%d");
+    let disposition = format!("attachment; filename=\"llm-stats-export-{date}.{extension}\"");
+    let disposition = HeaderValue::from_str(&disposition)
+        .map_err(|error| ApiError::Internal(anyhow::anyhow!("invalid export filename: {error}")))?;
+
+    let mut response = Response::new(Body::from(body));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_DISPOSITION, disposition);
+    Ok(response)
 }
 
 // ---------------------------------------------------------------------------

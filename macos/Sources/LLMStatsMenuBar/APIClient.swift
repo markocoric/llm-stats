@@ -45,12 +45,21 @@ struct APIClient {
     private let decoder = JSONDecoder()
 
     init() {
+        self.init(session: Self.makeSession())
+    }
+
+    /// Injectable session so URL loading can be mocked in tests.
+    init(session: URLSession) {
+        self.session = session
+    }
+
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 150
         configuration.waitsForConnectivity = false
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        session = URLSession(configuration: configuration)
+        return URLSession(configuration: configuration)
     }
 
     func summary(
@@ -78,6 +87,23 @@ struct APIClient {
             timeout: 20,
             queryItems: queryItems
         )
+    }
+
+    /// Fetches a server-generated export. Returns `nil` for a 404 (older server)
+    /// or any other failure so the caller can fall back to local generation.
+    func downloadExport(format: String, baseURL: URL, token: String) async -> Data? {
+        do {
+            return try await perform(
+                baseURL: baseURL,
+                path: "api/v1/export",
+                method: "GET",
+                token: token,
+                timeout: 30,
+                queryItems: [URLQueryItem(name: "format", value: format)]
+            )
+        } catch {
+            return nil
+        }
     }
 
     func budgets(baseURL: URL, token: String) async throws -> [Budget] {

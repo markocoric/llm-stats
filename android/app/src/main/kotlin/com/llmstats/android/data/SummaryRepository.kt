@@ -230,6 +230,18 @@ class SummaryRepository(
         clientFactory(url, token).deleteBudget(id)
     }
 
+    /**
+     * Fetches a server-generated export body, or `null` when the server is
+     * older (404), unreachable or not configured so the caller falls back to
+     * local generation.
+     */
+    suspend fun downloadExport(format: String): ByteArray? = withContext(Dispatchers.IO) {
+        val url = settings.current.serverUrl
+        val token = tokens.load().orEmpty()
+        if (url.isBlank() || token.isBlank()) return@withContext null
+        clientFactory(url, token).downloadExport(format)
+    }
+
     /** Clears stored numbers and credentials, used by the settings action. */
     fun signOut() {
         (tokens as? TokenStore)?.clear()

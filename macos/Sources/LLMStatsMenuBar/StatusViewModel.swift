@@ -360,6 +360,21 @@ final class StatusViewModel {
         }
     }
 
+    /// Exports the current data, preferring the server-generated file and
+    /// falling back to local generation when the endpoint is unavailable.
+    func exportData(format: ExportFormat) async -> Data {
+        let baseURL = isConfigured ? AppSettings.normalizeServerURL(serverURL) : nil
+        let manager = ExportManager(client: client)
+        return await manager.export(
+            format: format,
+            baseURL: baseURL,
+            token: token,
+            summary: summary,
+            alertRules: alertRules,
+            budgets: AppSettings.budgets
+        )
+    }
+
     // MARK: Settings
 
     /// Persists settings and restarts polling. Returns a user-facing error, or
