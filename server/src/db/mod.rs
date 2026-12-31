@@ -26,6 +26,8 @@ const PRICING_HISTORY_MIGRATION_SQL: &str =
     include_str!("../../migrations/007_pricing_history.sql");
 const ACCOUNT_TAGS_MIGRATION_SQL: &str = include_str!("../../migrations/008_account_tags.sql");
 const LOCAL_OLLAMA_MIGRATION_SQL: &str = include_str!("../../migrations/009_local_ollama.sql");
+const DAILY_USAGE_TOTAL_MIGRATION_SQL: &str =
+    include_str!("../../migrations/010_daily_usage_total.sql");
 
 /// Errors raised by the persistence layer.
 #[derive(Debug, Error)]
@@ -113,6 +115,7 @@ impl Database {
         conn.execute_batch(PRICING_HISTORY_MIGRATION_SQL).await?;
         apply_alter_migration(&conn, ACCOUNT_TAGS_MIGRATION_SQL).await?;
         conn.execute_batch(LOCAL_OLLAMA_MIGRATION_SQL).await?;
+        apply_alter_migration(&conn, DAILY_USAGE_TOTAL_MIGRATION_SQL).await?;
 
         // Foreign keys default to OFF in SQLite. Turso honours this pragma, but
         // account deletion also removes snapshots explicitly so a no-op pragma

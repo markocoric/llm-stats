@@ -115,6 +115,7 @@ pub async fn get_analytics(
             daily_usage::get_daily_usage(&state.db, &account.id, &from_date, &to_date).await?;
 
         for record in records {
+            let spend = record.effective_usage_usd();
             let entry = daily_map
                 .entry(record.date.clone())
                 .or_insert_with(|| DailyDataPoint {
@@ -124,7 +125,7 @@ pub async fn get_analytics(
                     input_tokens: 0,
                     output_tokens: 0,
                 });
-            if let Some(sum) = safe_add(entry.spend_usd, record.max_usage_24h_usd) {
+            if let Some(sum) = safe_add(entry.spend_usd, spend) {
                 entry.spend_usd = sum;
             }
             entry.tokens = entry.tokens.saturating_add(record.max_usage_24h_tokens);
@@ -132,18 +133,18 @@ pub async fn get_analytics(
             entry.output_tokens = entry.output_tokens.saturating_add(record.output_tokens);
 
             let provider = provider_map.entry(record.provider).or_insert(0.0);
-            if let Some(sum) = safe_add(*provider, record.max_usage_24h_usd) {
+            if let Some(sum) = safe_add(*provider, spend) {
                 *provider = sum;
             }
 
             if group_by_tag {
                 let tag = tag_map.entry(account.tag.clone()).or_insert(0.0);
-                if let Some(sum) = safe_add(*tag, record.max_usage_24h_usd) {
+                if let Some(sum) = safe_add(*tag, spend) {
                     *tag = sum;
                 }
             }
 
-            if let Some(sum) = safe_add(total_spend, record.max_usage_24h_usd) {
+            if let Some(sum) = safe_add(total_spend, spend) {
                 total_spend = sum;
             }
             total_tokens = total_tokens.saturating_add(record.max_usage_24h_tokens);

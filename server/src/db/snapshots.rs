@@ -135,6 +135,34 @@ pub async fn latest_for_account(
     }
 }
 
+/// Returns every snapshot for one account, oldest first.
+pub async fn for_account(db: &Database, account_id: &str) -> Result<Vec<Snapshot>, DbError> {
+    let sql = format!(
+        "SELECT {SNAPSHOT_COLUMNS} FROM snapshots \
+         WHERE account_id = ? ORDER BY fetched_at ASC, id ASC"
+    );
+    let mut rows = db
+        .conn()
+        .query(&sql, params![account_id.to_string()])
+        .await?;
+    let mut snapshots = Vec::new();
+    while let Some(row) = rows.next().await? {
+        snapshots.push(row_to_snapshot(&row)?);
+    }
+    Ok(snapshots)
+}
+
+/// Updates the stored `usage_24h_usd` of one snapshot (used by backfills).
+pub async fn update_usage(db: &Database, id: i64, usage_24h_usd: f64) -> Result<(), DbError> {
+    db.conn()
+        .execute(
+            "UPDATE snapshots SET usage_24h_usd = ? WHERE id = ?",
+            params![usage_24h_usd, id],
+        )
+        .await?;
+    Ok(())
+}
+
 /// Downsampling resolution for history queries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bucket {

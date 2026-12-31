@@ -18,6 +18,7 @@ fn usage(provider: &str, date: &str, spend_usd: f64) -> DailyUsage {
         provider: provider.to_string(),
         date: date.to_string(),
         max_usage_24h_usd: spend_usd,
+        total_usage_usd: 0.0,
         max_usage_24h_tokens: 0,
         input_tokens: 0,
         output_tokens: 0,

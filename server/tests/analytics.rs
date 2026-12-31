@@ -452,3 +452,59 @@ async fn analytics_endpoint_reports_input_output_token_split() {
     assert_eq!(daily[0]["input_tokens"], 100);
     assert_eq!(daily[0]["output_tokens"], 200);
 }
+
+#[tokio::test]
+async fn analytics_endpoint_prefers_total_usage_over_max() {
+    use chrono::Utc;
+    use llm_stats_server::db::daily_usage;
+
+    let test = test_app().await;
+    let account = accounts::create(
+        &test.db,
+        NewAccount {
+            label: "Ollama".to_string(),
+            provider: "ollama".to_string(),
+            encrypted_secret: "ciphertext".to_string(),
+            config_json: "{}".to_string(),
+            warn_threshold: None,
+            sort_order: 0,
+            tag: "Personal".to_string(),
+        },
+    )
+    .await
+    .expect("create account");
+
+    let today = Utc::now().format("%Y-%m-%d").to_string();
+    // Legacy max reading is 2.0, but two quota drops sum to 6.0.
+    daily_usage::upsert_daily_usage_for_date(
+        &test.db,
+        &account.id,
+        "ollama",
+        &today,
+        Some(2.0),
+        Some(100),
+        None,
+        None,
+    )
+    .await
+    .expect("upsert");
+    for delta in [4.0, 2.0] {
+        daily_usage::increment_total_usage_for_date(&test.db, &account.id, "ollama", &today, delta)
+            .await
+            .expect("increment");
+    }
+
+    let auth = format!("Bearer {TEST_TOKEN}");
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/analytics?range=24h")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("analytics request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total_spend_usd"], 6.0);
+    let daily = body["daily_data"].as_array().expect("daily_data");
+    assert_eq!(daily[0]["spend_usd"], 6.0);
+}

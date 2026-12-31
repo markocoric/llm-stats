@@ -24,6 +24,26 @@ use crate::providers::{self, ProviderKind, Unit};
 /// Maximum number of provider calls in flight at once.
 pub const MAX_CONCURRENT_POLLS: usize = 5;
 
+/// Derives 24h usage from the drop in remaining quota between two snapshots.
+///
+/// A rise in remaining means the quota reset (or was topped up), and any
+/// missing reading breaks the delta, so both cases yield zero usage. When
+/// there is no previous snapshot the caller also gets zero (backward
+/// compatible).
+pub fn usage_from_remaining(
+    previous_remaining: Option<f64>,
+    current_remaining: Option<f64>,
+) -> Option<f64> {
+    match (previous_remaining, current_remaining) {
+        (Some(previous), Some(current))
+            if previous.is_finite() && current.is_finite() && previous > current =>
+        {
+            Some(previous - current)
+        }
+        _ => Some(0.0),
+    }
+}
+
 /// Outcome of an on-demand refresh request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefreshOutcome {
@@ -202,6 +222,26 @@ impl Poller {
             }
         };
 
+        // Providers without an explicit 24h spend reading report only their
+        // remaining quota. Derive usage from the drop since the previous
+        // snapshot; a rise means the quota reset, so it counts as zero.
+        let previous = match snapshots::latest_for_account(&self.db, &account.id).await {
+            Ok(previous) => previous,
+            Err(error) => {
+                tracing::warn!(
+                    account_id = %account.id,
+                    %error,
+                    "failed to load previous snapshot for usage delta"
+                );
+                None
+            }
+        };
+        let derived_usage_24h_usd = usage_from_remaining(
+            previous.as_ref().and_then(|snapshot| snapshot.remaining),
+            normalized.remaining,
+        );
+        let usage_24h_usd = normalized.usage_24h_usd.or(derived_usage_24h_usd);
+
         let snapshot = NewSnapshot {
             account_id: account.id.clone(),
             fetched_at: db::now_rfc3339(),
@@ -214,7 +254,7 @@ impl Poller {
             secondary_balance: normalized.secondary_balance,
             secondary_label: normalized.secondary_label.clone(),
             reset_at: normalized.reset_at.clone(),
-            usage_24h_usd: normalized.usage_24h_usd,
+            usage_24h_usd,
             usage_24h_tokens: normalized.usage_24h_tokens,
             rate_limit_remaining: normalized.rate_limit_remaining,
             rate_limit_limit: normalized.rate_limit_limit,
@@ -224,6 +264,25 @@ impl Poller {
 
         match snapshots::insert(&self.db, &snapshot).await {
             Ok(()) => {
+                // Every positive drop in remaining is spend that happened now,
+                // even if the provider later resets its quota.
+                let remaining_drop_usd = derived_usage_24h_usd.unwrap_or(0.0);
+                if remaining_drop_usd > 0.0 {
+                    if let Err(error) = daily_usage::increment_total_usage(
+                        &self.db,
+                        &account.id,
+                        &account.provider,
+                        remaining_drop_usd,
+                    )
+                    .await
+                    {
+                        tracing::error!(
+                            account_id = %account.id,
+                            %error,
+                            "failed to increment total daily usage"
+                        );
+                    }
+                }
                 if let Err(error) = daily_usage::upsert_daily_usage(
                     &self.db,
                     &account.id,
