@@ -748,15 +748,15 @@
         ? limit - latest.remaining
         : null;
 
-    if (hasValue(limit) && limit > 0 && hasValue(used)) {
-      const ratio = clamp(used / limit, 0, 1);
+    if (hasValue(limit) && limit > 0 && hasValue(latest.remaining)) {
+      const ratio = clamp(latest.remaining / limit, 0, 1);
 
       const bar = el('div', 'bar');
       bar.setAttribute('role', 'progressbar');
       bar.setAttribute('aria-valuemin', '0');
       bar.setAttribute('aria-valuemax', '100');
       bar.setAttribute('aria-valuenow', String(Math.round(ratio * 1000) / 10));
-      bar.setAttribute('aria-label', unit === 'PERCENT' ? 'Quota used' : 'Allowance used');
+      bar.setAttribute('aria-label', unit === 'PERCENT' ? 'Quota remaining' : 'Allowance remaining');
 
       const fill = el('span');
       fill.style.width = `${ratio * 100}%`;
@@ -824,14 +824,14 @@
 
     // Token windows mirror the primary percentage (same plan), so a second
     // identical progress bar would be redundant.
-    if (!isTokens && hasValue(limit) && limit > 0 && hasValue(used)) {
-      const ratio = clamp(used / limit, 0, 1);
+    if (!isTokens && hasValue(limit) && limit > 0 && hasValue(quotaWindow.remaining)) {
+      const ratio = clamp(quotaWindow.remaining / limit, 0, 1);
       const bar = el('div', 'bar bar-sm');
       bar.setAttribute('role', 'progressbar');
       bar.setAttribute('aria-valuemin', '0');
       bar.setAttribute('aria-valuemax', '100');
       bar.setAttribute('aria-valuenow', String(Math.round(ratio * 1000) / 10));
-      bar.setAttribute('aria-label', `${quotaWindow.label || 'Quota'} used`);
+      bar.setAttribute('aria-label', `${quotaWindow.label || 'Quota'} remaining`);
       const fill = el('span');
       fill.style.width = `${ratio * 100}%`;
       bar.append(fill);
