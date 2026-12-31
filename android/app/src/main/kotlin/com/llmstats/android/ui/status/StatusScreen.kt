@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -63,6 +64,10 @@ import com.llmstats.android.theme.dashboardWarnColor
 private val CardShape = RoundedCornerShape(16.dp)
 private val DotShape = CircleShape
 
+// Bottom clearance matching the fixed footer (buttons + note). Keeps the last
+// list rows scrollable above the footer instead of ending under it.
+private val ListFooterClearance = 96.dp
+
 /**
  * Every account, grouped by provider, warnings first — the "opened" half of the
  * product, mirroring the web dashboard.
@@ -108,6 +113,7 @@ fun StatusScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = ListFooterClearance),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (summary == null || summary.accounts.isEmpty()) {
