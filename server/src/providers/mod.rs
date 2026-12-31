@@ -3,6 +3,7 @@
 //! Each adapter converts a provider-specific payload into [`NormalizedSnapshot`].
 //! Adapters never touch the database and never log secrets.
 
+pub mod antigravity;
 pub mod deepseek;
 pub mod kimi;
 pub mod kimi_coding;
@@ -10,6 +11,7 @@ pub mod mimo;
 pub mod minimax;
 pub mod mistral;
 pub mod ollama;
+pub mod openai;
 pub mod openai_codex;
 pub mod opencode_go;
 pub mod openrouter;
@@ -43,6 +45,10 @@ pub enum ProviderKind {
     OpenAiCodex,
     #[serde(rename = "openrouter")]
     OpenRouter,
+    #[serde(rename = "openai")]
+    OpenAi,
+    #[serde(rename = "antigravity")]
+    Antigravity,
 }
 
 impl ProviderKind {
@@ -60,6 +66,8 @@ impl ProviderKind {
             Self::OpenCodeGo => "opencode_go",
             Self::OpenAiCodex => "openai_codex",
             Self::OpenRouter => "openrouter",
+            Self::OpenAi => "openai",
+            Self::Antigravity => "antigravity",
         }
     }
 
@@ -75,13 +83,15 @@ impl ProviderKind {
             | Self::Kimi
             | Self::MiniMax
             | Self::Mistral
-            | Self::OpenRouter => Unit::Usd,
+            | Self::OpenRouter
+            | Self::OpenAi => Unit::Usd,
             Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
             Self::OpenCodeGo => Unit::Percent,
             Self::OpenAiCodex => Unit::Percent,
             Self::KimiCoding => Unit::Percent,
+            Self::Antigravity => Unit::Percent,
         }
     }
 }
@@ -113,6 +123,10 @@ impl FromStr for ProviderKind {
             }
             "openai_codex" | "openai-codex" | "codex" | "chatgpt" => Ok(Self::OpenAiCodex),
             "openrouter" | "open_router" | "open-router" => Ok(Self::OpenRouter),
+            "openai" | "openai_api" | "openai-api" | "openai_platform" => Ok(Self::OpenAi),
+            "antigravity" | "google_antigravity" | "google-antigravity" | "agy" => {
+                Ok(Self::Antigravity)
+            }
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -263,6 +277,8 @@ pub fn model_usage(kind: ProviderKind, raw_json: &str) -> Vec<ModelUsage> {
         ProviderKind::MiniMax => minimax::model_usage(&value),
         // Z.ai's `usageDetails[]` reports per-MCP-tool consumption.
         ProviderKind::Zai => zai::model_usage(&value),
+        // OpenAI Costs API aggregates per-line-item USD spend.
+        ProviderKind::OpenAi => openai::model_usage(&value),
         _ => Vec::new(),
     }
 }
@@ -288,10 +304,11 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::OpenAiCodex => openai_codex::quota_windows(&value),
         ProviderKind::OpenRouter => openrouter::quota_windows(&value),
         ProviderKind::KimiCoding => kimi_coding::quota_windows(&value),
+        ProviderKind::Antigravity => antigravity::quota_windows(&value),
         // Only the Token Plan surface has windows; PAYG balance has none.
         ProviderKind::MiMo => mimo::quota_windows(&value),
-        // Prepaid balances: no reset windows.
-        ProviderKind::DeepSeek | ProviderKind::Kimi => Vec::new(),
+        // Prepaid balances / spend-only: no reset windows.
+        ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::OpenAi => Vec::new(),
     }
 }
 
@@ -314,6 +331,8 @@ pub async fn fetch(
         ProviderKind::OpenCodeGo => opencode_go::fetch(client, secret, config).await,
         ProviderKind::OpenAiCodex => openai_codex::fetch(client, secret, config).await,
         ProviderKind::OpenRouter => openrouter::fetch(client, secret, config).await,
+        ProviderKind::OpenAi => openai::fetch(client, secret, config).await,
+        ProviderKind::Antigravity => antigravity::fetch(config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -842,6 +861,8 @@ mod tests {
             ProviderKind::OpenCodeGo,
             ProviderKind::OpenAiCodex,
             ProviderKind::OpenRouter,
+            ProviderKind::OpenAi,
+            ProviderKind::Antigravity,
             ProviderKind::KimiCoding,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
@@ -878,6 +899,25 @@ mod tests {
             assert_eq!(
                 ProviderKind::from_str(alias),
                 Ok(ProviderKind::OpenRouter),
+                "{alias}"
+            );
+        }
+        for alias in ["openai", "openai_api", "openai-api", "openai_platform"] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::OpenAi),
+                "{alias}"
+            );
+        }
+        for alias in [
+            "antigravity",
+            "google_antigravity",
+            "google-antigravity",
+            "agy",
+        ] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::Antigravity),
                 "{alias}"
             );
         }

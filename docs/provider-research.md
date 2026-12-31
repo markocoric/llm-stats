@@ -1,14 +1,13 @@
 # Provider Research — Kimi, Z.ai, Xiaomi MiMo, MiniMax, OpenCode, Google Gemini, Mistral, OpenAI, OpenRouter
 
-> **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo PAYG, MiniMax (balance +
-> Token Plan), Z.ai GLM Coding Plan, OpenCode Go, Mistral, OpenAI Codex and
-> OpenRouter are implemented (`server/src/providers/*.rs`, provider ids `kimi`,
-> `kimi_coding`, `mimo`, `minimax`, `zai`, `opencode_go`, `mistral`,
-> `openai_codex`, `openrouter`); the rest is research only. The fixtures in
-> `server/tests/fixtures/` are **documented samples, not live captures** — no
-> key for these providers exists on this machine, so re-verify against a real
-> response before trusting a new field. The Mistral budget sample (§11) and
-> OpenAI Codex usage sample (§12.2) are live captures.
+> **Status:** Kimi PAYG, Kimi For Coding, Xiaomi MiMo (PAYG + Token Plan),
+> MiniMax (balance + Token Plan), Z.ai GLM Coding Plan, OpenCode Go, Mistral,
+> OpenAI Codex, OpenAI Platform API, OpenRouter and Google Antigravity CLI are
+> implemented (`server/src/providers/*.rs`); the rest is research / backlog
+> only. The fixtures in `server/tests/fixtures/` are **documented samples, not
+> live captures** — no key for these providers exists on this machine, so
+> re-verify against a real response before trusting a new field. The Mistral
+> budget sample (§11) and OpenAI Codex usage sample (§12.2) are live captures.
 > **Research date:** 2026-12-08 (Gemini addendum: 2026-12-13, §6; Mistral addendum: 2026-12-18, §11; OpenAI addendum: 2026-12-31, §12).
 > **Scope:** additional providers for `llm-stats`, evaluated against the existing
 > provider contract in `server/src/providers/mod.rs`
@@ -38,8 +37,8 @@
 | Mistral | API budget + Vibe Code | `GET https://api.mistral.ai/v1/billing/budget` (+ `/v1/billing/subscription`) | Bearer | USD budget, `windows[].used` | **Implemented** (live capture) | done |
 | Google | Gemini (AI Studio API key) | **no public API** | Bearer `AIza…` | nothing — Google confirmed | **Deferred** (no API) | n/a |
 | Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
-| Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) / `POST daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | OAuth (Antigravity client) | `groups[]` weekly + 5h | **Community** (unstable, Dec 2026) — **defer** | high |
-| OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` (+ `/v1/organization/usage/completions`) | Bearer `sk-admin-*` (Admin key) | daily USD spend buckets (no remaining credit balance) | **Documented** (no live capture) | low |
+| Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) | local CLI session (`agy login`) | `groups[]` weekly (+ optional 5h) | **Implemented** (documented shape, no live capture) | done |
+| OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` | Bearer `sk-admin-*` (Admin key) | daily/monthly USD spend (+ optional budget) | **Implemented** (documented shape, no live capture) | done |
 | OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | dynamic windows (5h/weekly/monthly `used_percent` + `reset_at`) | **Implemented** (live capture) | done |
 | OpenRouter | Credits + Key usage | `GET https://openrouter.ai/api/v1/credits` (+ `/api/v1/key`) | Bearer `sk-or-v1-*` | USD credits balance + key limit + daily/weekly/monthly spend | **Implemented** (documented shape) | done |
 
@@ -581,7 +580,18 @@ the contract, with auto-renewal until 2027-01-31 (annual) / 2027-12-31
   - Reference implementations: `usage-monitor-cli` (Rust, ~1000 LOC),
     `Win-CodexBar` (Rust), `CodexBar` (Swift).
 
-### 6.3 Antigravity CLI (consumer replacement) — Community, unstable, defer
+### 6.3 Antigravity CLI (consumer replacement) — Implemented (`agy usage --json`)
+
+> **Implementation:** `server/src/providers/antigravity.rs` (provider id
+> `antigravity`, aliases `google_antigravity` / `google-antigravity` / `agy`).
+> Runs the allowlisted `agy` executable (`agy usage --json` or
+> `agy usage --output-format json`) with an explicit timeout (`default 15s`,
+> `max 60s`), `kill_on_drop(true)`, and optional validated `config_json.home`
+> for session isolation (mirroring `qwen.rs`). Parses `command.data.groups[]`
+> (or `data.groups[]` / `groups[]`), checks bucket `status`, treats the 5h
+> bucket as optional per group, and rejects unknown `window` values. Fixture
+> `server/tests/fixtures/antigravity_usage.json` is a documented sample, not a
+> live capture.
 
 After the consumer sunset, personal accounts moved to Antigravity. There are two
 ways in: the officially documented `agy usage` command and the private HTTP
@@ -723,7 +733,8 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 | OpenCode Go | none needed — **implemented**; no host or region, the key comes from the OpenCode CLI login (Zen would need a separate `cookie` auth mode) |
 | Mistral | none needed — **implemented**; fixed `api.mistral.ai` host, no `base_url` override |
 | Google Gemini CLI | `project` (optional; some clients send `{}` and still get quota) |
-| OpenAI Platform API | optional `monthly_budget` (USD) and optional `project_id` / `api_key_id` filter; fixed `api.openai.com` host, no `base_url` override |
+| OpenAI Platform API | optional `monthly_budget` (USD) and optional `project_id` / `api_key_id` filter; fixed `api.openai.com` host, no `base_url` override — **implemented** |
+| Google Antigravity CLI | `command` (allowlisted `agy`), `args` (allowlisted JSON usage flags), optional `home`, `timeout_secs` — **implemented** |
 | OpenAI ChatGPT / Codex | optional `home` (for local `<home>/.codex/auth.json` when secret is `"local"`/`"auth.json"`/`"cli"`), optional `account_id` override; fixed `chatgpt.com` host, no `base_url` override — **implemented** |
 | OpenRouter | none needed; fixed `openrouter.ai` host, no `base_url` override — **implemented** |
 
@@ -828,15 +839,18 @@ samples until a token is available.
    `llm_stats_plan_name`).
 9. **OpenAI** — **ChatGPT / Codex (`openai_codex`)** ✅ done
    (`server/src/providers/openai_codex.rs`, live capture of
-   `chatgpt.com/backend-api/wham/usage`; hybrid auth: local
-   `<home>/.codex/auth.json` or pasted token/JSON in `secret`, dynamic window
-   labels from `limit_window_seconds`). **OpenAI Platform API**
-   (`/v1/organization/costs`, Admin API key) remains documented research (§12.1).
+   `chatgpt.com/backend-api/wham/usage`) and **OpenAI Platform API (`openai`)**
+   ✅ done (`server/src/providers/openai.rs`, documented shape of
+   `/v1/organization/costs`, paginated month-to-date USD spend, optional
+   `monthly_budget`, line-item breakdown).
 10. **OpenRouter** — ✅ done (`server/src/providers/openrouter.rs`, documented
-    shape, no live capture; `/api/v1/credits` primary USD balance with
-    best-effort `/api/v1/key` enrichment for `usage_24h_usd` and key-limit
-    windows, plus automatic fallback to `/api/v1/key` on HTTP `403` for
-    restricted sub-keys).
+    shape, no live capture).
+11. **Google Antigravity CLI (`antigravity`)** — ✅ done
+    (`server/src/providers/antigravity.rs`, allowlisted `agy usage --json`
+    adapter mirroring `qwen.rs`, documented shape, no live capture).
+12. **Popular providers backlog** — see §14 (Anthropic Admin API, xAI / Grok,
+    SiliconFlow, Fireworks, Together, Groq) to research in detail and implement
+    next.
 
 ---
 
@@ -1000,13 +1014,23 @@ samples until a token is available.
 
 ---
 
-## 12. OpenAI — Codex implemented (live capture), Platform API research (2026-12-31)
+## 12. OpenAI — both Codex (live capture) and Platform API (documented) implemented (2026-12-31)
 
 Two completely separate surfaces with different credentials and data shapes.
-**ChatGPT / Codex (`openai_codex`)** is implemented against a live capture
-(2026-12-31); **Platform API (`openai`)** is research only.
+Both **OpenAI Platform API (`openai`)** and **ChatGPT / Codex (`openai_codex`)**
+are implemented.
 
-### 12.1 Platform API (Costs & Usage) — Documented, stable
+### 12.1 Platform API (Costs & Usage) — Implemented (documented shape, no live capture)
+
+> **Implementation:** `server/src/providers/openai.rs` (provider id `openai`,
+> aliases `openai_api` / `openai-api` / `openai_platform`). Fixed host
+> `https://api.openai.com` (no `base_url` override). Paginates
+> `/v1/organization/costs` across the current UTC calendar month (up to 20
+> pages), sums USD spend into `used` and today's UTC bucket into
+> `usage_24h_usd`, computes `remaining` from optional
+> `config_json.monthly_budget`, and exposes per-`line_item` USD breakdown via
+> `model_usage`. HTTP `403` maps to an Admin-key `ProviderError::Config` hint.
+> Fixture `server/tests/fixtures/openai_costs.json` is a documented sample.
 
 Official organization-level billing and usage endpoints.
 
@@ -1191,3 +1215,20 @@ Internal ChatGPT backend endpoint used by the OpenAI Codex CLI (`/usage` /
     and `usage_daily`.
   - `data.label` is removed from stored `raw_json` so partial key prefixes are
     not persisted.
+
+---
+
+## 14. Popular providers backlog (to research & implement later)
+
+Candidates outside the original research list to investigate in detail (verify
+official/community endpoints, auth scheme, response shapes, and error envelopes)
+before implementing:
+
+| Provider | Expected surface | Auth model | Notes to verify |
+|---|---|---|---|
+| **Anthropic (Claude)** | Organization Cost / Usage Report (`GET /v1/organizations/cost_report`, `/v1/organizations/usage_report/messages`) | Admin API key (`sk-ant-admin-...`) | Spend-only (no prepaid balance endpoint); same model as OpenAI Platform API (§12.1). Check pagination, bucket widths, and optional `monthly_budget` mapping. |
+| **xAI (Grok)** | Management API billing / prepaid balance | Management API key + Team ID | Verify exact balance/spend endpoints, currency, and required scopes. |
+| **SiliconFlow** | User balance (`GET /v1/user/info` or balance endpoint) | Bearer API key | Verify international vs CN host, currency (CNY/USD), and prepaid vs gift balance fields. |
+| **Fireworks AI** | Billing / usage / credits API | Bearer API key + Account ID | Check whether a public balance or spend endpoint exists and what scopes it needs. |
+| **Together AI** | Credits / billing / usage API | Bearer API key | Check whether remaining credits or spend-only endpoints are publicly documented. |
+| **Groq** | Usage / rate-limit / billing API | Bearer API key | Verify whether Groq exposes a balance/usage endpoint or only response rate-limit headers (`x-ratelimit-*`). |

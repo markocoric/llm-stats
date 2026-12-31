@@ -1289,6 +1289,8 @@ fn short_provider_code(provider: &str) -> &'static str {
         "mistral" => "M",
         "openai_codex" => "CX",
         "openrouter" => "OR",
+        "openai" => "OA",
+        "antigravity" => "AG",
         _ => "•",
     }
 }

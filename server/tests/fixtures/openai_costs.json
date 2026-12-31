@@ -1,0 +1,51 @@
+{
+  "object": "page",
+  "data": [
+    {
+      "object": "bucket",
+      "start_time": 1796083200,
+      "end_time": 1796169600,
+      "results": [
+        {
+          "object": "organization.costs.result",
+          "amount": {
+            "value": 1.25,
+            "currency": "usd"
+          },
+          "line_item": "gpt-4o, input_tokens",
+          "project_id": "proj_redacted",
+          "api_key_id": "key_redacted"
+        },
+        {
+          "object": "organization.costs.result",
+          "amount": {
+            "value": 0.75,
+            "currency": "usd"
+          },
+          "line_item": "gpt-4o, output_tokens",
+          "project_id": "proj_redacted",
+          "api_key_id": "key_redacted"
+        }
+      ]
+    },
+    {
+      "object": "bucket",
+      "start_time": 1798675200,
+      "end_time": 1798761600,
+      "results": [
+        {
+          "object": "organization.costs.result",
+          "amount": {
+            "value": 0.4,
+            "currency": "usd"
+          },
+          "line_item": "gpt-4.1-mini, input_tokens",
+          "project_id": "proj_redacted",
+          "api_key_id": "key_redacted"
+        }
+      ]
+    }
+  ],
+  "has_more": false,
+  "next_page": null
+}

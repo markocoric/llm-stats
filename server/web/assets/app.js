@@ -24,6 +24,8 @@
     mistral: { label: 'Mistral', accent: '#ff8205' },
     openai_codex: { label: 'OpenAI Codex', accent: '#10a37f' },
     openrouter: { label: 'OpenRouter', accent: '#7c3aed' },
+    openai: { label: 'OpenAI Platform API', accent: '#059669' },
+    antigravity: { label: 'Google Antigravity', accent: '#2563eb' },
   };
 
   const PRICING_PROVIDERS = [
@@ -955,6 +957,13 @@
         timeout_secs: 15,
       };
     }
+    if (provider === 'antigravity') {
+      return {
+        command: 'agy',
+        args: ['usage', '--json'],
+        timeout_secs: 15,
+      };
+    }
     if (provider === 'kimi') {
       return { region: 'intl' };
     }
@@ -988,6 +997,10 @@
         'ChatGPT / Codex subscription (chatgpt.com/backend-api/wham/usage). Enter "local" to read ~/.codex/auth.json (optional config.home), or paste an access_token / auth.json payload.',
       openrouter:
         'OpenRouter API key (sk-or-v1-…). Uses /api/v1/credits for account balance (personal/management key) and falls back to /api/v1/key for restricted sub-keys.',
+      openai:
+        'OpenAI Organization Admin API key (sk-admin-…). Reports month-to-date USD spend from /v1/organization/costs; set optional {"monthly_budget": 50} (and optional project_id / api_key_id) in config.',
+      antigravity:
+        'Uses the official agy CLI (agy usage --json) on the server. Enter "cli" as secret; set optional {"home": "/path"} in config to isolate sessions.',
     };
     $('#account-provider-hint').textContent = hints[provider] || '';
   }

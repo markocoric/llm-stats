@@ -219,6 +219,7 @@ fn display_provider_name(provider: &str) -> String {
         "opencode_go" => "OpenCode Go".to_string(),
         "openai_codex" => "OpenAI Codex".to_string(),
         "openrouter" => "OpenRouter".to_string(),
+        "antigravity" => "Google Antigravity".to_string(),
         other => {
             let mut chars = other.chars();
             match chars.next() {

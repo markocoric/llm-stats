@@ -3,10 +3,12 @@
 Self-hosted multi-subscription LLM quota and balance tracker.
 
 - **Server (`server/`)**: Rust (`axum` + `tokio`) + Turso/libSQL, with the web
-  dashboard embedded in a single binary. Polls Ollama, DeepSeek, QwenCloud, Kimi,
-  Kimi For Coding, Xiaomi MiMo, MiniMax, Z.ai and OpenCode Go, encrypts provider
-  keys with
-  AES-256-GCM, and serves `/api/v1`.
+  dashboard embedded in a single binary. Polls 14 providers (Ollama, DeepSeek,
+  QwenCloud, Kimi, Kimi For Coding, Xiaomi MiMo, MiniMax, Z.ai, OpenCode Go,
+  Mistral, OpenAI Codex, OpenRouter, OpenAI Platform API and Google Antigravity
+  CLI), encrypts provider keys with AES-256-GCM, and serves `/api/v1`. See
+  [`docs/providers-setup.md`](docs/providers-setup.md) for per-provider setup
+  instructions.
 - **Web dashboard**: embedded vanilla HTML/CSS/JS (no build step), dark-mode
   first, per-provider cards, history charts and account management.
 - **macOS app (`macos/`)**: native SwiftUI menu bar client. It only holds the
@@ -43,6 +45,7 @@ test`, `make run`, and the macOS app work natively.
 │   ├── Dockerfile           # multi-stage linux image (server + bl CLI)
 │   ├── debian/              # systemd unit, env template, maintainer scripts
 │   └── ...
+├── docs/                    # provider setup guide, API research, Android plan
 ├── macos/                   # SwiftUI menu bar app
 └── scripts/                 # Docker .deb builder and verification helpers
 ```
