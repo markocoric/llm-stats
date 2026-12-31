@@ -5,17 +5,22 @@ use libsql::params;
 
 use super::{Database, DbError};
 
-const DAILY_USAGE_COLUMNS: &str = "id, account_id, provider, date, max_usage_24h_usd, \
-     total_usage_usd, max_usage_24h_tokens, input_tokens, output_tokens, snapshot_count, \
-     created_at";
+const DAILY_USAGE_COLUMNS: &str = "id, account_id, provider, date, quota_type, \
+     max_usage_24h_usd, total_usage_usd, max_usage_24h_tokens, input_tokens, \
+     output_tokens, snapshot_count, created_at";
 
-/// One materialized day of usage for an account.
+/// Quota type used for rows written before per-quota tracking existed.
+pub const PRIMARY_QUOTA_TYPE: &str = "primary";
+
+/// One materialized day of usage for an account and quota type.
 #[derive(Debug, Clone)]
 pub struct DailyUsage {
     pub id: String,
     pub account_id: String,
     pub provider: String,
     pub date: String,
+    /// `"primary"`, `"api_budget"`, `"vibe_budget"`, `"session"`, `"weekly"`, …
+    pub quota_type: Option<String>,
     pub max_usage_24h_usd: f64,
     /// Sum of every positive drop in remaining quota observed during the day.
     pub total_usage_usd: f64,
@@ -36,9 +41,19 @@ impl DailyUsage {
             self.max_usage_24h_usd
         }
     }
+
+    /// Canonical quota type, treating legacy rows without a value as primary.
+    pub fn effective_quota_type(&self) -> &str {
+        self.quota_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(PRIMARY_QUOTA_TYPE)
+    }
 }
 
-/// Incrementally upserts today's aggregate using the maximum observed reading.
+/// Incrementally upserts today's aggregate for the primary quota using the
+/// maximum observed reading.
 pub async fn upsert_daily_usage(
     db: &Database,
     account_id: &str,
@@ -62,7 +77,8 @@ pub async fn upsert_daily_usage(
     .await
 }
 
-/// Upserts an aggregate for an explicit UTC date (`YYYY-MM-DD`).
+/// Upserts an aggregate for an explicit UTC date (`YYYY-MM-DD`) on the primary
+/// quota.
 ///
 /// Exposed separately so backfills and tests do not have to depend on the
 /// current wall clock.
@@ -94,21 +110,24 @@ pub async fn upsert_daily_usage_for_date(
     db.conn()
         .execute(
             "INSERT INTO daily_usage \
-             (id, account_id, provider, date, max_usage_24h_usd, max_usage_24h_tokens, \
-              input_tokens, output_tokens, snapshot_count, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) \
-             ON CONFLICT(account_id, date) DO UPDATE SET \
+             (id, account_id, provider, date, quota_type, max_usage_24h_usd, \
+              max_usage_24h_tokens, input_tokens, output_tokens, snapshot_count, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) \
+             ON CONFLICT(account_id, date, quota_type) DO UPDATE SET \
                 provider = excluded.provider, \
                 max_usage_24h_usd = MAX(daily_usage.max_usage_24h_usd, excluded.max_usage_24h_usd), \
                 max_usage_24h_tokens = MAX(daily_usage.max_usage_24h_tokens, excluded.max_usage_24h_tokens), \
-                input_tokens = daily_usage.input_tokens + COALESCE(excluded.input_tokens, 0), \
-                output_tokens = daily_usage.output_tokens + COALESCE(excluded.output_tokens, 0), \
-                snapshot_count = daily_usage.snapshot_count + 1",
+                input_tokens = COALESCE(daily_usage.input_tokens, 0) \
+                    + COALESCE(excluded.input_tokens, 0), \
+                output_tokens = COALESCE(daily_usage.output_tokens, 0) \
+                    + COALESCE(excluded.output_tokens, 0), \
+                snapshot_count = COALESCE(daily_usage.snapshot_count, 0) + 1",
             params![
-                format!("{account_id}-{date}"),
+                format!("{account_id}-{date}-{PRIMARY_QUOTA_TYPE}"),
                 account_id.to_string(),
                 provider.to_string(),
                 date.to_string(),
+                PRIMARY_QUOTA_TYPE.to_string(),
                 usage_usd,
                 usage_tokens,
                 split_input,
@@ -121,21 +140,20 @@ pub async fn upsert_daily_usage_for_date(
     Ok(())
 }
 
-/// Adds a positive usage delta to today's cumulative total.
+/// Adds a positive usage delta to today's cumulative total for a quota type.
 pub async fn increment_total_usage(
     db: &Database,
     account_id: &str,
     provider: &str,
+    quota_type: Option<&str>,
     usage_usd: f64,
 ) -> Result<(), DbError> {
     let today = Utc::now().format("%Y-%m-%d").to_string();
-    increment_total_usage_for_date(db, account_id, provider, &today, usage_usd).await
+    increment_quota_usage_for_date(db, account_id, provider, quota_type, &today, usage_usd).await
 }
 
-/// Adds a positive usage delta to the cumulative total for an explicit date.
-///
-/// Non-finite or non-positive values are ignored so a reset (or a bad reading)
-/// never lowers the total.
+/// Adds a positive usage delta to the primary quota's cumulative total for an
+/// explicit date.
 pub async fn increment_total_usage_for_date(
     db: &Database,
     account_id: &str,
@@ -143,24 +161,42 @@ pub async fn increment_total_usage_for_date(
     date: &str,
     usage_usd: f64,
 ) -> Result<(), DbError> {
+    increment_quota_usage_for_date(db, account_id, provider, None, date, usage_usd).await
+}
+
+/// Adds a positive usage delta to a quota's cumulative total for an explicit
+/// date.
+///
+/// Non-finite or non-positive values are ignored so a reset (or a bad reading)
+/// never lowers the total.
+pub async fn increment_quota_usage_for_date(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    quota_type: Option<&str>,
+    date: &str,
+    usage_usd: f64,
+) -> Result<(), DbError> {
     if !usage_usd.is_finite() || usage_usd <= 0.0 {
         return Ok(());
     }
+    let quota_type = normalize_quota_type(quota_type);
     let now = Utc::now().timestamp_millis();
     db.conn()
         .execute(
             "INSERT INTO daily_usage \
-             (id, account_id, provider, date, total_usage_usd, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?) \
-             ON CONFLICT(account_id, date) DO UPDATE SET \
+             (id, account_id, provider, date, quota_type, total_usage_usd, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT(account_id, date, quota_type) DO UPDATE SET \
                 provider = excluded.provider, \
                 total_usage_usd = COALESCE(daily_usage.total_usage_usd, 0) \
                     + excluded.total_usage_usd",
             params![
-                format!("{account_id}-{date}"),
+                format!("{account_id}-{date}-{quota_type}"),
                 account_id.to_string(),
                 provider.to_string(),
                 date.to_string(),
+                quota_type.to_string(),
                 usage_usd,
                 now,
             ],
@@ -169,11 +205,25 @@ pub async fn increment_total_usage_for_date(
     Ok(())
 }
 
-/// Replaces the cumulative total for an explicit date (used by the backfill).
+/// Replaces the cumulative total for the primary quota on an explicit date
+/// (used by the backfill).
 pub async fn set_total_usage_for_date(
     db: &Database,
     account_id: &str,
     provider: &str,
+    date: &str,
+    total_usage_usd: f64,
+) -> Result<(), DbError> {
+    set_quota_usage_for_date(db, account_id, provider, None, date, total_usage_usd).await
+}
+
+/// Replaces the cumulative total for one quota type on an explicit date (used
+/// by the backfill).
+pub async fn set_quota_usage_for_date(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    quota_type: Option<&str>,
     date: &str,
     total_usage_usd: f64,
 ) -> Result<(), DbError> {
@@ -182,20 +232,22 @@ pub async fn set_total_usage_for_date(
     } else {
         0.0
     };
+    let quota_type = normalize_quota_type(quota_type);
     let now = Utc::now().timestamp_millis();
     db.conn()
         .execute(
             "INSERT INTO daily_usage \
-             (id, account_id, provider, date, total_usage_usd, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?) \
-             ON CONFLICT(account_id, date) DO UPDATE SET \
+             (id, account_id, provider, date, quota_type, total_usage_usd, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT(account_id, date, quota_type) DO UPDATE SET \
                 provider = excluded.provider, \
                 total_usage_usd = excluded.total_usage_usd",
             params![
-                format!("{account_id}-{date}"),
+                format!("{account_id}-{date}-{quota_type}"),
                 account_id.to_string(),
                 provider.to_string(),
                 date.to_string(),
+                quota_type.to_string(),
                 total,
                 now,
             ],
@@ -223,19 +275,7 @@ pub async fn get_daily_usage_between(
 
     let mut result = Vec::new();
     while let Some(row) = rows.next().await? {
-        result.push(DailyUsage {
-            id: row.get(0)?,
-            account_id: row.get(1)?,
-            provider: row.get(2)?,
-            date: row.get(3)?,
-            max_usage_24h_usd: row.get(4)?,
-            total_usage_usd: row.get(5)?,
-            max_usage_24h_tokens: row.get(6)?,
-            input_tokens: row.get(7)?,
-            output_tokens: row.get(8)?,
-            snapshot_count: row.get(9)?,
-            created_at: row.get(10)?,
-        });
+        result.push(row_to_daily_usage(&row)?);
     }
 
     Ok(result)
@@ -267,20 +307,32 @@ pub async fn get_daily_usage(
 
     let mut result = Vec::new();
     while let Some(row) = rows.next().await? {
-        result.push(DailyUsage {
-            id: row.get(0)?,
-            account_id: row.get(1)?,
-            provider: row.get(2)?,
-            date: row.get(3)?,
-            max_usage_24h_usd: row.get(4)?,
-            total_usage_usd: row.get(5)?,
-            max_usage_24h_tokens: row.get(6)?,
-            input_tokens: row.get(7)?,
-            output_tokens: row.get(8)?,
-            snapshot_count: row.get(9)?,
-            created_at: row.get(10)?,
-        });
+        result.push(row_to_daily_usage(&row)?);
     }
 
     Ok(result)
+}
+
+fn row_to_daily_usage(row: &libsql::Row) -> Result<DailyUsage, DbError> {
+    Ok(DailyUsage {
+        id: row.get(0)?,
+        account_id: row.get(1)?,
+        provider: row.get(2)?,
+        date: row.get(3)?,
+        quota_type: row.get(4)?,
+        max_usage_24h_usd: row.get(5)?,
+        total_usage_usd: row.get(6)?,
+        max_usage_24h_tokens: row.get(7)?,
+        input_tokens: row.get(8)?,
+        output_tokens: row.get(9)?,
+        snapshot_count: row.get(10)?,
+        created_at: row.get(11)?,
+    })
+}
+
+fn normalize_quota_type(quota_type: Option<&str>) -> &str {
+    quota_type
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(PRIMARY_QUOTA_TYPE)
 }

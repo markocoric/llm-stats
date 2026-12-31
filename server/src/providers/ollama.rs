@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::{
     clamp_percent, get_json, safe_sub, used_from_limit, NormalizedSnapshot, ProviderError,
-    QuotaWindow, Unit,
+    QuotaBalance, QuotaWindow, Unit,
 };
 
 const BALANCE_URL: &str = "https://ollama.com/api/balance";
@@ -270,6 +270,47 @@ pub(crate) fn quota_windows(raw: &Value) -> Vec<QuotaWindow> {
         );
     }
     windows
+}
+
+/// Independently tracked legacy Ollama quotas: session and weekly percentages.
+///
+/// The standard USD plan is fully described by its primary metric and yields
+/// no per-quota balances.
+pub(crate) fn quota_balances(raw: &Value) -> Vec<QuotaBalance> {
+    let balance_value = raw.get("balance").unwrap_or(raw);
+    let balance = match BalanceResponse::deserialize(balance_value) {
+        Ok(balance) => balance,
+        Err(_) => return Vec::new(),
+    };
+
+    let Included::Legacy(legacy) = &balance.included else {
+        return Vec::new();
+    };
+
+    let mut balances = Vec::new();
+    if let Some(remaining) = legacy
+        .session
+        .as_ref()
+        .and_then(|session| clamp_percent(session.remaining_percent))
+    {
+        balances.push(QuotaBalance {
+            quota_type: "session".to_string(),
+            quota_label: "Session".to_string(),
+            remaining: Some(remaining),
+        });
+    }
+    if let Some(remaining) = legacy
+        .weekly
+        .as_ref()
+        .and_then(|weekly| clamp_percent(weekly.remaining_percent))
+    {
+        balances.push(QuotaBalance {
+            quota_type: "weekly".to_string(),
+            quota_label: "Weekly".to_string(),
+            remaining: Some(remaining),
+        });
+    }
+    balances
 }
 
 fn legacy_window(label: &str, window: &LegacyWindow) -> Option<QuotaWindow> {

@@ -28,6 +28,8 @@ const ACCOUNT_TAGS_MIGRATION_SQL: &str = include_str!("../../migrations/008_acco
 const LOCAL_OLLAMA_MIGRATION_SQL: &str = include_str!("../../migrations/009_local_ollama.sql");
 const DAILY_USAGE_TOTAL_MIGRATION_SQL: &str =
     include_str!("../../migrations/010_daily_usage_total.sql");
+const DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL: &str =
+    include_str!("../../migrations/011_daily_usage_quota_type.sql");
 
 /// Errors raised by the persistence layer.
 #[derive(Debug, Error)]
@@ -116,6 +118,7 @@ impl Database {
         apply_alter_migration(&conn, ACCOUNT_TAGS_MIGRATION_SQL).await?;
         conn.execute_batch(LOCAL_OLLAMA_MIGRATION_SQL).await?;
         apply_alter_migration(&conn, DAILY_USAGE_TOTAL_MIGRATION_SQL).await?;
+        apply_daily_usage_quota_type_migration(&conn).await?;
 
         // Foreign keys default to OFF in SQLite. Turso honours this pragma, but
         // account deletion also removes snapshots explicitly so a no-op pragma
@@ -159,6 +162,39 @@ async fn apply_alter_migration(conn: &libsql::Connection, sql: &str) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Applies the quota-type migration once, rebuilding `daily_usage` to replace
+/// the legacy `UNIQUE(account_id, date)` constraint with
+/// `UNIQUE(account_id, date, quota_type)`.
+///
+/// The rebuild is destructive to the old table layout, so it must only run
+/// when `quota_type` is still absent. Reopening an already-migrated database
+/// is a no-op.
+async fn apply_daily_usage_quota_type_migration(conn: &libsql::Connection) -> Result<(), DbError> {
+    if table_has_column(conn, "daily_usage", "quota_type").await? {
+        return Ok(());
+    }
+    conn.execute_batch(DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL)
+        .await?;
+    Ok(())
+}
+
+async fn table_has_column(
+    conn: &libsql::Connection,
+    table: &str,
+    column: &str,
+) -> Result<bool, DbError> {
+    let mut rows = conn
+        .query(&format!("PRAGMA table_info({table})"), ())
+        .await?;
+    while let Some(row) = rows.next().await? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Current UTC timestamp in the canonical storage format.

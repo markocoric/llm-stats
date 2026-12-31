@@ -44,6 +44,37 @@ pub fn usage_from_remaining(
     }
 }
 
+/// Computes spend deltas per independently tracked quota type.
+///
+/// Providers with a single quota return an empty list so the caller falls back
+/// to the primary `remaining` delta. Providers with multiple quotas each yield
+/// their own delta, which keeps independent budgets from being summed.
+pub fn quota_usage_deltas(
+    kind: ProviderKind,
+    previous_raw: Option<&str>,
+    current_raw: &str,
+) -> Vec<(String, f64)> {
+    let current = providers::quota_balances(kind, current_raw);
+    if current.is_empty() {
+        return Vec::new();
+    }
+    let previous = previous_raw
+        .map(|raw| providers::quota_balances(kind, raw))
+        .unwrap_or_default();
+
+    current
+        .into_iter()
+        .filter_map(|balance| {
+            let previous_remaining = previous
+                .iter()
+                .find(|candidate| candidate.quota_type == balance.quota_type)
+                .and_then(|candidate| candidate.remaining);
+            let delta = usage_from_remaining(previous_remaining, balance.remaining).unwrap_or(0.0);
+            (delta > 0.0).then_some((balance.quota_type, delta))
+        })
+        .collect()
+}
+
 /// Outcome of an on-demand refresh request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefreshOutcome {
@@ -241,6 +272,12 @@ impl Poller {
             normalized.remaining,
         );
         let usage_24h_usd = normalized.usage_24h_usd.or(derived_usage_24h_usd);
+        let raw_json = normalized.raw_json.to_string();
+        let quota_deltas = quota_usage_deltas(
+            kind,
+            previous.as_ref().map(|snapshot| snapshot.raw_json.as_str()),
+            &raw_json,
+        );
 
         let snapshot = NewSnapshot {
             account_id: account.id.clone(),
@@ -259,28 +296,51 @@ impl Poller {
             rate_limit_remaining: normalized.rate_limit_remaining,
             rate_limit_limit: normalized.rate_limit_limit,
             rate_limit_reset: normalized.rate_limit_reset,
-            raw_json: normalized.raw_json.to_string(),
+            raw_json,
         };
 
         match snapshots::insert(&self.db, &snapshot).await {
             Ok(()) => {
                 // Every positive drop in remaining is spend that happened now,
-                // even if the provider later resets its quota.
-                let remaining_drop_usd = derived_usage_24h_usd.unwrap_or(0.0);
-                if remaining_drop_usd > 0.0 {
-                    if let Err(error) = daily_usage::increment_total_usage(
-                        &self.db,
-                        &account.id,
-                        &account.provider,
-                        remaining_drop_usd,
-                    )
-                    .await
-                    {
-                        tracing::error!(
-                            account_id = %account.id,
-                            %error,
-                            "failed to increment total daily usage"
-                        );
+                // even if the provider later resets its quota. Providers with
+                // multiple independent quotas write one row per quota type.
+                if quota_deltas.is_empty() {
+                    let remaining_drop_usd = derived_usage_24h_usd.unwrap_or(0.0);
+                    if remaining_drop_usd > 0.0 {
+                        if let Err(error) = daily_usage::increment_total_usage(
+                            &self.db,
+                            &account.id,
+                            &account.provider,
+                            None,
+                            remaining_drop_usd,
+                        )
+                        .await
+                        {
+                            tracing::error!(
+                                account_id = %account.id,
+                                %error,
+                                "failed to increment total daily usage"
+                            );
+                        }
+                    }
+                } else {
+                    for (quota_type, delta) in quota_deltas {
+                        if let Err(error) = daily_usage::increment_total_usage(
+                            &self.db,
+                            &account.id,
+                            &account.provider,
+                            Some(&quota_type),
+                            delta,
+                        )
+                        .await
+                        {
+                            tracing::error!(
+                                account_id = %account.id,
+                                %quota_type,
+                                %error,
+                                "failed to increment quota daily usage"
+                            );
+                        }
                     }
                 }
                 if let Err(error) = daily_usage::upsert_daily_usage(

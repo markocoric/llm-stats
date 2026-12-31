@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::{
     as_amount, get_json_keep_forbidden, get_json_keep_forbidden_meta, safe_div, safe_mul, safe_sub,
-    NormalizedSnapshot, ProviderError, QuotaWindow, RateLimitInfo, Unit,
+    NormalizedSnapshot, ProviderError, QuotaBalance, QuotaWindow, RateLimitInfo, Unit,
 };
 
 const BASE_URL: &str = "https://api.mistral.ai";
@@ -182,6 +182,46 @@ fn budget_used(budget: &Value) -> Option<f64> {
     let initial = budget.get("initial_budget").and_then(as_amount)?;
     let percentage = budget.get("usage_percentage").and_then(as_amount)?;
     safe_mul(initial, percentage).and_then(|product| safe_div(product, 100.0))
+}
+
+/// Independently tracked Mistral quotas: the API budget and Vibe Code budget.
+///
+/// The two budgets are independent, so their spend must never be merged into a
+/// single quota row.
+pub(crate) fn quota_balances(raw: &Value) -> Vec<QuotaBalance> {
+    let mut balances = Vec::new();
+
+    if let Some(api_budget) = raw.get("api_budget") {
+        if let Some(remaining) = api_budget_remaining(api_budget) {
+            balances.push(QuotaBalance {
+                quota_type: "api_budget".to_string(),
+                quota_label: "API Budget".to_string(),
+                remaining: Some(remaining),
+            });
+        }
+    }
+
+    if let Some(vibe) = raw.get("vibe_budget").and_then(vibe_window) {
+        if vibe.limit_total.is_some() || vibe.used.is_some() {
+            balances.push(QuotaBalance {
+                quota_type: "vibe_budget".to_string(),
+                quota_label: "Vibe Budget".to_string(),
+                remaining: vibe.remaining,
+            });
+        }
+    }
+
+    balances
+}
+
+fn api_budget_remaining(api_budget: &Value) -> Option<f64> {
+    let initial_budget = api_budget.get("initial_budget").and_then(as_amount)?;
+    let used = budget_used(api_budget);
+    match used {
+        Some(used) => safe_sub(initial_budget, used),
+        None if initial_budget == 0.0 => Some(0.0),
+        None => None,
+    }
 }
 
 /// Every additional quota window, in a stable order. Never fails on a stored

@@ -49,6 +49,7 @@ import com.llmstats.android.domain.Format
 import com.llmstats.android.domain.HistoryChartData
 import com.llmstats.android.domain.ProviderBreakdown
 import com.llmstats.android.domain.ProviderCatalog
+import com.llmstats.android.domain.QuotaUsage
 import com.llmstats.android.theme.DashboardColors
 import com.llmstats.android.theme.LocalDarkTheme
 import com.llmstats.android.ui.history.HistoryChart
@@ -514,8 +515,48 @@ private fun ProviderUsageCard(entry: ProviderBreakdown) {
                             ),
                     )
                 }
+                if (entry.quotas.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    for (quota in entry.quotas) {
+                        QuotaCard(quota)
+                    }
+                }
             }
         }
+    }
+}
+
+/** One quota type's usage inside a provider card (e.g. API vs Vibe budget). */
+@Composable
+private fun QuotaCard(quota: QuotaUsage) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = quota.quotaLabel.ifBlank { quota.quotaType },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (quota.usageTokens > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.analytics_tokens_count,
+                        Format.compactTokens(quota.usageTokens),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = "$" + Format.fixed(quota.usageUsd, 2),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

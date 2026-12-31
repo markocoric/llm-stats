@@ -251,6 +251,18 @@ pub struct QuotaWindow {
     pub reset_at: Option<String>,
 }
 
+/// One independently tracked quota balance used for per-quota daily usage.
+///
+/// Providers that expose more than one independent quota (for example Mistral's
+/// `api_budget` + `vibe_budget` or Ollama legacy `session` + `weekly`) return
+/// each one here with a stable machine-readable `quota_type`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuotaBalance {
+    pub quota_type: String,
+    pub quota_label: String,
+    pub remaining: Option<f64>,
+}
+
 /// Provider-reported consumption for a single model or tool.
 ///
 /// This is derived from the stored raw payload at read time, so providers that
@@ -309,6 +321,46 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         ProviderKind::MiMo => mimo::quota_windows(&value),
         // Prepaid balances / spend-only: no reset windows.
         ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::OpenAi => Vec::new(),
+    }
+}
+
+/// Extracts independently tracked quota balances from a stored provider payload.
+///
+/// An empty list means the provider is fully described by its primary metric.
+/// Adding a provider with multiple quotas only requires a new match arm here.
+pub fn quota_balances(kind: ProviderKind, raw_json: &str) -> Vec<QuotaBalance> {
+    let value: Value = match serde_json::from_str(raw_json) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+
+    match kind {
+        ProviderKind::Mistral => mistral::quota_balances(&value),
+        ProviderKind::Ollama => ollama::quota_balances(&value),
+        _ => Vec::new(),
+    }
+}
+
+/// Human-readable label for a stored quota type.
+pub fn quota_label(quota_type: &str) -> String {
+    match quota_type {
+        "primary" => "Primary".to_string(),
+        "api_budget" => "API Budget".to_string(),
+        "vibe_budget" => "Vibe Budget".to_string(),
+        "session" => "Session".to_string(),
+        "weekly" => "Weekly".to_string(),
+        other => other
+            .split(['_', '-'])
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                let mut chars = part.chars();
+                match chars.next() {
+                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
     }
 }
 

@@ -41,11 +41,33 @@ pub struct DailyDataPoint {
     pub output_tokens: i64,
 }
 
+/// Usage for one independently tracked quota type.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct QuotaUsage {
+    pub quota_type: String,
+    pub quota_label: String,
+    pub usage_usd: f64,
+    pub usage_tokens: i64,
+}
+
+/// Usage for one provider, broken down by quota type.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProviderUsage {
+    pub provider: String,
+    pub total_usage_usd: f64,
+    pub total_usage_tokens: i64,
+    #[serde(default)]
+    pub quotas: Vec<QuotaUsage>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ProviderBreakdown {
     pub provider: String,
     pub spend_usd: f64,
     pub percentage: f64,
+    /// Per-quota usage for providers that track more than one quota.
+    #[serde(default)]
+    pub quotas: Vec<QuotaUsage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -66,6 +88,9 @@ pub struct AnalyticsResponse {
     pub tokens_per_dollar: f64,
     pub daily_data: Vec<DailyDataPoint>,
     pub provider_breakdown: Vec<ProviderBreakdown>,
+    /// Per-provider usage with its per-quota breakdown.
+    #[serde(default)]
+    pub provider_usage: Vec<ProviderUsage>,
     /// Spend per account tag, populated when `group_by=tag` is requested.
     #[serde(default)]
     pub tag_breakdown: Vec<TagBreakdown>,
@@ -104,6 +129,8 @@ pub async fn get_analytics(
 
     let mut daily_map: BTreeMap<String, DailyDataPoint> = BTreeMap::new();
     let mut provider_map: BTreeMap<String, f64> = BTreeMap::new();
+    let mut provider_tokens: BTreeMap<String, i64> = BTreeMap::new();
+    let mut provider_quotas: BTreeMap<String, BTreeMap<String, (f64, i64)>> = BTreeMap::new();
     let mut tag_map: BTreeMap<String, f64> = BTreeMap::new();
     let mut total_spend = 0.0;
     let mut total_tokens = 0i64;
@@ -132,10 +159,21 @@ pub async fn get_analytics(
             entry.input_tokens = entry.input_tokens.saturating_add(record.input_tokens);
             entry.output_tokens = entry.output_tokens.saturating_add(record.output_tokens);
 
-            let provider = provider_map.entry(record.provider).or_insert(0.0);
+            let provider = provider_map.entry(record.provider.clone()).or_insert(0.0);
             if let Some(sum) = safe_add(*provider, spend) {
                 *provider = sum;
             }
+            let tokens = provider_tokens.entry(record.provider.clone()).or_insert(0);
+            *tokens = tokens.saturating_add(record.max_usage_24h_tokens);
+            let quota_entry = provider_quotas
+                .entry(record.provider.clone())
+                .or_default()
+                .entry(record.effective_quota_type().to_string())
+                .or_insert((0.0, 0));
+            if let Some(sum) = safe_add(quota_entry.0, spend) {
+                quota_entry.0 = sum;
+            }
+            quota_entry.1 = quota_entry.1.saturating_add(record.max_usage_24h_tokens);
 
             if group_by_tag {
                 let tag = tag_map.entry(account.tag.clone()).or_insert(0.0);
@@ -155,16 +193,36 @@ pub async fn get_analytics(
 
     let daily_data: Vec<DailyDataPoint> = daily_map.into_values().collect();
 
+    let mut provider_usage: Vec<ProviderUsage> = provider_map
+        .iter()
+        .map(|(provider, spend)| ProviderUsage {
+            provider: provider.clone(),
+            total_usage_usd: *spend,
+            total_usage_tokens: provider_tokens.get(provider).copied().unwrap_or(0),
+            quotas: build_quota_usage(provider_quotas.get(provider)),
+        })
+        .collect();
+    provider_usage.sort_by(|left, right| {
+        right
+            .total_usage_usd
+            .total_cmp(&left.total_usage_usd)
+            .then_with(|| left.provider.cmp(&right.provider))
+    });
+
     let mut provider_breakdown: Vec<ProviderBreakdown> = provider_map
         .into_iter()
-        .map(|(provider, spend)| ProviderBreakdown {
-            provider,
-            spend_usd: spend,
-            percentage: if total_spend > 0.0 && total_spend.is_finite() {
-                (spend / total_spend) * 100.0
-            } else {
-                0.0
-            },
+        .map(|(provider, spend)| {
+            let quotas = build_quota_usage(provider_quotas.get(&provider));
+            ProviderBreakdown {
+                provider,
+                spend_usd: spend,
+                percentage: if total_spend > 0.0 && total_spend.is_finite() {
+                    (spend / total_spend) * 100.0
+                } else {
+                    0.0
+                },
+                quotas,
+            }
         })
         .collect();
     provider_breakdown.sort_by(|left, right| {
@@ -208,8 +266,40 @@ pub async fn get_analytics(
         tokens_per_dollar,
         daily_data,
         provider_breakdown,
+        provider_usage,
         tag_breakdown,
     }))
+}
+
+fn build_quota_usage(quotas: Option<&BTreeMap<String, (f64, i64)>>) -> Vec<QuotaUsage> {
+    let mut entries: Vec<QuotaUsage> = quotas
+        .into_iter()
+        .flat_map(|map| map.iter())
+        .filter(|(_, (spend, tokens))| *spend > 0.0 || *tokens > 0)
+        .map(|(quota_type, (spend, tokens))| QuotaUsage {
+            quota_type: quota_type.clone(),
+            quota_label: crate::providers::quota_label(quota_type),
+            usage_usd: *spend,
+            usage_tokens: *tokens,
+        })
+        .collect();
+    entries.sort_by(|left, right| {
+        quota_rank(&left.quota_type)
+            .cmp(&quota_rank(&right.quota_type))
+            .then_with(|| left.quota_type.cmp(&right.quota_type))
+    });
+    entries
+}
+
+fn quota_rank(quota_type: &str) -> u8 {
+    match quota_type {
+        "primary" => 0,
+        "api_budget" => 1,
+        "vibe_budget" => 2,
+        "session" => 3,
+        "weekly" => 4,
+        _ => 5,
+    }
 }
 
 /// Resolves the requested query into a label plus an inclusive date window.

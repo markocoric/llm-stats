@@ -280,6 +280,42 @@ struct QuotaWindow: Codable, Identifiable, Sendable {
     var id: String { "\(label)|\(resetAt ?? "")" }
 }
 
+// MARK: - Analytics API models (per-quota)
+
+/// Usage for one independently tracked quota type.
+struct QuotaUsage: Codable, Identifiable, Equatable, Sendable {
+    let quotaType: String
+    let quotaLabel: String
+    let usageUsd: Double
+    let usageTokens: Int
+
+    var id: String { quotaType }
+
+    enum CodingKeys: String, CodingKey {
+        case quotaType = "quota_type"
+        case quotaLabel = "quota_label"
+        case usageUsd = "usage_usd"
+        case usageTokens = "usage_tokens"
+    }
+}
+
+/// Usage for one provider, broken down by quota type.
+struct ProviderUsage: Codable, Identifiable, Equatable, Sendable {
+    let provider: String
+    let totalUsageUsd: Double
+    let totalUsageTokens: Int
+    let quotas: [QuotaUsage]
+
+    var id: String { provider }
+
+    enum CodingKeys: String, CodingKey {
+        case provider
+        case totalUsageUsd = "total_usage_usd"
+        case totalUsageTokens = "total_usage_tokens"
+        case quotas
+    }
+}
+
 // MARK: - History API models
 
 /// Server-computed usage statistics over a history range.

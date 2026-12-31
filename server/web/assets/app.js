@@ -1511,7 +1511,26 @@
         el('div', 'provider-amount', formatUnitValue(provider.spend_usd, 'USD')),
         el('div', 'provider-percentage', `${percentage.toFixed(1)}%`),
       );
-      container.append(item);
+
+      const entry = el('div', 'provider-entry');
+      entry.append(item);
+
+      const quotas = Array.isArray(provider.quotas) ? provider.quotas : [];
+      if (quotas.length) {
+        const quotaList = el('div', 'provider-quotas');
+        for (const quota of quotas) {
+          const parts = [
+            `${quota.quota_label || quota.quota_type}: ${formatUnitValue(quota.usage_usd, 'USD')}`,
+          ];
+          if (Number(quota.usage_tokens) > 0) {
+            parts.push(`${formatCompact(Number(quota.usage_tokens))} tokens`);
+          }
+          quotaList.append(el('span', 'provider-quota', parts.join(' · ')));
+        }
+        entry.append(quotaList);
+      }
+
+      container.append(entry);
     }
   }
 

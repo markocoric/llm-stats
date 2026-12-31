@@ -17,6 +17,7 @@ fn usage(provider: &str, date: &str, spend_usd: f64, tokens: i64) -> DailyUsage 
         account_id: format!("acct-{provider}"),
         provider: provider.to_string(),
         date: date.to_string(),
+        quota_type: None,
         max_usage_24h_usd: spend_usd,
         total_usage_usd: 0.0,
         max_usage_24h_tokens: tokens,

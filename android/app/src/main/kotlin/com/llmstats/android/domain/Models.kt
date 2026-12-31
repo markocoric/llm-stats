@@ -41,8 +41,19 @@ data class AnalyticsResponse(
     @SerialName("tokens_per_dollar") val tokensPerDollar: Double = 0.0,
     @SerialName("daily_data") val dailyData: List<DailyDataPoint> = emptyList(),
     @SerialName("provider_breakdown") val providerBreakdown: List<ProviderBreakdown> = emptyList(),
+    /** Per-provider usage with per-quota breakdown (newer servers). */
+    @SerialName("provider_usage") val providerUsage: List<ProviderUsage> = emptyList(),
     /** Spend per account tag, populated when the server groups by tag. */
     @SerialName("tag_breakdown") val tagBreakdown: List<TagBreakdown> = emptyList(),
+)
+
+/** Usage for one independently tracked quota type. */
+@Serializable
+data class QuotaUsage(
+    @SerialName("quota_type") val quotaType: String = "",
+    @SerialName("quota_label") val quotaLabel: String = "",
+    @SerialName("usage_usd") val usageUsd: Double = 0.0,
+    @SerialName("usage_tokens") val usageTokens: Long = 0,
 )
 
 /** One account tag's share of spend. */
@@ -69,6 +80,8 @@ data class ProviderBreakdown(
     val provider: String = "",
     @SerialName("spend_usd") val spendUsd: Double = 0.0,
     val percentage: Double = 0.0,
+    /** Per-quota usage for providers with multiple independent quotas. */
+    val quotas: List<QuotaUsage> = emptyList(),
 )
 
 /** Mirrors `GET /api/v1/cost-intelligence`. */
@@ -118,11 +131,16 @@ data class PricingHistoryPoint(
     @SerialName("output_price") val outputPrice: Double = 0.0,
 )
 
-/** One provider's contribution to the 24h spend overview. */
+/** One provider's contribution to the 24h spend overview or analytics range. */
 @Serializable
 data class ProviderUsage(
     val provider: String = "",
+    /** 24h spend field from `summary.provider_usage_24h`. */
     @SerialName("usage_usd") val usageUsd: Double = 0.0,
+    /** Analytics-range totals; defaulted for older payloads and summary rows. */
+    @SerialName("total_usage_usd") val totalUsageUsd: Double = 0.0,
+    @SerialName("total_usage_tokens") val totalUsageTokens: Long = 0,
+    val quotas: List<QuotaUsage> = emptyList(),
 )
 
 /** A server-evaluated budget whose spend has reached the configured amount. */

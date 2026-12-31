@@ -508,3 +508,60 @@ async fn analytics_endpoint_prefers_total_usage_over_max() {
     let daily = body["daily_data"].as_array().expect("daily_data");
     assert_eq!(daily[0]["spend_usd"], 6.0);
 }
+
+#[tokio::test]
+async fn analytics_endpoint_returns_per_quota_breakdown() {
+    use llm_stats_server::db::daily_usage;
+
+    let test = test_app().await;
+    let account = accounts::create(
+        &test.db,
+        NewAccount {
+            label: "Mistral".to_string(),
+            provider: "mistral".to_string(),
+            encrypted_secret: "ciphertext".to_string(),
+            config_json: "{}".to_string(),
+            warn_threshold: None,
+            sort_order: 0,
+            tag: "Personal".to_string(),
+        },
+    )
+    .await
+    .expect("create account");
+
+    daily_usage::increment_total_usage(&test.db, &account.id, "mistral", Some("api_budget"), 3.0)
+        .await
+        .expect("api budget");
+    daily_usage::increment_total_usage(&test.db, &account.id, "mistral", Some("vibe_budget"), 2.0)
+        .await
+        .expect("vibe budget");
+
+    let auth = format!("Bearer {TEST_TOKEN}");
+    let (status, _, body) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/analytics?range=24h")
+            .header("authorization", auth.as_str())
+            .body(Body::empty())
+            .expect("analytics request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total_spend_usd"], 5.0);
+
+    let breakdown = body["provider_breakdown"].as_array().expect("breakdown");
+    assert_eq!(breakdown.len(), 1);
+    assert_eq!(breakdown[0]["provider"], "mistral");
+    assert_eq!(breakdown[0]["quotas"].as_array().map(Vec::len), Some(2));
+    assert_eq!(breakdown[0]["quotas"][0]["quota_type"], "api_budget");
+    assert_eq!(breakdown[0]["quotas"][0]["quota_label"], "API Budget");
+    assert_eq!(breakdown[0]["quotas"][0]["usage_usd"], 3.0);
+    assert_eq!(breakdown[0]["quotas"][1]["quota_type"], "vibe_budget");
+    assert_eq!(breakdown[0]["quotas"][1]["quota_label"], "Vibe Budget");
+    assert_eq!(breakdown[0]["quotas"][1]["usage_usd"], 2.0);
+
+    let usage = body["provider_usage"].as_array().expect("provider usage");
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0]["provider"], "mistral");
+    assert_eq!(usage[0]["total_usage_usd"], 5.0);
+    assert_eq!(usage[0]["quotas"].as_array().map(Vec::len), Some(2));
+}
