@@ -41,6 +41,12 @@
 | OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` | Bearer `sk-admin-*` (Admin key) | daily/monthly USD spend (+ optional budget) | **Implemented** (documented shape, no live capture) | done |
 | OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | dynamic windows (5h/weekly/monthly `used_percent` + `reset_at`) | **Implemented** (live capture) | done |
 | OpenRouter | Credits + Key usage | `GET https://openrouter.ai/api/v1/credits` (+ `/api/v1/key`) | Bearer `sk-or-v1-*` | USD credits balance + key limit + daily/weekly/monthly spend | **Implemented** (documented shape) | done |
+| SiliconFlow | User balance | `GET https://api.siliconflow.com/v1/user/info` (`.cn` for CN) | Bearer | `totalBalance` / `chargeBalance` / `balance` (USD or CNY) | **Documented** (no live capture) | low |
+| Anthropic | Organization Cost Report | `GET https://api.anthropic.com/v1/organizations/cost_report` | `x-api-key: sk-ant-admin-*` | daily USD **cents** spend buckets (no remaining balance) | **Documented** (no live capture) | low |
+| xAI (Grok) | Management API prepaid balance | `GET https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance` | Bearer `xai-mgmt-*` + `team_id` | inverted-sign USD **cents** (`total.val`) | **Documented** (no live capture) | low |
+| Fireworks AI | Account billing summary | `GET https://api.fireworks.ai/v1/accounts/{account_id}/billing/summary` | Bearer + `account_id` | monthly USD spend summary (no remaining balance) | **Documented** (no live capture) | medium |
+| Together AI | Org billing usage | `GET https://api.together.ai/v1/org/billing/usage` | Bearer (org-admin key) | monthly USD `line_items[]` spend (no remaining balance) | **Documented** (no live capture) | medium |
+| Groq | Cloud API | **no public API** | Bearer | nothing (dashboard only; only per-call `x-ratelimit-*` headers) | **Deferred** (no API) | n/a |
 
 **Key architectural takeaway:** five of these providers expose the same
 "short session + longer weekly/monthly window" shape as the Ollama legacy plan.
@@ -1219,17 +1225,179 @@ Internal ChatGPT backend endpoint used by the OpenAI Codex CLI (`/usage` /
 
 ---
 
-## 14. Popular providers backlog (to research & implement later)
+## 14. Popular providers research (2027-01-01)
 
-Candidates outside the original research list to investigate in detail (verify
-official/community endpoints, auth scheme, response shapes, and error envelopes)
-before implementing:
+Detailed evaluation of the 6 popular providers outside the original list.
+**No live captures yet** — all shapes below are documented samples from
+official docs and verified reference implementations.
 
-| Provider | Expected surface | Auth model | Notes to verify |
-|---|---|---|---|
-| **Anthropic (Claude)** | Organization Cost / Usage Report (`GET /v1/organizations/cost_report`, `/v1/organizations/usage_report/messages`) | Admin API key (`sk-ant-admin-...`) | Spend-only (no prepaid balance endpoint); same model as OpenAI Platform API (§12.1). Check pagination, bucket widths, and optional `monthly_budget` mapping. |
-| **xAI (Grok)** | Management API billing / prepaid balance | Management API key + Team ID | Verify exact balance/spend endpoints, currency, and required scopes. |
-| **SiliconFlow** | User balance (`GET /v1/user/info` or balance endpoint) | Bearer API key | Verify international vs CN host, currency (CNY/USD), and prepaid vs gift balance fields. |
-| **Fireworks AI** | Billing / usage / credits API | Bearer API key + Account ID | Check whether a public balance or spend endpoint exists and what scopes it needs. |
-| **Together AI** | Credits / billing / usage API | Bearer API key | Check whether remaining credits or spend-only endpoints are publicly documented. |
-| **Groq** | Usage / rate-limit / billing API | Bearer API key | Verify whether Groq exposes a balance/usage endpoint or only response rate-limit headers (`x-ratelimit-*`). |
+### 14.1 SiliconFlow (`siliconflow`) — Documented, cleanest fit
+
+True prepaid balance with a regular Bearer API key — identical in shape to
+DeepSeek and Kimi PAYG.
+
+- **Endpoints:**
+  - Global (USD): `GET https://api.siliconflow.com/v1/user/info`
+  - China mainland (CNY): `GET https://api.siliconflow.cn/v1/user/info`
+- **Auth:** `Authorization: Bearer <SILICONFLOW_API_KEY>`
+- **Response (documented shape):**
+  ```json
+  {
+    "code": 20000,
+    "message": "OK",
+    "status": true,
+    "data": {
+      "id": "userid",
+      "name": "username",
+      "image": "user_avatar_image_url",
+      "email": "user_email_address",
+      "isAdmin": false,
+      "balance": "0.88",
+      "status": "normal",
+      "chargeBalance": "88.00",
+      "totalBalance": "88.88"
+    }
+  }
+  ```
+- **Notes / traps:**
+  - Financial fields (`balance`, `chargeBalance`, `totalBalance`) are **strings**.
+  - `balance` is promotional/gift credit, `chargeBalance` is paid cash credit,
+    `totalBalance` is the combined usable total.
+  - Check `code != 20000` or `status == false` inside HTTP 200 →
+    `ProviderError::InvalidResponse`.
+  - **PII scrubbing:** remove `email`, `id`, `name`, `image` from stored
+    `raw_json`.
+  - Region via `config_json.region` (`"intl"` → `.com`/USD, `"cn"` → `.cn`/CNY);
+    no `base_url` override.
+- **Mapping:** `unit = Usd` (or `Cny` on `cn`), `remaining = totalBalance`,
+  `secondary_balance = balance` (`secondary_label = "gift_balance"`).
+
+### 14.2 Anthropic (`anthropic`) — Documented, Admin API (spend-only)
+
+Official organization-level cost reporting — mirrors OpenAI Platform API
+(§12.1) closely.
+
+- **Endpoint:** `GET https://api.anthropic.com/v1/organizations/cost_report`
+  *(Anthropic also offers newer `/v1/organizations/analytics/cost`; both require
+  an Admin key and return spend in lowest currency units.)*
+- **Auth:**
+  - `x-api-key: sk-ant-admin-...` (Organization Admin API key; standard
+    workspace keys are rejected with `401`/`403`)
+  - `anthropic-version: 2023-06-01`
+- **Response (documented shape):**
+  ```json
+  {
+    "data": [
+      {
+        "starting_at": "2026-11-01T00:00:00Z",
+        "ending_at": "2026-11-02T00:00:00Z",
+        "results": [
+          {
+            "amount": "123.45",
+            "currency": "USD",
+            "workspace_id": "ws_01H9G7YQ1XK5S6T8V9W0",
+            "description": "Claude API usage",
+            "cost_type": "tokens",
+            "model": "claude-3-5-sonnet-20241022"
+          }
+        ]
+      }
+    ],
+    "has_more": false,
+    "next_page": null
+  }
+  ```
+- **Notes / traps:**
+  - **CRITICAL UNIT TRAP:** `amount` is a decimal string in **USD cents**
+    (lowest currency units), NOT dollars! `"41280.000000"` = `$412.80 USD`.
+    Always divide by `100.0`!
+  - **No remaining credit balance endpoint:** reports billed spend (`used`)
+    only. Support optional `config_json.monthly_budget` (USD) to compute
+    `remaining = (budget - used).max(0.0)`, just like `openai.rs`.
+  - Follow `has_more` / `next_page` pagination with a hard page cap.
+  - Claude Pro / Max consumer subscriptions have no official quota API.
+- **Mapping:** `unit = Usd`, `used` = month-to-date sum of `amount / 100.0`,
+  `usage_24h_usd` = today's UTC bucket, `reset_at` = next UTC month start,
+  `model_usage` aggregated by `model` / `description`.
+
+### 14.3 xAI / Grok (`xai`) — Documented, Management API (true prepaid balance!)
+
+Official Management API exposes the team's prepaid USD credit balance.
+
+- **Endpoint:**
+  `GET https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance`
+- **Auth:** `Authorization: Bearer xai-mgmt-...` (Management Key from xAI
+  Console → *Settings → Management Keys*) + `config_json.team_id` (required).
+- **Response (documented shape):**
+  ```json
+  {
+    "changes": [
+      {
+        "teamId": "65c1e471-205f-4566-9c5a-07198bcdf4ce",
+        "changeOrigin": "PURCHASE",
+        "topupStatus": "SUCCEEDED",
+        "amount": { "val": "-1000" },
+        "createTime": "2025-02-24T15:28:02.308840Z"
+      }
+    ],
+    "total": {
+      "val": "-1000"
+    }
+  }
+  ```
+- **Notes / traps:**
+  - **CRITICAL SIGN & UNIT TRAP:** `total.val` is a string in **USD cents**
+    with an **inverted ledger sign** — negative values mean positive remaining
+    credit! `"-1000"` → `+$10.00 USD` remaining (`remaining = (-val / 100.0).max(0.0)`).
+  - Validate `config_json.team_id` strictly (alphanumeric / UUID / hyphen only,
+    no `/` or `..`) before interpolating into the path.
+  - Scrub `invoiceId` / `invoiceNumber` / `teamId` from stored `raw_json` if
+    desired.
+- **Mapping:** `unit = Usd`, `remaining = (-total.val / 100.0).max(0.0)`.
+
+### 14.4 Fireworks AI (`fireworks`) — Documented, spend-only
+
+- **Endpoint:**
+  `GET https://api.fireworks.ai/v1/accounts/{account_id}/billing/summary?startTime=...&endTime=...`
+- **Auth:** `Authorization: Bearer <FIREWORKS_API_KEY>` +
+  `config_json.account_id` (required, strictly validated).
+- **Notes / traps:**
+  - Reports rated account spend for the requested time window (not remaining
+    prepaid credits). Supports optional `config_json.monthly_budget`.
+  - Exact response field names should be verified with a live capture before
+    shipping (or parsed defensively across common summary fields).
+
+### 14.5 Together AI (`together`) — Documented, spend-only (org-admin key)
+
+- **Endpoint:** `GET https://api.together.ai/v1/org/billing/usage`
+- **Auth:** `Authorization: Bearer <TOGETHER_ORG_ADMIN_KEY>` (project-scoped
+  keys cannot read org billing).
+- **Notes / traps:**
+  - Returns monthly cost-annotated `line_items[]` (USD `cost`), finalized
+    through yesterday (daily) or last completed hour (hourly).
+  - No public remaining credit balance endpoint (exhausted credits surface as
+    HTTP `402 Payment Required` on inference calls).
+  - Supports optional `config_json.monthly_budget`.
+
+### 14.6 Groq (`groq`) — Deferred (no public balance or billing API)
+
+- **No public REST endpoint** exists for account balance, remaining credits, or
+  billing usage history (dashboard-only under *Settings → Billing* and
+  *Dashboard → Usage*).
+- Only per-request `x-ratelimit-*` headers are returned on inference calls.
+- **Verdict: defer / do not ship** (same dead-end as Google Gemini AI Studio
+  §6.1).
+
+### 14.7 Recommended implementation order (new batch)
+
+1. **SiliconFlow (`siliconflow`)** — true prepaid balance, regular API key,
+   trivial & super clean.
+2. **xAI / Grok (`xai`)** — true prepaid balance (watch the inverted-sign cents
+   ledger!), requires Management key + `team_id`.
+3. **Anthropic (`anthropic`)** — official Admin Cost API (watch USD cents
+   `/ 100`!), mirrors `openai.rs` with optional `monthly_budget` + model
+   breakdown.
+4. **Fireworks AI (`fireworks`)** / **Together AI (`together`)** — spend-only
+   billing summaries; lower priority until a live capture confirms exact field
+   names.
+5. **Groq (`groq`)** — **skip** (no public billing/balance API).
