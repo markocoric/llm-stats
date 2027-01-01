@@ -179,10 +179,10 @@ release:
 # writes release notes, creates the git tag and optionally a GitHub release.
 # `release` above remains the Rust release build for compatibility.
 release-bundle:
-	@./scripts/release.sh
+	@./scripts/release.sh $(VERSION)
 
 release-dry-run:
-	@./scripts/release.sh --dry-run
+	@./scripts/release.sh --dry-run $(VERSION)
 
 check:
 	cd $(SERVER_DIR) && $(CARGO) check --all-targets
