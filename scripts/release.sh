@@ -331,8 +331,12 @@ cleanup_old_releases() {
 
     find "$RELEASES_DIR" -maxdepth 1 -mindepth 1 -type d | "${sort_cmd[@]}" | head -n "$to_delete" | \
         while read -r old_release; do
-            log "Removing: $(basename "$old_release")"
-            rm -rf "$old_release"
+            if [[ "$DRY_RUN" -eq 1 ]]; then
+                log "[DRY RUN] Would remove: $(basename "$old_release")"
+            else
+                log "Removing: $(basename "$old_release")"
+                rm -rf "$old_release"
+            fi
         done
 
     success "Cleanup complete"
