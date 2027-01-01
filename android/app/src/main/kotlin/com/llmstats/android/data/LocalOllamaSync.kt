@@ -112,17 +112,28 @@ class LocalOllamaSync(
          * Accepts `192.168.1.50:11434` as well as a full URL and always talks
          * HTTP to the local instance (HTTPS is rare on a home LAN and the
          * manifest permits cleartext for this flow).
+         *
+         * Defense in depth: cleartext targets must be local hosts. The release
+         * manifest permits cleartext process-wide, so this guard keeps the
+         * token-less LAN poller from ever being aimed at a public HTTP
+         * endpoint, and any future misuse fails loudly instead of silently.
          */
         internal fun normalizeAddress(raw: String): String? {
             val trimmed = raw.trim().trimEnd('/')
             if (trimmed.isEmpty()) return null
-            return if (trimmed.startsWith("http://", ignoreCase = true) ||
+            val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true)
             ) {
                 trimmed
             } else {
                 "http://$trimmed"
             }
+            val host = runCatching { java.net.URI(withScheme).host }.getOrNull() ?: return null
+            val isCleartext = withScheme.startsWith("http://", ignoreCase = true)
+            if (isCleartext && !isLocalHost(host)) {
+                return null
+            }
+            return withScheme
         }
     }
 }

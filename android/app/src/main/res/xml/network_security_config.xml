@@ -9,7 +9,8 @@
   sent to the configured LLM Stats server URL, and ApiClient.apiUrl upgrades
   any http:// server URL to https:// unless the host is local (loopback,
   private/link-local LAN, .local). The local Ollama request carries no
-  credentials at all.
+  credentials at all, and LocalOllamaSync.normalizeAddress refuses cleartext
+  to non-local hosts (shared guard in HostGuards.kt).
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">

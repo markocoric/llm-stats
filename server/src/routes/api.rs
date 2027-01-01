@@ -62,11 +62,14 @@ pub struct SimpleResponse {
 pub async fn login(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: axum::http::HeaderMap,
     Json(body): Json<LoginRequest>,
 ) -> Result<(CookieJar, Json<SimpleResponse>), ApiError> {
     // Throttle before any Argon2id work so brute force and CPU-exhaustion
-    // attempts are rejected cheaply.
-    if !state.login_throttle.allow() {
+    // attempts are rejected cheaply. The budget is per source, so an
+    // attacker's noise cannot lock out the legitimate administrator.
+    let source = crate::state::login_source_key(&headers);
+    if !state.login_throttle.allow(&source) {
         return Err(ApiError::TooManyRequests {
             retry_after_secs: state::LOGIN_WINDOW_SECS,
         });
@@ -84,6 +87,10 @@ pub async fn login(
         return Err(ApiError::Unauthorized);
     }
 
+    // A successful login clears the source's failed-attempt window so the
+    // same administrator is never blocked by earlier noise from that source.
+    state.login_throttle.clear(&source);
+
     let session = state.sessions.issue(state.config.session_ttl);
     let cookie = auth::session_cookie(session, state.config.cookie_secure);
     Ok((jar.add(cookie), Json(SimpleResponse { ok: true })))
@@ -93,9 +100,12 @@ pub async fn logout(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> (CookieJar, Json<SimpleResponse>) {
-    // Server-side revocation: the signed epoch is bumped, so a copied or
-    // stolen cookie stops working immediately, not just the local one.
-    state.sessions.revoke_all();
+    // Revoke only the presented session: other devices keep their sessions.
+    // A server restart clears the in-memory revocation set, at which point
+    // every outstanding cookie is still bounded by its signed expiry.
+    if let Some(cookie) = jar.get(SESSION_COOKIE_NAME) {
+        state.sessions.revoke_session(cookie.value());
+    }
     (
         jar.remove(Cookie::from(SESSION_COOKIE_NAME)),
         Json(SimpleResponse { ok: true }),
