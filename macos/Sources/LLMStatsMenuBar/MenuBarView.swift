@@ -323,7 +323,7 @@ struct MenuBarView: View {
                     .lineLimit(1)
             }
 
-            if let ratio = usedRatio(
+            if let ratio = remainingRatio(
                 limit: latest.limitTotal,
                 used: latest.used,
                 remaining: latest.remaining
@@ -388,7 +388,7 @@ struct MenuBarView: View {
             }
 
             if window.unit != "TOKENS",
-                let ratio = usedRatio(
+                let ratio = remainingRatio(
                     limit: window.limitTotal,
                     used: window.used,
                     remaining: window.remaining
@@ -435,20 +435,20 @@ struct MenuBarView: View {
         }
     }
 
-    private func usedRatio(limit: Double?, used: Double?, remaining: Double?) -> Double? {
+    private func remainingRatio(limit: Double?, used: Double?, remaining: Double?) -> Double? {
         guard let limit, limit.isFinite, limit > 0 else { return nil }
 
-        let usedValue: Double?
-        if let used, used.isFinite {
-            usedValue = used
-        } else if let remaining, remaining.isFinite {
-            usedValue = limit - remaining
+        let remainingValue: Double?
+        if let remaining, remaining.isFinite {
+            remainingValue = remaining
+        } else if let used, used.isFinite {
+            remainingValue = limit - used
         } else {
-            usedValue = nil
+            remainingValue = nil
         }
 
-        guard let usedValue else { return nil }
-        return min(max(usedValue / limit, 0), 1)
+        guard let remainingValue else { return nil }
+        return min(max(remainingValue / limit, 0), 1)
     }
 
     @ViewBuilder
@@ -612,6 +612,12 @@ struct MenuBarView: View {
             return Color(red: 0x05 / 255.0, green: 0x96 / 255.0, blue: 0x69 / 255.0)
         case "antigravity":
             return Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
+        case "siliconflow":
+            return Color(red: 0x8B / 255.0, green: 0x5C / 255.0, blue: 0xF6 / 255.0)
+        case "xai":
+            return Color(red: 0x94 / 255.0, green: 0xA3 / 255.0, blue: 0xB8 / 255.0)
+        case "anthropic":
+            return Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0)
         default:
             return .gray
         }
