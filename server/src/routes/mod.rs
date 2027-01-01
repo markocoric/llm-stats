@@ -1,5 +1,6 @@
 //! HTTP routing.
 
+pub mod admin_plans;
 pub mod analytics;
 pub mod api;
 pub mod cost_intelligence;
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::Router;
 use tower::limit::ConcurrencyLimitLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -84,6 +85,24 @@ pub fn build_router(state: AppState) -> Router {
             "/admin/record-pricing",
             post(pricing_history::record_pricing),
         )
+        .route(
+            "/admin/plans",
+            get(admin_plans::list_all_plans)
+                .post(admin_plans::create_plan)
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_admin_session,
+                )),
+        )
+        .route(
+            "/admin/plans/{provider}/{plan_id}",
+            put(admin_plans::update_plan)
+                .delete(admin_plans::delete_plan)
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_admin_session,
+                )),
+        )
         .route("/logout", post(api::logout))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -96,6 +115,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/login", post(api::login))
         .nest("/api/v1", protected)
         .route("/", get(web::index))
+        .route("/admin-plans.html", get(web::admin_plans))
         .route("/docs", get(web::api_docs))
         .route("/assets/{*path}", get(web::asset))
         .with_state(state)

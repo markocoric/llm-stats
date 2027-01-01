@@ -1,6 +1,7 @@
 //! Shared application state passed to every handler and background task.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,7 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub poller: Arc<Poller>,
     pub login_throttle: Arc<LoginThrottle>,
+    pub pricing_path: Arc<PathBuf>,
 }
 
 /// Sliding-window login throttle: a per-source budget blocks online brute

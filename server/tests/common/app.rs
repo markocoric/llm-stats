@@ -100,6 +100,15 @@ pub async fn build_app(configure: impl FnOnce(&mut Config)) -> BuiltApp {
         http.clone(),
     ));
 
+    // Seed an isolated copy of pricing.json per test app so admin CRUD tests
+    // can persist plans without touching the checked-in file or each other.
+    let pricing_path = dir.path().join("pricing.json");
+    std::fs::write(
+        &pricing_path,
+        llm_stats_server::pricing::EMBEDDED_PRICING_JSON,
+    )
+    .expect("seed pricing.json");
+
     let app = routes::build_router(AppState {
         config: config.clone(),
         db: db.clone(),
@@ -108,6 +117,7 @@ pub async fn build_app(configure: impl FnOnce(&mut Config)) -> BuiltApp {
         http,
         poller: poller.clone(),
         login_throttle: Arc::new(LoginThrottle::new()),
+        pricing_path: Arc::new(pricing_path),
     });
 
     BuiltApp {

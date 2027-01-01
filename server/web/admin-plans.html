@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Admin - Manage Plans</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/assets/admin-plans.css" />
+    <script src="/assets/admin-plans.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="26" height="26">
+              <rect width="32" height="32" rx="9" fill="currentColor" opacity="0.18" />
+              <path
+                d="M8 21 L13 12 L18 17 L24 9"
+                stroke="currentColor"
+                stroke-width="2.5"
+                fill="none"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span>llm-stats</span>
+        </div>
+        <div class="topbar-actions">
+          <a href="/" class="btn ghost">Dashboard</a>
+        </div>
+      </div>
+    </header>
+
+    <div class="container">
+      <div class="admin-head">
+        <div>
+          <h1>Subscription Plans Manager</h1>
+          <p class="muted small">
+            Changes are persisted to the server's pricing.json file.
+          </p>
+        </div>
+        <button id="add-plan-btn" class="btn primary" type="button">Add New Plan</button>
+      </div>
+
+      <p id="admin-status" class="admin-status" role="status" hidden></p>
+
+      <div id="plans-container"></div>
+
+      <div id="plan-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+        <div class="modal-content">
+          <h2 id="modal-title">Add Plan</h2>
+          <p id="plan-form-error" class="form-error" role="alert" hidden></p>
+          <form id="plan-form">
+            <label>
+              Provider:
+              <select id="plan-provider" required>
+                <option value="ollama">Ollama</option>
+                <option value="mistral">Mistral</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="qwen">Qwen</option>
+                <option value="openai">OpenAI</option>
+              </select>
+            </label>
+            <label>
+              Plan ID:
+              <input type="text" id="plan-id" required placeholder="e.g., starter" />
+            </label>
+            <label>
+              Plan Name:
+              <input type="text" id="plan-name" required placeholder="e.g., Starter" />
+            </label>
+            <label>
+              Monthly Cost (USD):
+              <input type="number" id="plan-cost" step="0.01" min="0" required />
+            </label>
+            <label>
+              Credits (USD or tokens):
+              <input type="number" id="plan-credits" step="0.01" min="0" required />
+            </label>
+            <label>
+              Conversion Rate:
+              <input type="number" id="plan-rate" step="0.001" min="0" required />
+            </label>
+            <label>
+              Note:
+              <input type="text" id="plan-note" placeholder="Optional description" />
+            </label>
+            <div class="modal-actions">
+              <button type="button" id="cancel-btn" class="btn">Cancel</button>
+              <button type="submit" id="plan-save-btn" class="btn primary">Save</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

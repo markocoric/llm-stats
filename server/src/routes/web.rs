@@ -34,6 +34,21 @@ pub async fn index() -> Response {
     }
 }
 
+/// Serves the embedded admin plan editor shell at `/admin-plans.html`.
+pub async fn admin_plans() -> Response {
+    match serve("admin-plans.html", INDEX_CACHE) {
+        Some(response) => response,
+        None => {
+            tracing::error!("embedded admin plan editor is missing");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "admin plan editor assets are missing from this build",
+            )
+                .into_response()
+        }
+    }
+}
+
 /// Serves the embedded REST API documentation page at `/docs`.
 pub async fn api_docs() -> Response {
     let mut response = Response::new(Body::from(API_DOCS_HTML));
@@ -96,6 +111,9 @@ mod tests {
     #[test]
     fn embeds_dashboard_entrypoints() {
         assert!(Assets::get("index.html").is_some());
+        assert!(Assets::get("admin-plans.html").is_some());
+        assert!(Assets::get("assets/admin-plans.js").is_some());
+        assert!(Assets::get("assets/admin-plans.css").is_some());
         assert!(Assets::get("assets/app.js").is_some());
         assert!(Assets::get("assets/styles.css").is_some());
         assert!(Assets::get("assets/vendor/chart.umd.min.js").is_some());

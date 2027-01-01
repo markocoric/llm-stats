@@ -187,6 +187,23 @@ pub async fn require_auth(
     }
 }
 
+/// Axum middleware requiring an administrator session cookie.
+///
+/// Unlike [`require_auth`], the static client API bearer token is not enough:
+/// mutating administrative resources must come from a logged-in dashboard
+/// session obtained with the admin password.
+pub async fn require_admin_session(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    if session_authorized(&state, request.headers()) {
+        Ok(next.run(request).await)
+    } else {
+        Err(ApiError::Unauthorized)
+    }
+}
+
 fn bearer_authorized(state: &AppState, headers: &HeaderMap) -> bool {
     let Some(value) = headers.get(axum::http::header::AUTHORIZATION) else {
         return false;

@@ -4,10 +4,21 @@
 //! when the provider does not report token counts explicitly.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-const PRICING_JSON: &str = include_str!("../pricing.json");
+use crate::error::ApiError;
+
+/// Compile-time snapshot of `server/pricing.json`, used as a seed when the
+/// runtime file is missing and for reference-price lookups.
+pub const EMBEDDED_PRICING_JSON: &str = include_str!("../pricing.json");
+
+/// Serializes read-modify-write cycles against `pricing.json`.
+static PRICING_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 fn default_conversion_rate() -> f64 {
     1.0
@@ -37,26 +48,131 @@ pub struct SubscriptionPlan {
     pub credits_tokens: Option<i64>,
 }
 
+/// Reference pricing document persisted in `server/pricing.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PricingData {
+    pub providers: BTreeMap<String, ProviderPricing>,
+}
+
 /// One provider's reference prices in USD per 1M tokens.
-#[derive(Debug, Clone, Deserialize)]
-struct PricingEntry {
-    avg_input: f64,
-    avg_output: f64,
-    #[serde(default)]
-    subscription_plans: Vec<SubscriptionPlan>,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProviderPricing {
+    pub avg_input: f64,
+    pub avg_output: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub currency: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subscription_plans: Vec<SubscriptionPlan>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct PricingFile {
-    providers: BTreeMap<String, PricingEntry>,
+impl PricingData {
+    /// Returns the subscription plans configured for `provider`, if any.
+    pub fn plans_for(&self, provider: &str) -> Option<Vec<SubscriptionPlan>> {
+        let key = provider_key(provider);
+        let entry = self.providers.get(&key)?;
+        if entry.subscription_plans.is_empty() {
+            return None;
+        }
+        Some(entry.subscription_plans.clone())
+    }
 }
 
-fn load_pricing() -> Option<PricingFile> {
-    serde_json::from_str(PRICING_JSON).ok()
+/// Path used for runtime reads and writes of `pricing.json`.
+///
+/// `PRICING_PATH` overrides the default. Otherwise the manifest directory
+/// copy is used when present (development and native installs), falling back
+/// to `./pricing.json` for packaged containers where the manifest path does
+/// not exist.
+pub fn default_pricing_path() -> PathBuf {
+    if let Ok(raw) = std::env::var("PRICING_PATH") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("pricing.json");
+    if manifest_path.exists() {
+        manifest_path
+    } else {
+        PathBuf::from("pricing.json")
+    }
+}
+
+/// Loads pricing from `path`, falling back to the embedded snapshot when the
+/// runtime file does not exist yet.
+pub fn load_pricing_from(path: &Path) -> Result<PricingData, ApiError> {
+    match fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(ApiError::from),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            serde_json::from_str(EMBEDDED_PRICING_JSON).map_err(ApiError::from)
+        }
+        Err(error) => Err(ApiError::Internal(anyhow::anyhow!(
+            "failed to read {}: {error}",
+            path.display()
+        ))),
+    }
+}
+
+/// Loads pricing from the default runtime path.
+pub fn load_pricing() -> Result<PricingData, ApiError> {
+    load_pricing_from(&default_pricing_path())
+}
+
+/// Persists `pricing` to `path` using an atomic write-then-rename.
+pub fn save_pricing_to(path: &Path, pricing: &PricingData) -> Result<(), ApiError> {
+    let mut json = serde_json::to_string_pretty(pricing).map_err(|error| {
+        ApiError::Internal(anyhow::anyhow!("failed to serialize pricing: {error}"))
+    })?;
+    json.push('\n');
+
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|error| {
+                ApiError::Internal(anyhow::anyhow!(
+                    "failed to create pricing directory {}: {error}",
+                    parent.display()
+                ))
+            })?;
+        }
+    }
+
+    let temp_path = path.with_extension("json.tmp");
+    fs::write(&temp_path, json).map_err(|error| {
+        ApiError::Internal(anyhow::anyhow!(
+            "failed to write {}: {error}",
+            temp_path.display()
+        ))
+    })?;
+    fs::rename(&temp_path, path).map_err(|error| {
+        ApiError::Internal(anyhow::anyhow!(
+            "failed to replace {}: {error}",
+            path.display()
+        ))
+    })?;
+    Ok(())
+}
+
+/// Persists `pricing` to the default runtime path.
+pub fn save_pricing(pricing: &PricingData) -> Result<(), ApiError> {
+    save_pricing_to(&default_pricing_path(), pricing)
+}
+
+/// Runs a read-modify-write cycle against `path` under the pricing lock.
+pub fn with_pricing_mutation<T>(
+    path: &Path,
+    mutate: impl FnOnce(&mut PricingData) -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    let _guard = PRICING_WRITE_LOCK.lock();
+    let mut pricing = load_pricing_from(path)?;
+    let result = mutate(&mut pricing)?;
+    save_pricing_to(path, &pricing)?;
+    Ok(result)
 }
 
 /// Maps provider aliases to the key used in `pricing.json` for plan lookups.
-fn plan_lookup_key(provider: &str) -> String {
+pub fn provider_key(provider: &str) -> String {
     let normalized = provider.trim().to_ascii_lowercase();
     match normalized.as_str() {
         "qwen" | "qwen_token_plan" | "qwencloud" => "qwen".to_string(),
@@ -68,13 +184,7 @@ fn plan_lookup_key(provider: &str) -> String {
 
 /// Returns the subscription plans configured for `provider`, if any.
 pub fn get_subscription_plans(provider: &str) -> Option<Vec<SubscriptionPlan>> {
-    let pricing = load_pricing()?;
-    let key = plan_lookup_key(provider);
-    let entry = pricing.providers.get(&key)?;
-    if entry.subscription_plans.is_empty() {
-        return None;
-    }
-    Some(entry.subscription_plans.clone())
+    load_pricing().ok()?.plans_for(provider)
 }
 
 /// Looks up one subscription plan by id for `provider`.
@@ -92,7 +202,7 @@ pub fn find_subscription_plan(provider: &str, plan_id: &str) -> Option<Subscript
 /// local Ollama) yields `Some(0.0)` so callers can distinguish "free" from
 /// "unknown".
 pub fn get_avg_price_per_1m_tokens(provider: &str) -> Option<f64> {
-    let pricing: PricingFile = serde_json::from_str(PRICING_JSON).ok()?;
+    let pricing: PricingData = serde_json::from_str(EMBEDDED_PRICING_JSON).ok()?;
     let normalized = provider.trim().to_ascii_lowercase();
     let key = match normalized.as_str() {
         "qwen_token_plan" | "qwencloud" => "qwen",

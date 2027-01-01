@@ -14,6 +14,7 @@ use llm_stats_server::config::Config;
 use llm_stats_server::crypto::{self, SecretCipher};
 use llm_stats_server::db::Database;
 use llm_stats_server::poller::Poller;
+use llm_stats_server::pricing;
 use llm_stats_server::routes;
 use llm_stats_server::state::{self, AppState};
 
@@ -63,6 +64,7 @@ async fn main() -> Result<()> {
         http,
         poller: poller.clone(),
         login_throttle: Arc::new(state::LoginThrottle::new()),
+        pricing_path: Arc::new(pricing::default_pricing_path()),
     });
 
     let listener = tokio::net::TcpListener::bind(config.bind_addr)

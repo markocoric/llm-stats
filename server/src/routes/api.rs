@@ -561,14 +561,14 @@ pub async fn create_account(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    let (conversion_rate, api_conversion_rate, vibe_conversion_rate) =
-        match plan_id.as_deref() {
-            Some(plan_id) => {
-                let (rate, api_rate, vibe_rate) = resolve_plan_rates(provider.as_str(), plan_id);
-                (Some(rate), api_rate, vibe_rate)
-            }
-            None => (None, None, None),
-        };
+    let (conversion_rate, api_conversion_rate, vibe_conversion_rate) = match plan_id.as_deref() {
+        Some(plan_id) => {
+            let (rate, api_rate, vibe_rate) =
+                resolve_plan_rates(&state.pricing_path, provider.as_str(), plan_id);
+            (Some(rate), api_rate, vibe_rate)
+        }
+        None => (None, None, None),
+    };
 
     let encrypted_secret = state.cipher.encrypt(secret).map_err(|error| {
         ApiError::Internal(anyhow::anyhow!("secret encryption failed: {error}"))
@@ -639,12 +639,17 @@ pub async fn update_account(
         changes.tag = Some(validate_tag(&tag)?);
     }
 
-    if let Some(plan_id) = body.plan_id.as_deref().map(str::trim).filter(|value| !value.is_empty())
+    if let Some(plan_id) = body
+        .plan_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
     {
         let existing = accounts::get(&state.db, &id)
             .await?
             .ok_or(ApiError::NotFound)?;
-        let (rate, api_rate, vibe_rate) = resolve_plan_rates(&existing.provider, plan_id);
+        let (rate, api_rate, vibe_rate) =
+            resolve_plan_rates(&state.pricing_path, &existing.provider, plan_id);
         changes.plan_id = Some(plan_id.to_string());
         changes.conversion_rate = Some(Some(rate));
         changes.api_conversion_rate = Some(api_rate);
@@ -1413,10 +1418,15 @@ fn validate_threshold(value: Option<f64>) -> Result<Option<f64>, ApiError> {
 /// conversion rate so older clients sending an arbitrary `plan_id` keep
 /// working with raw balance semantics.
 fn resolve_plan_rates(
+    pricing_path: &std::path::Path,
     provider: &str,
     plan_id: &str,
 ) -> (f64, Option<f64>, Option<f64>) {
-    match pricing::find_subscription_plan(provider, plan_id) {
+    let plan = pricing::load_pricing_from(pricing_path)
+        .ok()
+        .and_then(|pricing| pricing.plans_for(provider))
+        .and_then(|plans| plans.into_iter().find(|plan| plan.id == plan_id));
+    match plan {
         Some(plan) => (
             plan.conversion_rate,
             plan.api_conversion_rate,
