@@ -59,7 +59,7 @@ FEATURE_FLAGS      := $(if $(CARGO_FEATURES),--features $(CARGO_FEATURES))
 DEB_RELEASE_DIR    := $(SERVER_DIR)/target/$(DEB_ARCH)/debian
 DEB_DEBUG_DIR      := $(SERVER_DIR)/target/$(DEB_ARCH)/debian-debug
 
-.PHONY: help doctor all build release test test-containers lint check fmt clean run docs
+.PHONY: help doctor all build release release-bundle release-dry-run test test-containers lint check fmt clean run docs
 .PHONY: check-version $(PACKAGE)
 .PHONY: deb deb-debug deb-host deb-native deb-docker deb-image bare-install
 .PHONY: deb-amd64 deb-arm64 deb-all-arch deb-publish
@@ -80,6 +80,8 @@ help:
 		"  all              lint + check + test (pre-commit gate)" \
 		"  build            debug build" \
 		"  release          release build" \
+		"  release-bundle   full release: .deb, macOS zip, APK, notes, tag, GitHub" \
+		"  release-dry-run  preview release without building" \
 		"  test             cargo test --all-targets (offline; container tests skip)" \
 		"  test-containers  same, but with OrbStack DOCKER_HOST set (runs container tests)" \
 		"  lint             cargo clippy --all-targets -- -D warnings" \
@@ -172,6 +174,15 @@ build:
 
 release:
 	cd $(SERVER_DIR) && $(CARGO) build --release $(FEATURE_FLAGS)
+
+# Release automation (scripts/release.sh): builds .deb, macOS zip, release APK,
+# writes release notes, creates the git tag and optionally a GitHub release.
+# `release` above remains the Rust release build for compatibility.
+release-bundle:
+	@./scripts/release.sh
+
+release-dry-run:
+	@./scripts/release.sh --dry-run
 
 check:
 	cd $(SERVER_DIR) && $(CARGO) check --all-targets
