@@ -738,7 +738,7 @@ TARGET_PLATFORM=... Compose server platform
 | Qwen `uv_interface_addresses returned Unknown system error 97` | `EAFNOSUPPORT`: the unit denied `AF_NETLINK`, which `getifaddrs()` needs. Fixed in the packaged unit; on an older install add `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK` via `systemctl edit llm-stats-server`, then `daemon-reload` and restart |
 | `.deb` requires newer glibc | Build with `DOCKER=1 make deb` (Ubuntu 22.04), not on 24.04/macOS directly |
 | Compose pulls arm64 on amd64 | Set `TARGET_PLATFORM=linux/amd64` |
-| macOS app cannot connect over HTTP | Use HTTPS in production; only `localhost` HTTP is exempt in the app |
+| macOS/Android app cannot connect over HTTP | Use HTTPS in production; only local hosts (loopback, private/LAN IPs, `.local`) may use cleartext HTTP in the apps |
 | Turso errors | Verify `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; migrations run automatically |
 
 ## License

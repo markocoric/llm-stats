@@ -6,6 +6,8 @@ To add any account, open the web dashboard → **Subscriptions** → **Add subsc
 
 > **Security note:** No provider accepts a `base_url` override in `config_json`. All API hosts are fixed allowlists in the server so a dashboard write cannot redirect credentials to an untrusted host.
 
+> **Security note:** CLI-backed providers (QwenCloud `bl`, Google Antigravity `agy`) execute a local process on the **server host** when their account is polled. `config_json.command` is restricted to the allowlisted executable name (`bl` / `agy`, matched by file name), `config_json.args` to the documented read-only usage invocations, and `config_json.home` must be an absolute path without `..` segments; execution is bounded by a timeout with `kill_on_drop`. Since only the admin can write `config_json`, this is a trusted configuration surface — do not expose the dashboard to untrusted users.
+
 ---
 
 ## Quick Reference

@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  HTTPS is the default for the LLM Stats server, but the Local Ollama feature
-  talks to a user-configured HTTP endpoint on the private LAN
-  (e.g. http://192.168.1.50:11434). Because the local address is arbitrary and
-  cannot be enumerated in advance, cleartext is permitted here and enforced at
-  the protocol level by the UI asking for a local address only.
+  Cleartext is permitted because the Local Ollama feature talks to a
+  user-configured HTTP endpoint on the private LAN (e.g.
+  http://192.168.1.50:11434), and the local address is arbitrary so it cannot
+  be enumerated here.
 
-  The server token is only ever sent to the configured LLM Stats server URL;
-  the local Ollama request carries no credentials.
+  The invariant that makes this safe: the server bearer token is only ever
+  sent to the configured LLM Stats server URL, and ApiClient.apiUrl upgrades
+  any http:// server URL to https:// unless the host is local (loopback,
+  private/link-local LAN, .local). The local Ollama request carries no
+  credentials at all.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
