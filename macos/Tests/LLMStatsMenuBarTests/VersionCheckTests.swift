@@ -26,11 +26,12 @@ final class VersionCheckTests: XCTestCase {
         XCTAssertFalse(ServerVersion(version: "1.1.0", minClientVersion: "1.1.0", features: []).isSupported())
         XCTAssertFalse(ServerVersion(version: "1.1.1", minClientVersion: "1.1.1", features: []).isSupported())
         XCTAssertFalse(ServerVersion(version: "1.1.2", minClientVersion: "1.1.2", features: []).isSupported())
+        XCTAssertFalse(ServerVersion(version: "1.1.3", minClientVersion: "1.1.3", features: []).isSupported())
     }
 
     func testCurrentAndNewerServerVersionsAreAllowed() {
-        XCTAssertTrue(ServerVersion(version: "1.1.3", minClientVersion: "1.1.3", features: []).isSupported())
-        XCTAssertTrue(ServerVersion(version: "1.2.0", minClientVersion: "1.1.0", features: []).isSupported())
+        XCTAssertTrue(ServerVersion(version: "1.2.0", minClientVersion: "1.2.0", features: []).isSupported())
+        XCTAssertTrue(ServerVersion(version: "1.3.0", minClientVersion: "1.2.0", features: []).isSupported())
         XCTAssertTrue(ServerVersion(version: "10.0.0", minClientVersion: "1.1.0", features: []).isSupported())
     }
 

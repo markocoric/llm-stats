@@ -26,6 +26,9 @@
     openrouter: { label: 'OpenRouter', accent: '#7c3aed' },
     openai: { label: 'OpenAI Platform API', accent: '#059669' },
     antigravity: { label: 'Google Antigravity', accent: '#2563eb' },
+    siliconflow: { label: 'SiliconFlow', accent: '#8b5cf6' },
+    xai: { label: 'xAI (Grok)', accent: '#94a3b8' },
+    anthropic: { label: 'Anthropic', accent: '#d97757' },
   };
 
   const PRICING_PROVIDERS = [
@@ -979,6 +982,9 @@
     if (provider === 'zai') {
       return { region: 'intl' };
     }
+    if (provider === 'siliconflow') {
+      return { region: 'intl' };
+    }
     return {};
   }
 
@@ -1010,6 +1016,12 @@
         'OpenAI Organization Admin API key (sk-admin-…). Reports month-to-date USD spend from /v1/organization/costs; set optional {"monthly_budget": 50} (and optional project_id / api_key_id) in config.',
       antigravity:
         'Uses the official agy CLI (agy usage --json) on the server. Enter "cli" as secret; set optional {"home": "/path"} in config to isolate sessions.',
+      siliconflow:
+        'SiliconFlow API key. Set region "intl" (api.siliconflow.com, USD) or "cn" (api.siliconflow.cn, CNY).',
+      xai:
+        'xAI Management API key (xai-mgmt-…) from xAI Console → Settings → Management Keys. Requires {"team_id": "..."} in config.',
+      anthropic:
+        'Anthropic Organization Admin API key (sk-ant-admin-…). Reports month-to-date USD spend from /v1/organizations/cost_report; set optional {"monthly_budget": 50} (and optional workspace_id) in config.',
     };
     $('#account-provider-hint').textContent = hints[provider] || '';
   }

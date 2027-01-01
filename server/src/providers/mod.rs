@@ -3,6 +3,7 @@
 //! Each adapter converts a provider-specific payload into [`NormalizedSnapshot`].
 //! Adapters never touch the database and never log secrets.
 
+pub mod anthropic;
 pub mod antigravity;
 pub mod deepseek;
 pub mod kimi;
@@ -16,6 +17,8 @@ pub mod openai_codex;
 pub mod opencode_go;
 pub mod openrouter;
 pub mod qwen;
+pub mod siliconflow;
+pub mod xai;
 pub mod zai;
 
 use std::fmt;
@@ -49,6 +52,12 @@ pub enum ProviderKind {
     OpenAi,
     #[serde(rename = "antigravity")]
     Antigravity,
+    #[serde(rename = "siliconflow")]
+    SiliconFlow,
+    #[serde(rename = "xai")]
+    Xai,
+    #[serde(rename = "anthropic")]
+    Anthropic,
 }
 
 impl ProviderKind {
@@ -68,6 +77,9 @@ impl ProviderKind {
             Self::OpenRouter => "openrouter",
             Self::OpenAi => "openai",
             Self::Antigravity => "antigravity",
+            Self::SiliconFlow => "siliconflow",
+            Self::Xai => "xai",
+            Self::Anthropic => "anthropic",
         }
     }
 
@@ -84,7 +96,10 @@ impl ProviderKind {
             | Self::MiniMax
             | Self::Mistral
             | Self::OpenRouter
-            | Self::OpenAi => Unit::Usd,
+            | Self::OpenAi
+            | Self::SiliconFlow
+            | Self::Xai
+            | Self::Anthropic => Unit::Usd,
             Self::MiMo => Unit::Cny,
             Self::QwenTokenPlan => Unit::Percent,
             Self::Zai => Unit::Tokens,
@@ -127,6 +142,9 @@ impl FromStr for ProviderKind {
             "antigravity" | "google_antigravity" | "google-antigravity" | "agy" => {
                 Ok(Self::Antigravity)
             }
+            "siliconflow" | "silicon_flow" | "silicon-flow" => Ok(Self::SiliconFlow),
+            "xai" | "x_ai" | "x-ai" | "grok" => Ok(Self::Xai),
+            "anthropic" | "claude" => Ok(Self::Anthropic),
             other => Err(format!("unsupported provider {other:?}")),
         }
     }
@@ -291,6 +309,8 @@ pub fn model_usage(kind: ProviderKind, raw_json: &str) -> Vec<ModelUsage> {
         ProviderKind::Zai => zai::model_usage(&value),
         // OpenAI Costs API aggregates per-line-item USD spend.
         ProviderKind::OpenAi => openai::model_usage(&value),
+        // Anthropic Cost Report aggregates per-model USD spend.
+        ProviderKind::Anthropic => anthropic::model_usage(&value),
         _ => Vec::new(),
     }
 }
@@ -320,7 +340,12 @@ pub fn quota_windows(kind: ProviderKind, raw_json: &str) -> Vec<QuotaWindow> {
         // Only the Token Plan surface has windows; PAYG balance has none.
         ProviderKind::MiMo => mimo::quota_windows(&value),
         // Prepaid balances / spend-only: no reset windows.
-        ProviderKind::DeepSeek | ProviderKind::Kimi | ProviderKind::OpenAi => Vec::new(),
+        ProviderKind::DeepSeek
+        | ProviderKind::Kimi
+        | ProviderKind::OpenAi
+        | ProviderKind::SiliconFlow
+        | ProviderKind::Xai
+        | ProviderKind::Anthropic => Vec::new(),
     }
 }
 
@@ -385,6 +410,9 @@ pub async fn fetch(
         ProviderKind::OpenRouter => openrouter::fetch(client, secret, config).await,
         ProviderKind::OpenAi => openai::fetch(client, secret, config).await,
         ProviderKind::Antigravity => antigravity::fetch(config).await,
+        ProviderKind::SiliconFlow => siliconflow::fetch(client, secret, config).await,
+        ProviderKind::Xai => xai::fetch(client, secret, config).await,
+        ProviderKind::Anthropic => anthropic::fetch(client, secret, config).await,
         ProviderKind::QwenTokenPlan => qwen::fetch(config).await,
     }
 }
@@ -915,6 +943,9 @@ mod tests {
             ProviderKind::OpenRouter,
             ProviderKind::OpenAi,
             ProviderKind::Antigravity,
+            ProviderKind::SiliconFlow,
+            ProviderKind::Xai,
+            ProviderKind::Anthropic,
             ProviderKind::KimiCoding,
         ] {
             assert_eq!(ProviderKind::from_str(kind.as_str()), Ok(kind));
@@ -970,6 +1001,27 @@ mod tests {
             assert_eq!(
                 ProviderKind::from_str(alias),
                 Ok(ProviderKind::Antigravity),
+                "{alias}"
+            );
+        }
+        for alias in ["siliconflow", "silicon_flow", "silicon-flow"] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::SiliconFlow),
+                "{alias}"
+            );
+        }
+        for alias in ["xai", "x_ai", "x-ai", "grok"] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::Xai),
+                "{alias}"
+            );
+        }
+        for alias in ["anthropic", "claude"] {
+            assert_eq!(
+                ProviderKind::from_str(alias),
+                Ok(ProviderKind::Anthropic),
                 "{alias}"
             );
         }

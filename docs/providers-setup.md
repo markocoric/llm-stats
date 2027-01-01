@@ -1,6 +1,6 @@
 # Provider Setup Guide
 
-Step-by-step instructions for connecting all **14 supported providers** in `llm-stats`.
+Step-by-step instructions for connecting all **17 supported providers** in `llm-stats`.
 
 To add any account, open the web dashboard → **Subscriptions** → **Add subscription**, choose the **Provider**, enter the **Secret**, and (when applicable) set **Config JSON**. All secrets are encrypted at rest with AES-256-GCM on the server and never sent to macOS or Android clients.
 
@@ -28,6 +28,9 @@ To add any account, open the web dashboard → **Subscriptions** → **Add subsc
 | 12 | [OpenRouter](#12-openrouter-openrouter) | `openrouter` (`open-router`) | `sk-or-v1-*` key | `{}` | USD credits (+ daily spend & key limit) |
 | 13 | [OpenAI Platform API](#13-openai-platform-api-openai) | `openai` (`openai_api`) | Admin key (`sk-admin-*`) | `{}` (optional `monthly_budget`) | Month-to-date USD spend |
 | 14 | [Google Antigravity CLI](#14-google-antigravity-cli-antigravity) | `antigravity` (`agy`) | `agy` CLI login | `{"command":"agy",...}` | Weekly (+ optional 5h) `%` per group |
+| 15 | [SiliconFlow](#15-siliconflow-siliconflow) | `siliconflow` (`silicon-flow`) | API key | `{"region":"intl"}` or `"cn"` | USD / CNY balance |
+| 16 | [xAI / Grok](#16-xai--grok-xai) | `xai` (`grok`) | Management key (`xai-mgmt-*`) | `{"team_id":"..."}` | USD prepaid balance |
+| 17 | [Anthropic (Admin API)](#17-anthropic-admin-api-anthropic) | `anthropic` (`claude`) | Admin key (`sk-ant-admin-*`) | `{}` (optional `monthly_budget`, `workspace_id`) | Month-to-date USD spend |
 
 ---
 
@@ -304,3 +307,56 @@ Runs the official `agy` CLI (`agy usage --json`) on the server host to track per
    *(Omit `"home"` to use the service user's default `$HOME`.)*
 
 > **Note:** `agy usage` works only with consumer logins, not Gemini AI Studio API keys (`AIza...`). Free `Antigravity Starter` accounts return weekly buckets only (no 5h window), which is handled automatically.
+
+---
+
+## 15. SiliconFlow (`siliconflow`)
+
+Tracks your prepaid balance (`totalBalance`, plus gift/promotional `balance` as secondary balance) via `GET /v1/user/info`.
+
+1. Create an API key on [cloud.siliconflow.com](https://cloud.siliconflow.com) (`intl`, USD) or [cloud.siliconflow.cn](https://cloud.siliconflow.cn) (`cn`, CNY).
+2. In `llm-stats`, select **SiliconFlow**.
+3. **Secret:** paste your SiliconFlow API key.
+4. **Config JSON:**
+   ```json
+   { "region": "intl" }
+   ```
+   *(Use `"cn"` for Mainland China CNY accounts.)*
+
+---
+
+## 16. xAI / Grok (`xai`)
+
+Tracks your team's prepaid USD credit balance via `GET https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance`.
+
+1. Open the xAI Console → **Settings → Management Keys** and create a **Management API Key** (`xai-mgmt-...`) with billing read permission.
+2. Copy your **Team ID** from the xAI Console URL or team settings.
+3. In `llm-stats`, select **xAI (Grok)**.
+4. **Secret:** paste your `xai-mgmt-...` Management key.
+5. **Config JSON:**
+   ```json
+   { "team_id": "your-team-id" }
+   ```
+
+> **Common pitfall:** Regular inference keys (`xai-...`) cannot access `management-api.x.ai` and will fail with HTTP `403`.
+
+---
+
+## 17. Anthropic Admin API (`anthropic`)
+
+Tracks month-to-date USD spend, today's UTC spend (`usage_24h_usd`), and per-model breakdown via `GET https://api.anthropic.com/v1/organizations/cost_report`.
+
+1. As an Anthropic Organization Admin, create an **Admin API Key** (`sk-ant-admin-...`) in the Anthropic Console.
+2. In `llm-stats`, select **Anthropic (Admin API)**.
+3. **Secret:** paste your `sk-ant-admin-...` key.
+4. **Config JSON:**
+   - Spend-only: `{}`
+   - With a monthly USD budget cap and optional workspace filter:
+     ```json
+     {
+       "monthly_budget": 50,
+       "workspace_id": "ws_..."
+     }
+     ```
+
+> **Common pitfall:** Standard workspace keys (`sk-ant-api...`) are rejected with HTTP `403`. Anthropic does not expose a public remaining prepaid balance endpoint (nor a Claude Pro/Max subscription quota API) — use `monthly_budget` if you want a remaining-USD bar.

@@ -222,6 +222,8 @@ fn display_provider_name(provider: &str) -> String {
         "openai_codex" => "OpenAI Codex".to_string(),
         "openrouter" => "OpenRouter".to_string(),
         "antigravity" => "Google Antigravity".to_string(),
+        "siliconflow" => "SiliconFlow".to_string(),
+        "xai" => "xAI (Grok)".to_string(),
         other => {
             let mut chars = other.chars();
             match chars.next() {

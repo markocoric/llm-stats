@@ -41,9 +41,9 @@
 | OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` | Bearer `sk-admin-*` (Admin key) | daily/monthly USD spend (+ optional budget) | **Implemented** (documented shape, no live capture) | done |
 | OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | dynamic windows (5h/weekly/monthly `used_percent` + `reset_at`) | **Implemented** (live capture) | done |
 | OpenRouter | Credits + Key usage | `GET https://openrouter.ai/api/v1/credits` (+ `/api/v1/key`) | Bearer `sk-or-v1-*` | USD credits balance + key limit + daily/weekly/monthly spend | **Implemented** (documented shape) | done |
-| SiliconFlow | User balance | `GET https://api.siliconflow.com/v1/user/info` (`.cn` for CN) | Bearer | `totalBalance` / `chargeBalance` / `balance` (USD or CNY) | **Documented** (no live capture) | low |
-| Anthropic | Organization Cost Report | `GET https://api.anthropic.com/v1/organizations/cost_report` | `x-api-key: sk-ant-admin-*` | daily USD **cents** spend buckets (no remaining balance) | **Documented** (no live capture) | low |
-| xAI (Grok) | Management API prepaid balance | `GET https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance` | Bearer `xai-mgmt-*` + `team_id` | inverted-sign USD **cents** (`total.val`) | **Documented** (no live capture) | low |
+| SiliconFlow | User balance | `GET https://api.siliconflow.com/v1/user/info` (`.cn` for CN) | Bearer | `totalBalance` / `chargeBalance` / `balance` (USD or CNY) | **Implemented** (documented shape) | done |
+| Anthropic | Organization Cost Report | `GET https://api.anthropic.com/v1/organizations/cost_report` | `x-api-key: sk-ant-admin-*` | daily USD **cents** spend buckets (no remaining balance) | **Implemented** (documented shape) | done |
+| xAI (Grok) | Management API prepaid balance | `GET https://management-api.x.ai/v1/billing/teams/{team_id}/prepaid/balance` | Bearer `xai-mgmt-*` + `team_id` | inverted-sign USD **cents** (`total.val`) | **Implemented** (documented shape) | done |
 | Fireworks AI | Account billing summary | `GET https://api.fireworks.ai/v1/accounts/{account_id}/billing/summary` | Bearer + `account_id` | monthly USD spend summary (no remaining balance) | **Documented** (no live capture) | medium |
 | Together AI | Org billing usage | `GET https://api.together.ai/v1/org/billing/usage` | Bearer (org-admin key) | monthly USD `line_items[]` spend (no remaining balance) | **Documented** (no live capture) | medium |
 | Groq | Cloud API | **no public API** | Bearer | nothing (dashboard only; only per-call `x-ratelimit-*` headers) | **Deferred** (no API) | n/a |
@@ -1231,7 +1231,7 @@ Detailed evaluation of the 6 popular providers outside the original list.
 **No live captures yet** — all shapes below are documented samples from
 official docs and verified reference implementations.
 
-### 14.1 SiliconFlow (`siliconflow`) — Documented, cleanest fit
+### 14.1 SiliconFlow (`siliconflow`) — Implemented (documented shape, no live capture)
 
 True prepaid balance with a regular Bearer API key — identical in shape to
 DeepSeek and Kimi PAYG.
@@ -1272,7 +1272,7 @@ DeepSeek and Kimi PAYG.
 - **Mapping:** `unit = Usd` (or `Cny` on `cn`), `remaining = totalBalance`,
   `secondary_balance = balance` (`secondary_label = "gift_balance"`).
 
-### 14.2 Anthropic (`anthropic`) — Documented, Admin API (spend-only)
+### 14.2 Anthropic (`anthropic`) — Implemented (documented shape, no live capture)
 
 Official organization-level cost reporting — mirrors OpenAI Platform API
 (§12.1) closely.
@@ -1320,7 +1320,7 @@ Official organization-level cost reporting — mirrors OpenAI Platform API
   `usage_24h_usd` = today's UTC bucket, `reset_at` = next UTC month start,
   `model_usage` aggregated by `model` / `description`.
 
-### 14.3 xAI / Grok (`xai`) — Documented, Management API (true prepaid balance!)
+### 14.3 xAI / Grok (`xai`) — Implemented (documented shape, no live capture)
 
 Official Management API exposes the team's prepaid USD credit balance.
 

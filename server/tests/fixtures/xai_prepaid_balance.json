@@ -1,0 +1,21 @@
+{
+  "changes": [
+    {
+      "teamId": "00000000-0000-0000-0000-000000000000",
+      "changeOrigin": "PURCHASE",
+      "topupStatus": "SUCCEEDED",
+      "amount": {
+        "val": "-1000"
+      },
+      "invoiceId": "inv_redacted",
+      "invoiceNumber": "000-000-000-000",
+      "createTime": "2026-02-24T15:28:02.308840Z",
+      "paymentProcessor": {
+        "kind": "STRIPE"
+      }
+    }
+  ],
+  "total": {
+    "val": "-1000"
+  }
+}

@@ -27,6 +27,9 @@ object ProviderCatalog {
         "openrouter",
         "openai",
         "antigravity",
+        "siliconflow",
+        "xai",
+        "anthropic",
     )
 
     fun title(provider: String): String = when (provider) {
@@ -44,6 +47,9 @@ object ProviderCatalog {
         "openrouter" -> "OpenRouter"
         "openai" -> "OpenAI API"
         "antigravity" -> "Antigravity"
+        "siliconflow" -> "SiliconFlow"
+        "xai" -> "xAI (Grok)"
+        "anthropic" -> "Anthropic"
         else -> provider
     }
 
@@ -66,6 +72,9 @@ object ProviderCatalog {
         "openrouter" -> "OR"
         "openai" -> "OA"
         "antigravity" -> "AG"
+        "siliconflow" -> "SF"
+        "xai" -> "XA"
+        "anthropic" -> "AN"
         else -> "•"
     }
 
@@ -87,6 +96,9 @@ object ProviderCatalog {
         "openai", "openai_codex" -> R.drawable.ic_openai
         "openrouter" -> R.drawable.ic_openrouter
         "antigravity" -> R.drawable.ic_antigravity
+        "siliconflow" -> R.drawable.ic_siliconflow
+        "xai" -> R.drawable.ic_xai
+        "anthropic" -> R.drawable.ic_anthropic
         else -> null
     }
 
@@ -106,6 +118,9 @@ object ProviderCatalog {
         "openrouter" -> 0xFF7C3AED.toInt()
         "openai" -> 0xFF059669.toInt()
         "antigravity" -> 0xFF2563EB.toInt()
+        "siliconflow" -> 0xFF8B5CF6.toInt()
+        "xai" -> 0xFF94A3B8.toInt()
+        "anthropic" -> 0xFFD97757.toInt()
         else -> 0xFF64748B.toInt()
     }
 

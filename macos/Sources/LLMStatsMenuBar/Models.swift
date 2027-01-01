@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Response of `GET /api/v1/version`.
 struct ServerVersion: Codable, Equatable, Sendable {
-    static let required = "1.1.3"
+    static let required = "1.2.0"
 
     let version: String
     let minClientVersion: String
@@ -379,7 +379,7 @@ struct ProviderGroup: Identifiable, Sendable {
 }
 
 enum ProviderCatalog {
-    static let order = ["ollama", "deepseek", "qwen_token_plan", "kimi", "mimo", "minimax", "zai", "kimi_coding", "opencode_go", "mistral", "openai_codex", "openrouter", "openai", "antigravity"]
+    static let order = ["ollama", "deepseek", "qwen_token_plan", "kimi", "mimo", "minimax", "zai", "kimi_coding", "opencode_go", "mistral", "openai_codex", "openrouter", "openai", "antigravity", "siliconflow", "xai", "anthropic"]
 
     static func title(for provider: String) -> String {
         switch provider {
@@ -411,6 +411,12 @@ enum ProviderCatalog {
             return "OpenAI API"
         case "antigravity":
             return "Antigravity"
+        case "siliconflow":
+            return "SiliconFlow"
+        case "xai":
+            return "xAI (Grok)"
+        case "anthropic":
+            return "Anthropic"
         default:
             return provider
         }
@@ -456,6 +462,12 @@ enum ProviderCatalog {
             return Color(red: 0x05 / 255.0, green: 0x96 / 255.0, blue: 0x69 / 255.0)
         case "antigravity":
             return Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
+        case "siliconflow":
+            return Color(red: 0x8B / 255.0, green: 0x5C / 255.0, blue: 0xF6 / 255.0)
+        case "xai":
+            return Color(red: 0x94 / 255.0, green: 0xA3 / 255.0, blue: 0xB8 / 255.0)
+        case "anthropic":
+            return Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0)
         default:
             return Color(red: 0x64 / 255.0, green: 0x74 / 255.0, blue: 0x8B / 255.0)
         }
@@ -489,6 +501,12 @@ enum ProviderCatalog {
             return "openrouter"
         case "antigravity":
             return "antigravity"
+        case "siliconflow":
+            return "siliconflow"
+        case "xai":
+            return "xai"
+        case "anthropic":
+            return "anthropic"
         default:
             return nil
         }
