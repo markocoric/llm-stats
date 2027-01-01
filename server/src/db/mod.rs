@@ -46,18 +46,66 @@ struct Migration {
 }
 
 const MIGRATIONS: &[Migration] = &[
-    Migration { name: "001_initial.sql", sql: MIGRATION_SQL, alter: false },
-    Migration { name: "002_alert_rules.sql", sql: ALERT_RULES_MIGRATION_SQL, alter: false },
-    Migration { name: "003_budgets.sql", sql: BUDGETS_MIGRATION_SQL, alter: false },
-    Migration { name: "004_daily_usage.sql", sql: DAILY_USAGE_MIGRATION_SQL, alter: false },
-    Migration { name: "005_token_split.sql", sql: TOKEN_SPLIT_MIGRATION_SQL, alter: true },
-    Migration { name: "006_rate_limits.sql", sql: RATE_LIMITS_MIGRATION_SQL, alter: true },
-    Migration { name: "007_pricing_history.sql", sql: PRICING_HISTORY_MIGRATION_SQL, alter: false },
-    Migration { name: "008_account_tags.sql", sql: ACCOUNT_TAGS_MIGRATION_SQL, alter: true },
-    Migration { name: "009_local_ollama.sql", sql: LOCAL_OLLAMA_MIGRATION_SQL, alter: false },
-    Migration { name: "010_daily_usage_total.sql", sql: DAILY_USAGE_TOTAL_MIGRATION_SQL, alter: true },
-    Migration { name: "011_daily_usage_quota_type.sql", sql: DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL, alter: true },
-    Migration { name: "012_daily_usage_total_tokens.sql", sql: DAILY_USAGE_TOTAL_TOKENS_MIGRATION_SQL, alter: true },
+    Migration {
+        name: "001_initial.sql",
+        sql: MIGRATION_SQL,
+        alter: false,
+    },
+    Migration {
+        name: "002_alert_rules.sql",
+        sql: ALERT_RULES_MIGRATION_SQL,
+        alter: false,
+    },
+    Migration {
+        name: "003_budgets.sql",
+        sql: BUDGETS_MIGRATION_SQL,
+        alter: false,
+    },
+    Migration {
+        name: "004_daily_usage.sql",
+        sql: DAILY_USAGE_MIGRATION_SQL,
+        alter: false,
+    },
+    Migration {
+        name: "005_token_split.sql",
+        sql: TOKEN_SPLIT_MIGRATION_SQL,
+        alter: true,
+    },
+    Migration {
+        name: "006_rate_limits.sql",
+        sql: RATE_LIMITS_MIGRATION_SQL,
+        alter: true,
+    },
+    Migration {
+        name: "007_pricing_history.sql",
+        sql: PRICING_HISTORY_MIGRATION_SQL,
+        alter: false,
+    },
+    Migration {
+        name: "008_account_tags.sql",
+        sql: ACCOUNT_TAGS_MIGRATION_SQL,
+        alter: true,
+    },
+    Migration {
+        name: "009_local_ollama.sql",
+        sql: LOCAL_OLLAMA_MIGRATION_SQL,
+        alter: false,
+    },
+    Migration {
+        name: "010_daily_usage_total.sql",
+        sql: DAILY_USAGE_TOTAL_MIGRATION_SQL,
+        alter: true,
+    },
+    Migration {
+        name: "011_daily_usage_quota_type.sql",
+        sql: DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL,
+        alter: true,
+    },
+    Migration {
+        name: "012_daily_usage_total_tokens.sql",
+        sql: DAILY_USAGE_TOTAL_TOKENS_MIGRATION_SQL,
+        alter: true,
+    },
 ];
 
 /// Errors raised by the persistence layer.
