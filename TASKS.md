@@ -23,7 +23,7 @@ Ovaj dokument sadrži predloge za nove funkcionalnosti, rangirane po prioritetu 
 - "Tokens per dollar" metrika
 
 #### 12. 🎯 Rate Limit Traker
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 - Parsiranje `x-ratelimit-*` headera iz API odgovora
 - Čuvanje u `snapshots` tabeli (`rate_limit_remaining`, `rate_limit_reset`)
 - Prikaz u AccountCard (npr. "RPM: 45/60")
@@ -34,21 +34,21 @@ Ovaj dokument sadrži predloge za nove funkcionalnosti, rangirane po prioritetu 
 ### Faza 2: Inteligencija i Optimizacija (Cost Intelligence)
 
 #### 13. 🎯 Poređenje servisa (Cost per 1M tokens)
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 - `pricing.json` baza sa cenama po modelu
 - `GET /api/v1/pricing` endpoint
 - Tabela: Provajder | Model | Input/Output cena | Tvoji tokeni | Tvoj trošak
 - "Najjeftiniji za tvoj use case" preporuka
 
 #### 14. 🎯 Preporuka plana (PAYG vs Subscription)
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 - Analiza 90-dnevne potrošnje
 - Poređenje sa subscription cenama
 - Preporuka: "Prebaci se na X, uštedećeš $Y/mesečno"
 - Break-even analiza
 
 #### 15. ⏳ Istorija cenovnika
-**Status:** ⏳ Planned (nakon #13)
+**Status:** ✅ Done (nakon #13)
 - Snapshot cena sa timestamp-om
 - Timeline promena cena
 - Notifikacija kad se cena promeni
@@ -73,7 +73,7 @@ Pomaže u optimizaciji — možda koristiš skup model kad ne moraš. Omogućava
 
 **Složenost:** Visoka (zahteva parsing usage data po modelu, što zavisi od provajdera)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
@@ -93,7 +93,7 @@ Daje pregled celokupne LLM potrošnje. Korisnici mogu videti gde ide najviše no
 
 **Složenost:** Srednja (agregacija postojećih data)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
@@ -113,7 +113,7 @@ Korisno za accounting, expense reports, ili ličnu analizu. Omogućava korisnici
 
 **Složenost:** Niska (export je jednostavan, PDF zahteva library)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
@@ -135,7 +135,7 @@ Bolje za oči noću, štedi bateriju na OLED ekranima, estetski prijatnije.
 
 **Složenost:** Niska (Compose već podržava dark theme)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
@@ -155,7 +155,7 @@ Brži pristup informacijama bez otvaranja app-a.
 
 **Složenost:** Srednja (widget development je specifičan)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
@@ -175,7 +175,7 @@ Podrška za više jezika.
 
 **Složenost:** Niska (Android/iOS već imaju i18n podršku)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
@@ -195,24 +195,13 @@ Balansira između freshness data i battery life.
 
 **Složenost:** Srednja (zahteva heuristiku za usage patterns)
 
-**Status:** ⏳ Planned
+**Status:** ✅ Done
 
 ---
 
 ## Implementation Order
 
-Preporučeni redosled implementacije:
-
-1. **Smart Alerts** (#1) — najviše korisnosti, već postoji infrastruktura
-2. **Usage trends** (#2) — imaš već history data, treba samo analytics layer
-3. **Budget tracking** (#3) — korisno za cost management
-4. **Export** (#6) — niska složenost, korisno za power users
-5. **Dark mode** (#7) — niska složenost, veliki UX improvement
-6. **Cross-provider analytics** (#5) — agregacija postojećih data
-7. **Usage breakdown** (#4) — visoka složenost, ali korisno
-8. **Smart refresh** (#10) — optimizacija
-9. **Multi-language** (#9) — niska složenost, ali nije kritično
-10. **Interactive widgets** (#8) — specifičan, ali nice-to-have
+Sve stavke iz prvobitnog roadmap-a (#1–#10) su implementirane. Preostali backlog provajdera (Anthropic Admin API, xAI/Grok, SiliconFlow, Fireworks, Together, Groq) se vodi u [`docs/provider-research.md`](docs/provider-research.md) (§14).
 
 ---
 
