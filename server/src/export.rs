@@ -218,12 +218,45 @@ fn csv_row(cells: &[&str]) -> String {
 }
 
 fn csv_cell(value: &str) -> String {
-    let needs_quoting = value
+    // Formula-injection guard: a cell that starts with `=`, `+`, `-` or `@`
+    // is interpreted as a formula by spreadsheet applications. Values are
+    // admin-entered, but an export may be opened on another machine, so the
+    // prefix is neutralized before quoting.
+    let guarded = match value.chars().next() {
+        Some('=' | '+' | '-' | '@') => format!("'{value}"),
+        _ => value.to_string(),
+    };
+    let needs_quoting = guarded
         .chars()
         .any(|character| matches!(character, ',' | '"' | '\n' | '\r'));
     if needs_quoting {
-        format!("\"{}\"", value.replace('"', "\"\""))
+        format!("\"{}\"", guarded.replace('"', "\"\""))
     } else {
-        value.to_string()
+        guarded
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_cell_neutralizes_formula_prefixes() {
+        assert_eq!(csv_cell("=cmd|'/C calc'!A0"), "'=cmd|'/C calc'!A0");
+        assert_eq!(
+            csv_cell("+HYPERLINK(\"http://evil\")"),
+            "\"'+HYPERLINK(\"\"http://evil\"\")\""
+        );
+        assert_eq!(csv_cell("-2+3"), "'-2+3");
+        assert_eq!(csv_cell("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+    }
+
+    #[test]
+    fn csv_cell_keeps_plain_values_untouched() {
+        assert_eq!(csv_cell("Work account"), "Work account");
+        assert_eq!(csv_cell("USD"), "USD");
+        // Quoting still applies to cells with separators.
+        assert_eq!(csv_cell("a,b"), "\"a,b\"");
+        assert_eq!(csv_cell("say \"hi\""), "\"say \"\"hi\"\"\"");
     }
 }

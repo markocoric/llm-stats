@@ -226,13 +226,13 @@ async fn login_sets_hardened_cookie_that_authorizes_requests() {
     assert_eq!(body["accounts"].as_array().map(Vec::len), Some(0));
 }
 
-/// Locks the login attempt budget: after the maximum failed attempts even the
-/// correct password is throttled with `Retry-After`.
+/// Locks the per-source login attempt budget: after the maximum failed
+/// attempts even the correct password is throttled with `Retry-After`.
 #[tokio::test]
 async fn login_is_rate_limited() {
     let test = test_app().await;
 
-    for _ in 0..state::LOGIN_MAX_ATTEMPTS {
+    for _ in 0..state::LOGIN_MAX_ATTEMPTS_PER_SOURCE {
         let (status, _) = login(&test.app, "wrong-password").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
@@ -241,6 +241,29 @@ async fn login_is_rate_limited() {
     let (status, headers) = login(&test.app, TEST_PASSWORD).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert!(headers.get("retry-after").is_some());
+}
+
+/// A successful login clears that source's failed-attempt window, so earlier
+/// noise from the same source cannot lock out the legitimate administrator.
+#[tokio::test]
+async fn successful_login_clears_the_source_budget() {
+    let test = test_app().await;
+
+    for _ in 0..state::LOGIN_MAX_ATTEMPTS_PER_SOURCE - 1 {
+        let (status, _) = login(&test.app, "wrong-password").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    // The budget still has room for one attempt, and a success clears it.
+    let (status, _) = login(&test.app, TEST_PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = login(&test.app, TEST_PASSWORD).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "successful login must reset the budget"
+    );
 }
 
 /// Asserts logout invalidates the session server-side, so the still-unexpired
@@ -291,6 +314,60 @@ async fn logout_revokes_session_server_side() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Logout revokes only the presented session: cookies issued to other
+/// devices keep working.
+#[tokio::test]
+async fn logout_revokes_only_the_presented_session() {
+    let test = test_app().await;
+
+    let login_cookie = || async {
+        let (status, headers) = login(&test.app, TEST_PASSWORD).await;
+        assert_eq!(status, StatusCode::OK);
+        headers
+            .get("set-cookie")
+            .and_then(|value| value.to_str().ok())
+            .expect("set-cookie header")
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .to_string()
+    };
+    let first = login_cookie().await;
+    let second = login_cookie().await;
+
+    let (status, _, _) = send(
+        &test.app,
+        request(Method::POST, "/api/v1/logout")
+            .header("cookie", &first)
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The logged-out cookie is rejected...
+    let (status, _, _) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/summary")
+            .header("cookie", &first)
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // ...while the other device's session keeps working.
+    let (status, _, _) = send(
+        &test.app,
+        request(Method::GET, "/api/v1/summary")
+            .header("cookie", &second)
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 /// Verifies the account cap surfaces at the HTTP layer as `409 conflict`.

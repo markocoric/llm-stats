@@ -1,0 +1,34 @@
+# cargo-audit configuration.
+#
+# The default production build (local-file database, reqwest + rustls 0.23)
+# compiles none of the crates below. They are present only in Cargo.lock:
+#
+#   - h2 0.3 / rustls 0.22 / rustls-webpki 0.102 / rustls-pemfile 2.x are
+#     optional dependencies of libsql's opt-in `turso-remote` feature, whose
+#     unpatched advisory stack is already documented in Cargo.toml and the
+#     README. Enable that feature only with a remote Turso database and
+#     re-review this list.
+#   - tokio-tar comes from the testcontainers dev-dependency (container
+#     integration tests only, skipped unless DOCKER_HOST is set) and has no
+#     fixed upgrade available at the time of writing.
+#
+# Verify claims with: cargo tree --target all -i <crate>@<version>
+# (the vulnerable versions appear in no build graph).
+#
+# Revisit these ignores whenever libsql, testcontainers or the pinned
+# testcontainers version is bumped.
+
+[advisories]
+ignore = [
+    # libsql `turso-remote` feature stack (lockfile-only in the default build)
+    "RUSTSEC-2026-0258", # h2 0.3.27 unbounded empty DATA frames
+    "RUSTSEC-2026-0349", # rustls 0.22.4 ServerHello classical KX downgrade
+    "RUSTSEC-2026-0346", # rustls 0.22.4 Debug impls expose TLS secrets
+    "RUSTSEC-2026-0382", # rustls-webpki 0.102.8 distrusted intermediates
+    "RUSTSEC-2026-0049", # rustls-webpki 0.102.8 CRL distribution-point matching
+    "RUSTSEC-2026-0099", # rustls-webpki 0.102.8 wildcard name constraints
+    "RUSTSEC-2026-0104", # rustls-webpki 0.102.8 CRL parsing panic
+    "RUSTSEC-2026-0098", # rustls-webpki 0.102.8 URI name constraints
+    # testcontainers dev-dependency (container tests only, no fix available)
+    "RUSTSEC-2025-0111", # tokio-tar PAX extended-header file smuggling
+]

@@ -1,0 +1,34 @@
+name: Server security audit
+
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/server-security.yml"]
+  pull_request:
+    paths: ["server/**", ".github/workflows/server-security.yml"]
+  schedule:
+    # Weekly, so new advisories are caught even without code changes.
+    - cron: "0 6 * * 1"
+
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit dependencies
+        # The `turso-remote` feature pulls libsql's hyper 0.14 / rustls 0.22
+        # TLS stack with known unpatched advisories (see Cargo.toml); audit
+        # the default feature set that production builds actually use.
+        # Advisories for that lockfile-only stack and for the testcontainers
+        # dev-dependency are ignored with justifications in
+        # server/.cargo/audit.toml.
+        run: cargo audit
