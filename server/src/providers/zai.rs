@@ -20,7 +20,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
 
 use super::{
-    as_amount, clamp_percent, get_json, safe_add, safe_div, safe_sub, sanitize_error_text,
+    as_amount, clamp_percent, get_json_with, safe_add, safe_div, safe_sub, sanitize_error_text,
     ModelUsage, NormalizedSnapshot, ProviderError, QuotaWindow, Unit,
 };
 
@@ -30,6 +30,8 @@ const BASE_URL_INTL: &str = "https://api.z.ai";
 const BASE_URL_CN: &str = "https://open.bigmodel.cn";
 
 const LIMITS_PATH: &str = "/api/monitor/usage/quota/limit";
+const ORG_HEADER: &str = "Bigmodel-Organization";
+const PROJECT_HEADER: &str = "Bigmodel-Project";
 
 /// Which regional surface a Coding Plan key belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,8 +81,48 @@ fn region(config: &Value) -> Result<Region, ProviderError> {
     }
 }
 
+#[cfg(test)]
 fn base_url(config: &Value) -> Result<&'static str, ProviderError> {
     region(config).map(Region::base_url)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TeamScope {
+    organization_id: String,
+    project_id: String,
+}
+
+fn optional_team_string(config: &Value, key: &str) -> Result<Option<String>, ProviderError> {
+    match config.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed.to_string()))
+            }
+        }
+        Some(other) => Err(ProviderError::Config(format!(
+            "config_json.{key} must be a string, got {other}"
+        ))),
+    }
+}
+
+fn team_scope(config: &Value) -> Result<Option<TeamScope>, ProviderError> {
+    let org = optional_team_string(config, "organization_id")?;
+    let proj = optional_team_string(config, "project_id")?;
+    match (org, proj) {
+        (None, None) => Ok(None),
+        (Some(organization_id), Some(project_id)) => Ok(Some(TeamScope {
+            organization_id,
+            project_id,
+        })),
+        _ => Err(ProviderError::Config(
+            "Z.ai team accounts require both config_json.organization_id and config_json.project_id"
+                .to_string(),
+        )),
+    }
 }
 
 pub async fn fetch(
@@ -88,16 +130,39 @@ pub async fn fetch(
     secret: &str,
     config: &Value,
 ) -> Result<NormalizedSnapshot, ProviderError> {
-    if secret.trim().is_empty() {
+    let region = region(config)?;
+    let team = team_scope(config)?;
+    fetch_with_base(client, region.base_url(), region, secret, team.as_ref()).await
+}
+
+async fn fetch_with_base(
+    client: &reqwest::Client,
+    base: &str,
+    region: Region,
+    secret: &str,
+    team: Option<&TeamScope>,
+) -> Result<NormalizedSnapshot, ProviderError> {
+    let token = secret.trim();
+    if token.is_empty() {
         return Err(ProviderError::Config(
             "a Z.ai API key is required".to_string(),
         ));
     }
 
-    let url = format!("{}{}", base_url(config)?, LIMITS_PATH);
-    // Resolve twice so the raw payload can record which surface answered.
-    let region = region(config)?;
-    let value = get_json(client, &url, secret).await?;
+    let url = match team {
+        Some(_) => format!("{base}{LIMITS_PATH}?type=2"),
+        None => format!("{base}{LIMITS_PATH}"),
+    };
+    let value = get_json_with(client, &url, |request| {
+        let req = request.bearer_auth(token);
+        match team {
+            Some(scope) => req
+                .header(ORG_HEADER, &scope.organization_id)
+                .header(PROJECT_HEADER, &scope.project_id),
+            None => req,
+        }
+    })
+    .await?;
     normalize(&value, region)
 }
 
@@ -718,5 +783,75 @@ mod tests {
     fn model_usage_is_empty_without_usage_details() {
         let value = json!({ "data": { "limits": [{ "rawType": "TOKENS_LIMIT" }] } });
         assert!(model_usage(&value).is_empty());
+    }
+
+    #[test]
+    fn team_scope_requires_both_ids_when_set() {
+        assert_eq!(team_scope(&json!({})).ok(), Some(None));
+        assert_eq!(
+            team_scope(&json!({"organization_id": "org-1", "project_id": "proj-1"})).ok(),
+            Some(Some(TeamScope {
+                organization_id: "org-1".to_string(),
+                project_id: "proj-1".to_string(),
+            }))
+        );
+        assert!(matches!(
+            team_scope(&json!({"organization_id": "org-1"})),
+            Err(ProviderError::Config(_))
+        ));
+        assert!(matches!(
+            team_scope(&json!({"project_id": "proj-1"})),
+            Err(ProviderError::Config(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn fetch_sends_team_headers_and_type_query_param() {
+        use axum::{extract::Query, http::HeaderMap, routing::get, Router};
+        use std::collections::HashMap;
+
+        let app = Router::new().route(
+            LIMITS_PATH,
+            get(
+                |headers: HeaderMap, Query(params): Query<HashMap<String, String>>| async move {
+                    assert_eq!(params.get("type").map(String::as_str), Some("2"));
+                    assert_eq!(
+                        headers.get(ORG_HEADER).and_then(|v| v.to_str().ok()),
+                        Some("org-42")
+                    );
+                    assert_eq!(
+                        headers.get(PROJECT_HEADER).and_then(|v| v.to_str().ok()),
+                        Some("proj-99")
+                    );
+                    QUOTA_FIXTURE
+                },
+            ),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let scope = TeamScope {
+            organization_id: "org-42".to_string(),
+            project_id: "proj-99".to_string(),
+        };
+        let snap = fetch_with_base(
+            &client,
+            &format!("http://{addr}"),
+            Region::Intl,
+            "test-key",
+            Some(&scope),
+        )
+        .await
+        .expect("team fetch ok");
+        assert_eq!(snap.unit, Unit::Tokens);
+
+        server.abort();
     }
 }

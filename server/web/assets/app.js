@@ -17,12 +17,12 @@
     qwen_token_plan: { label: 'QwenCloud Token Plan', accent: '#a855f7' },
     kimi: { label: 'Kimi', accent: '#6366f1' },
     mimo: { label: 'Xiaomi MiMo', accent: '#0d9488' },
-    minimax: { label: 'MiniMax', accent: '#db2777' },
-    zai: { label: 'Z.ai', accent: '#16a34a' },
-    kimi_coding: { label: 'Kimi For Coding', accent: '#4f46e5' },
-    opencode_go: { label: 'OpenCode Go', accent: '#f43f5e' },
+    minimax: { label: 'MiniMax', accent: '#db2777', unofficial: true },
+    zai: { label: 'Z.ai', accent: '#16a34a', unofficial: true },
+    kimi_coding: { label: 'Kimi For Coding', accent: '#4f46e5', unofficial: true },
+    opencode_go: { label: 'OpenCode Go', accent: '#f43f5e', unofficial: true },
     mistral: { label: 'Mistral', accent: '#ff8205' },
-    openai_codex: { label: 'OpenAI Codex', accent: '#10a37f' },
+    openai_codex: { label: 'OpenAI Codex', accent: '#10a37f', unofficial: true },
     openrouter: { label: 'OpenRouter', accent: '#7c3aed' },
     openai: { label: 'OpenAI Platform API', accent: '#059669' },
     antigravity: { label: 'Google Antigravity', accent: '#2563eb' },
@@ -648,6 +648,15 @@
     badges.append(statusBadge(account));
     const plan = planBadge(account);
     if (plan) badges.append(plan);
+    const isUnofficial =
+      Boolean(meta.unofficial) ||
+      (account.provider === 'mimo' && account.config && account.config.product === 'token_plan');
+    if (isUnofficial) {
+      const unofficial = el('span', 'badge muted', 'Unofficial');
+      unofficial.title =
+        'Uses an unofficial / community-documented endpoint; upstream schema changes may affect readings.';
+      badges.append(unofficial);
+    }
     titleWrap.append(dot, title, badges);
     head.append(titleWrap);
     card.append(head);

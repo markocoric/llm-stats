@@ -37,7 +37,7 @@
 | Mistral | API budget + Vibe Code | `GET https://api.mistral.ai/v1/billing/budget` (+ `/v1/billing/subscription`) | Bearer | USD budget, `windows[].used` | **Implemented** (live capture) | done |
 | Google | Gemini (AI Studio API key) | **no public API** | Bearer `AIza…` | nothing — Google confirmed | **Deferred** (no API) | n/a |
 | Google | Gemini CLI (Workspace/Standard/Enterprise) | `POST cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | OAuth refresh token | `remainingFraction` per model | **Community** (verified by 3+ tools) | medium |
-| Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) | local CLI session (`agy login`) | `groups[]` weekly (+ optional 5h) | **Implemented** (documented shape, no live capture) | done |
+| Google | Antigravity CLI (consumer) | `agy usage --json` (official CLI) | local CLI session (`agy login`) | `groups[]` weekly (+ optional 5h) | **Implemented** (live verified) | done |
 | OpenAI | Platform API (Costs / Usage) | `GET https://api.openai.com/v1/organization/costs` | Bearer `sk-admin-*` (Admin key) | daily/monthly USD spend (+ optional budget) | **Implemented** (documented shape, no live capture) | done |
 | OpenAI | ChatGPT / Codex subscription | `GET https://chatgpt.com/backend-api/wham/usage` | OAuth Bearer + `ChatGPT-Account-Id` | dynamic windows (5h/weekly/monthly `used_percent` + `reset_at`) | **Implemented** (live capture) | done |
 | OpenRouter | Credits + Key usage | `GET https://openrouter.ai/api/v1/credits` (+ `/api/v1/key`) | Bearer `sk-or-v1-*` | USD credits balance + key limit + daily/weekly/monthly spend | **Implemented** (documented shape) | done |
@@ -580,7 +580,7 @@ the contract, with auto-renewal until 2027-01-31 (annual) / 2027-12-31
   - Reference implementations: `usage-monitor-cli` (Rust, ~1000 LOC),
     `Win-CodexBar` (Rust), `CodexBar` (Swift).
 
-### 6.3 Antigravity CLI (consumer replacement) — Implemented (`agy usage --json`)
+### 6.3 Antigravity CLI (consumer replacement) — Implemented (`agy usage --json`, live verified)
 
 > **Implementation:** `server/src/providers/antigravity.rs` (provider id
 > `antigravity`, aliases `google_antigravity` / `google-antigravity` / `agy`).
@@ -726,7 +726,7 @@ Every API-key surface fits the existing encrypted `accounts.secret` column.
 |---|---|
 | Kimi PAYG | `region: "intl" \| "cn"` (currency + host) — **implemented** |
 | Kimi Coding | `region`. No `base_url` override: see the note below. |
-| Z.ai | `region: "intl" \| "cn"` (aliases `zai` / `bigmodel_cn`) — **implemented**; team headers (`organization_id`, `project_id`) not wired |
+| Z.ai | `region: "intl" \| "cn"` (aliases `zai` / `bigmodel_cn`), optional team pair `organization_id` + `project_id` (sends `Bigmodel-Organization` / `Bigmodel-Project` headers + `?type=2`) — **implemented** |
 | Xiaomi MiMo PAYG | none needed (currency comes from the payload) — **implemented** |
 | Xiaomi MiMo Token Plan | `product: "token_plan"`, optional `host: "sgp" \| "platform"`, optional `auth_mode: "bearer" \| "cookie"` — **implemented** (community shape, no live capture) |
 | MiniMax | `region: "intl" \| "cn"`, optional `product: "payg" \| "token_plan"`; key type auto-detected from the prefix — **implemented** |
@@ -748,11 +748,12 @@ compromised or malicious dashboard write point the adapter at an attacker-contro
 server and exfiltrate the `Authorization` header. Regions are a fixed allowlist
 instead.
 
-### 7.3 Stability signalling
+### 7.3 Stability signalling — Implemented
 
-Add a per-provider `source` marker (`documented` / `community`) and surface it
-in the dashboard card, e.g. "unofficial endpoint". Otherwise the first schema
-change at Z.ai/Kimi/MiniMax reads as *our* bug.
+Community-endpoint providers (`minimax`, `zai`, `kimi_coding`, `opencode_go`,
+`openai_codex`, and `mimo` Token Plan) display an `"Unofficial"` badge with a
+tooltip on their web dashboard card so upstream schema changes are clearly
+signalled.
 
 ### 7.4 Error handling
 

@@ -177,10 +177,19 @@ Tracks GLM Coding Plan token and MCP windows (`5h`, `Weekly`, `Monthly`) via `/a
 2. In `llm-stats`, select **Z.ai (GLM Coding Plan)**.
 3. **Secret:** paste your Coding Plan API key.
 4. **Config JSON:**
-   ```json
-   { "region": "intl" }
-   ```
-   *(Use `"cn"` for `open.bigmodel.cn`.)*
+   - Personal account:
+     ```json
+     { "region": "intl" }
+     ```
+     *(Use `"cn"` for `open.bigmodel.cn`.)*
+   - Team account (sends `Bigmodel-Organization` + `Bigmodel-Project` headers and `?type=2`):
+     ```json
+     {
+       "region": "intl",
+       "organization_id": "your-org-id",
+       "project_id": "your-project-id"
+     }
+     ```
 
 > **Common pitfall:** PAYG keys and Coding Plan keys are separate and not interchangeable. An empty `limits` list is treated as a configuration error rather than `0% used`.
 

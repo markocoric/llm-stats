@@ -93,6 +93,7 @@ pub async fn upsert_daily_usage(
 
 /// Same as [`upsert_daily_usage`] but records whether the tokens were
 /// estimated from USD spend.
+#[allow(clippy::too_many_arguments)]
 pub async fn upsert_daily_usage_with_estimation(
     db: &Database,
     account_id: &str,

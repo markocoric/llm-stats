@@ -85,6 +85,8 @@ object ProviderCatalog {
         "opencode_go" -> R.drawable.ic_opencode
         "mistral" -> R.drawable.ic_mistral
         "openai", "openai_codex" -> R.drawable.ic_openai
+        "openrouter" -> R.drawable.ic_openrouter
+        "antigravity" -> R.drawable.ic_antigravity
         else -> null
     }
 

@@ -450,6 +450,12 @@ enum ProviderCatalog {
             return Color(red: 0xFF / 255.0, green: 0x82 / 255.0, blue: 0x05 / 255.0)
         case "openai_codex":
             return Color(red: 0x10 / 255.0, green: 0xA3 / 255.0, blue: 0x7F / 255.0)
+        case "openrouter":
+            return Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
+        case "openai":
+            return Color(red: 0x05 / 255.0, green: 0x96 / 255.0, blue: 0x69 / 255.0)
+        case "antigravity":
+            return Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
         default:
             return Color(red: 0x64 / 255.0, green: 0x74 / 255.0, blue: 0x8B / 255.0)
         }
@@ -479,6 +485,10 @@ enum ProviderCatalog {
             return "mistral"
         case "openai", "openai_codex":
             return "openai"
+        case "openrouter":
+            return "openrouter"
+        case "antigravity":
+            return "antigravity"
         default:
             return nil
         }
