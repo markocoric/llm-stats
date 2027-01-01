@@ -28,4 +28,7 @@ jobs:
         # The `turso-remote` feature pulls libsql's hyper 0.14 / rustls 0.22
         # TLS stack with known unpatched advisories (see Cargo.toml); audit
         # the default feature set that production builds actually use.
+        # Advisories for that lockfile-only stack and for the testcontainers
+        # dev-dependency are ignored with justifications in
+        # server/.cargo/audit.toml.
         run: cargo audit
