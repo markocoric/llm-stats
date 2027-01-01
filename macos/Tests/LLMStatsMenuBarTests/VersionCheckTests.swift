@@ -30,9 +30,9 @@ final class VersionCheckTests: XCTestCase {
     }
 
     func testCurrentAndNewerServerVersionsAreAllowed() {
-        XCTAssertTrue(ServerVersion(version: "1.2.0", minClientVersion: "1.2.0", features: []).isSupported())
-        XCTAssertTrue(ServerVersion(version: "1.3.0", minClientVersion: "1.2.0", features: []).isSupported())
-        XCTAssertTrue(ServerVersion(version: "10.0.0", minClientVersion: "1.1.0", features: []).isSupported())
+        XCTAssertTrue(ServerVersion(version: "1.3.0", minClientVersion: "1.3.0", features: []).isSupported())
+        XCTAssertTrue(ServerVersion(version: "1.3.1", minClientVersion: "1.3.0", features: []).isSupported())
+        XCTAssertTrue(ServerVersion(version: "10.0.0", minClientVersion: "1.3.0", features: []).isSupported())
     }
 
     func testVersionComparisonIsNumericNotLexicographic() {
