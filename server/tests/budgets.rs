@@ -154,6 +154,10 @@ async fn summary_includes_budget_alerts() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

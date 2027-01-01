@@ -5,20 +5,83 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const PRICING_JSON: &str = include_str!("../pricing.json");
+
+fn default_conversion_rate() -> f64 {
+    1.0
+}
+
+/// One selectable subscription plan for a provider.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SubscriptionPlan {
+    pub id: String,
+    pub name: String,
+    pub cost_usd: f64,
+    #[serde(default = "default_conversion_rate")]
+    pub conversion_rate: f64,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub credits_usd: Option<f64>,
+    #[serde(default)]
+    pub api_credits: Option<f64>,
+    #[serde(default)]
+    pub vibe_credits: Option<f64>,
+    #[serde(default)]
+    pub api_conversion_rate: Option<f64>,
+    #[serde(default)]
+    pub vibe_conversion_rate: Option<f64>,
+    #[serde(default)]
+    pub credits_tokens: Option<i64>,
+}
 
 /// One provider's reference prices in USD per 1M tokens.
 #[derive(Debug, Clone, Deserialize)]
 struct PricingEntry {
     avg_input: f64,
     avg_output: f64,
+    #[serde(default)]
+    subscription_plans: Vec<SubscriptionPlan>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 struct PricingFile {
     providers: BTreeMap<String, PricingEntry>,
+}
+
+fn load_pricing() -> Option<PricingFile> {
+    serde_json::from_str(PRICING_JSON).ok()
+}
+
+/// Maps provider aliases to the key used in `pricing.json` for plan lookups.
+fn plan_lookup_key(provider: &str) -> String {
+    let normalized = provider.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "qwen" | "qwen_token_plan" | "qwencloud" => "qwen".to_string(),
+        "openai_codex" | "openai-codex" | "codex" | "chatgpt" => "openai".to_string(),
+        "mistral_ai" => "mistral".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Returns the subscription plans configured for `provider`, if any.
+pub fn get_subscription_plans(provider: &str) -> Option<Vec<SubscriptionPlan>> {
+    let pricing = load_pricing()?;
+    let key = plan_lookup_key(provider);
+    let entry = pricing.providers.get(&key)?;
+    if entry.subscription_plans.is_empty() {
+        return None;
+    }
+    Some(entry.subscription_plans.clone())
+}
+
+/// Looks up one subscription plan by id for `provider`.
+pub fn find_subscription_plan(provider: &str, plan_id: &str) -> Option<SubscriptionPlan> {
+    get_subscription_plans(provider)?
+        .into_iter()
+        .find(|plan| plan.id == plan_id)
 }
 
 /// Returns the average reference price per 1M tokens for `provider`, computed

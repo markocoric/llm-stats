@@ -165,6 +165,10 @@ async fn cost_intelligence_endpoint_returns_provider_comparison() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -179,6 +183,10 @@ async fn cost_intelligence_endpoint_returns_provider_comparison() {
             warn_threshold: None,
             sort_order: 1,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

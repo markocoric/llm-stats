@@ -65,6 +65,7 @@
     summaryTimer: null,
     countdownTimer: null,
     loading: false,
+    accountPlansSeq: 0,
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -1026,6 +1027,75 @@
     $('#account-provider-hint').textContent = hints[provider] || '';
   }
 
+  async function loadPlansForProvider(provider, selectedPlanId = null) {
+    const planField = $('#account-plan-field');
+    const planSelect = $('#account-plan');
+    const planNote = $('#account-plan-note');
+    const seq = ++state.accountPlansSeq;
+
+    if (!provider) {
+      planField.hidden = true;
+      planSelect.innerHTML = '';
+      planNote.textContent = '';
+      return;
+    }
+
+    try {
+      const data = await api(`/api/v1/plans?provider=${encodeURIComponent(provider)}`);
+      if (seq !== state.accountPlansSeq) return;
+
+      const plans = Array.isArray(data?.plans) ? data.plans : [];
+      planSelect.innerHTML = '';
+      if (!plans.length) {
+        planField.hidden = true;
+        planNote.textContent = '';
+        return;
+      }
+
+      for (const plan of plans) {
+        const option = document.createElement('option');
+        option.value = plan.id;
+        option.textContent = plan.name;
+        if (plan.cost_usd > 0) {
+          option.textContent += ` ($${plan.cost_usd}/mo)`;
+        }
+        option.dataset.conversionRate = String(plan.conversion_rate ?? 1.0);
+        option.dataset.note = plan.note || '';
+        planSelect.appendChild(option);
+      }
+
+      planField.hidden = false;
+      if (selectedPlanId && plans.some((plan) => plan.id === selectedPlanId)) {
+        planSelect.value = selectedPlanId;
+      } else {
+        const paygOption = planSelect.querySelector('option[value="payg"]');
+        if (paygOption) {
+          planSelect.value = 'payg';
+        } else if (planSelect.options.length) {
+          planSelect.selectedIndex = 0;
+        }
+      }
+      updatePlanNote();
+    } catch (error) {
+      if (seq !== state.accountPlansSeq) return;
+      planField.hidden = true;
+      planSelect.innerHTML = '';
+      planNote.textContent = '';
+      console.error('Failed to load plans:', error);
+    }
+  }
+
+  function updatePlanNote() {
+    const planSelect = $('#account-plan');
+    const planNote = $('#account-plan-note');
+    const selectedOption = planSelect.options[planSelect.selectedIndex];
+    if (selectedOption && selectedOption.dataset.note) {
+      planNote.textContent = selectedOption.dataset.note;
+    } else {
+      planNote.textContent = '';
+    }
+  }
+
   function showAccountError(message) {
     const node = $('#account-form-error');
     node.textContent = message;
@@ -1072,7 +1142,12 @@
     $('#account-enabled').checked = account ? Boolean(account.enabled) : true;
     $('#account-enabled-row').hidden = !account;
 
+    $('#account-plan-field').hidden = true;
+    $('#account-plan').innerHTML = '';
+    $('#account-plan-note').textContent = '';
+
     updateProviderHint(provider);
+    loadPlansForProvider(provider, account?.plan_id || null);
     hideAccountError();
 
     if (!dialog.open) dialog.showModal();
@@ -1115,11 +1190,16 @@
       return showAccountError('Sort order must be an integer.');
     }
 
+    const planId = $('#account-plan-field').hidden
+      ? null
+      : $('#account-plan').value || null;
+
     const payload = {
       label,
       config_json: config,
       warn_threshold: threshold,
       sort_order: sortOrder,
+      plan_id: planId,
     };
 
     if (state.editingId) {
@@ -1938,10 +2018,13 @@
     $('#account-provider').addEventListener('change', (event) => {
       const provider = event.target.value;
       updateProviderHint(provider);
+      loadPlansForProvider(provider);
       if (!state.editingId) {
         $('#account-config').value = JSON.stringify(defaultConfig(provider), null, 2);
       }
     });
+
+    $('#account-plan').addEventListener('change', updatePlanNote);
 
     for (const button of $$('#history-dialog .range-btn')) {
       button.addEventListener('click', () => {

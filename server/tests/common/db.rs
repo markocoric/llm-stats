@@ -56,6 +56,10 @@ pub async fn create_account(db: &Database, label: &str) -> Account {
             warn_threshold: Some(10.0),
             sort_order: 3,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

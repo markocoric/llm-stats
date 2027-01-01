@@ -31,6 +31,10 @@ async fn seed_account(
             warn_threshold: None,
             sort_order: 0,
             tag: tag.to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

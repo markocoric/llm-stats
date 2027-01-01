@@ -1,11 +1,126 @@
 {
   "providers": {
-    "openai": { "avg_input": 15.0, "avg_output": 60.0, "currency": "USD" },
+    "openai": {
+      "avg_input": 15.0,
+      "avg_output": 60.0,
+      "currency": "USD",
+      "subscription_plans": [
+        {
+          "id": "payg",
+          "name": "Pay-as-you-go",
+          "cost_usd": 0.0,
+          "credits_usd": 0.0,
+          "conversion_rate": 1.0,
+          "note": "PAYG only"
+        },
+        {
+          "id": "plus",
+          "name": "ChatGPT Plus",
+          "cost_usd": 20.0,
+          "credits_usd": 0.0,
+          "conversion_rate": 1.0,
+          "note": "$20/month flat fee, unlimited usage"
+        }
+      ]
+    },
     "anthropic": { "avg_input": 25.0, "avg_output": 125.0, "currency": "USD" },
-    "mistral": { "avg_input": 5.0, "avg_output": 15.0, "currency": "USD" },
-    "deepseek": { "avg_input": 1.0, "avg_output": 2.0, "currency": "USD" },
-    "ollama": { "avg_input": 0.0, "avg_output": 0.0, "currency": "USD", "note": "Localhost, free" },
-    "qwen": { "avg_input": 2.0, "avg_output": 6.0, "currency": "USD" },
+    "mistral": {
+      "avg_input": 5.0,
+      "avg_output": 15.0,
+      "currency": "USD",
+      "subscription_plans": [
+        {
+          "id": "payg",
+          "name": "Pay-as-you-go",
+          "cost_usd": 0.0,
+          "api_credits": 0.0,
+          "vibe_credits": 0.0,
+          "api_conversion_rate": 1.0,
+          "vibe_conversion_rate": 1.0,
+          "note": "No subscription"
+        },
+        {
+          "id": "individual",
+          "name": "Individual",
+          "cost_usd": 18.0,
+          "api_credits": 30.0,
+          "vibe_credits": 300.0,
+          "api_conversion_rate": 0.6,
+          "vibe_conversion_rate": 0.06,
+          "note": "$18/month for $30 API + $300 Vibe credits"
+        }
+      ]
+    },
+    "deepseek": {
+      "avg_input": 1.0,
+      "avg_output": 2.0,
+      "currency": "USD",
+      "subscription_plans": [
+        {
+          "id": "payg",
+          "name": "Pay-as-you-go",
+          "cost_usd": 0.0,
+          "credits_usd": 0.0,
+          "conversion_rate": 1.0,
+          "note": "PAYG only"
+        }
+      ]
+    },
+    "ollama": {
+      "avg_input": 0.0,
+      "avg_output": 0.0,
+      "currency": "USD",
+      "note": "Localhost, free",
+      "subscription_plans": [
+        {
+          "id": "payg",
+          "name": "Pay-as-you-go",
+          "cost_usd": 0.0,
+          "credits_usd": 0.0,
+          "conversion_rate": 1.0,
+          "note": "No subscription, pay per use"
+        },
+        {
+          "id": "starter",
+          "name": "Starter",
+          "cost_usd": 20.0,
+          "credits_usd": 60.0,
+          "conversion_rate": 0.333,
+          "note": "$20/month for $60 in credits"
+        },
+        {
+          "id": "pro",
+          "name": "Pro",
+          "cost_usd": 50.0,
+          "credits_usd": 150.0,
+          "conversion_rate": 0.333,
+          "note": "$50/month for $150 in credits"
+        }
+      ]
+    },
+    "qwen": {
+      "avg_input": 2.0,
+      "avg_output": 6.0,
+      "currency": "USD",
+      "subscription_plans": [
+        {
+          "id": "payg",
+          "name": "Pay-as-you-go",
+          "cost_usd": 0.0,
+          "credits_tokens": 0,
+          "conversion_rate": 1.0,
+          "note": "No subscription"
+        },
+        {
+          "id": "basic",
+          "name": "Basic",
+          "cost_usd": 48.0,
+          "credits_tokens": 200000,
+          "conversion_rate": 0.00024,
+          "note": "$48/month for 200k tokens"
+        }
+      ]
+    },
     "kimi": { "avg_input": 4.0, "avg_output": 12.0, "currency": "USD" },
     "mimo": { "avg_input": 3.0, "avg_output": 9.0, "currency": "USD" },
     "minimax": { "avg_input": 2.0, "avg_output": 8.0, "currency": "USD" },

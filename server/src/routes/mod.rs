@@ -5,6 +5,7 @@ pub mod api;
 pub mod cost_intelligence;
 pub mod local_ollama;
 pub mod plan_recommendation;
+pub mod plans;
 pub mod pricing_history;
 pub mod version;
 pub mod web;
@@ -72,6 +73,7 @@ pub fn build_router(state: AppState) -> Router {
             "/plan-recommendation",
             get(plan_recommendation::get_plan_recommendation),
         )
+        .route("/plans", get(plans::get_plans))
         .route(
             "/pricing-history",
             get(pricing_history::get_pricing_history),

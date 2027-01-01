@@ -24,6 +24,7 @@ use crate::db::snapshots::{self, Bucket, Snapshot};
 use crate::error::ApiError;
 use crate::model_breakdown::ModelBreakdownItem;
 use crate::poller::{RefreshAllOutcome, RefreshOutcome};
+use crate::pricing;
 use crate::providers::{safe_add, safe_sub, ModelUsage, ProviderKind, QuotaWindow};
 use crate::state::{self, AppState};
 use crate::VERSION;
@@ -160,6 +161,10 @@ pub struct AccountView {
     pub config: Value,
     pub created_at: String,
     pub updated_at: String,
+    pub plan_id: Option<String>,
+    pub conversion_rate: Option<f64>,
+    pub api_conversion_rate: Option<f64>,
+    pub vibe_conversion_rate: Option<f64>,
     pub latest: Option<SnapshotView>,
 }
 
@@ -430,6 +435,10 @@ fn account_view(account: &Account, latest: Option<Snapshot>) -> AccountView {
         config,
         created_at: account.created_at.clone(),
         updated_at: account.updated_at.clone(),
+        plan_id: account.plan_id.clone(),
+        conversion_rate: account.conversion_rate,
+        api_conversion_rate: account.api_conversion_rate,
+        vibe_conversion_rate: account.vibe_conversion_rate,
         latest: latest
             .as_ref()
             .map(|snapshot| SnapshotView::for_provider(snapshot, &provider)),
@@ -492,6 +501,9 @@ pub struct CreateAccountRequest {
     /// Account tag, e.g. `Personal` or `Work`. Defaults to `Personal`.
     #[serde(default)]
     pub tag: Option<String>,
+    /// Subscription plan id from `GET /api/v1/plans`.
+    #[serde(default)]
+    pub plan_id: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -510,6 +522,8 @@ pub struct UpdateAccountRequest {
     pub sort_order: Option<i64>,
     #[serde(default)]
     pub tag: Option<String>,
+    #[serde(default)]
+    pub plan_id: Option<String>,
 }
 
 fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<f64>>, D::Error>
@@ -541,6 +555,20 @@ pub async fn create_account(
         _ => "Personal".to_string(),
     };
     let config_json = config_to_string(body.config_json)?;
+    let plan_id = body
+        .plan_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let (conversion_rate, api_conversion_rate, vibe_conversion_rate) =
+        match plan_id.as_deref() {
+            Some(plan_id) => {
+                let (rate, api_rate, vibe_rate) = resolve_plan_rates(provider.as_str(), plan_id);
+                (Some(rate), api_rate, vibe_rate)
+            }
+            None => (None, None, None),
+        };
 
     let encrypted_secret = state.cipher.encrypt(secret).map_err(|error| {
         ApiError::Internal(anyhow::anyhow!("secret encryption failed: {error}"))
@@ -556,6 +584,10 @@ pub async fn create_account(
             warn_threshold,
             sort_order: body.sort_order.unwrap_or(0),
             tag,
+            plan_id,
+            conversion_rate,
+            api_conversion_rate,
+            vibe_conversion_rate,
         },
     )
     .await?;
@@ -605,6 +637,18 @@ pub async fn update_account(
 
     if let Some(tag) = body.tag {
         changes.tag = Some(validate_tag(&tag)?);
+    }
+
+    if let Some(plan_id) = body.plan_id.as_deref().map(str::trim).filter(|value| !value.is_empty())
+    {
+        let existing = accounts::get(&state.db, &id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        let (rate, api_rate, vibe_rate) = resolve_plan_rates(&existing.provider, plan_id);
+        changes.plan_id = Some(plan_id.to_string());
+        changes.conversion_rate = Some(Some(rate));
+        changes.api_conversion_rate = Some(api_rate);
+        changes.vibe_conversion_rate = Some(vibe_rate);
     }
 
     let updated = accounts::update(&state.db, &id, changes)
@@ -1360,6 +1404,25 @@ fn validate_threshold(value: Option<f64>) -> Result<Option<f64>, ApiError> {
             "warn_threshold must be >= 0".to_string(),
         )),
         other => Ok(other),
+    }
+}
+
+/// Resolves the stored conversion rates for a selected plan.
+///
+/// Unknown plans (or providers without a plan catalog) fall back to a 1.0
+/// conversion rate so older clients sending an arbitrary `plan_id` keep
+/// working with raw balance semantics.
+fn resolve_plan_rates(
+    provider: &str,
+    plan_id: &str,
+) -> (f64, Option<f64>, Option<f64>) {
+    match pricing::find_subscription_plan(provider, plan_id) {
+        Some(plan) => (
+            plan.conversion_rate,
+            plan.api_conversion_rate,
+            plan.vibe_conversion_rate,
+        ),
+        None => (1.0, None, None),
     }
 }
 

@@ -773,6 +773,10 @@ p {
   max-width: 160px;
 }
 
+#account-plan-field {
+  margin-top: 0.5rem;
+}
+
 input,
 select,
 textarea {

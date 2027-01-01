@@ -519,6 +519,10 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
             warn_threshold: Some(50.0),
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -534,6 +538,10 @@ async fn legacy_ollama_windows_are_exposed_and_drive_warnings() {
             warn_threshold: Some(10.0),
             sort_order: 1,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -657,6 +665,10 @@ async fn summary_aggregates_provider_usage_24h_usd() {
         warn_threshold: None,
         tag: "Personal".to_string(),
         sort_order,
+        plan_id: None,
+        conversion_rate: None,
+        api_conversion_rate: None,
+        vibe_conversion_rate: None,
     };
     let deepseek = accounts::create(&test.db, new_account("DeepSeek", "deepseek", 0))
         .await
@@ -740,6 +752,10 @@ async fn kimi_prepaid_snapshot_has_no_windows_and_warns_on_low_balance() {
             warn_threshold: Some(10.0),
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -844,6 +860,10 @@ async fn prepaid_providers_report_balances_without_windows() {
                 warn_threshold: Some(100.0),
                 sort_order: index as i64,
                 tag: "Personal".to_string(),
+                plan_id: None,
+                conversion_rate: None,
+                api_conversion_rate: None,
+                vibe_conversion_rate: None,
             },
         )
         .await
@@ -931,6 +951,10 @@ async fn minimax_token_plan_windows_are_exposed_and_deduplicated() {
             warn_threshold: Some(50.0),
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -1017,6 +1041,10 @@ async fn history_ranges_use_hour_and_six_hour_buckets() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

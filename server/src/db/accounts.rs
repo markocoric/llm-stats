@@ -7,7 +7,8 @@ use uuid::Uuid;
 use super::{now_rfc3339, Database, DbError};
 
 const ACCOUNT_COLUMNS: &str = "id, label, provider, encrypted_secret, config_json, \
-     warn_threshold, enabled, sort_order, created_at, updated_at, COALESCE(tag, 'Personal') AS tag";
+     warn_threshold, enabled, sort_order, created_at, updated_at, COALESCE(tag, 'Personal') AS tag, \
+     plan_id, conversion_rate, api_conversion_rate, vibe_conversion_rate";
 
 /// Hard cap on stored accounts. Bounds database growth and the number of
 /// provider calls / CLI processes a single deployment can spawn.
@@ -30,6 +31,14 @@ pub struct Account {
     pub created_at: String,
     pub updated_at: String,
     pub tag: String,
+    /// Selected subscription plan id (e.g. `payg`, `starter`).
+    pub plan_id: Option<String>,
+    /// USD spend implied by one USD of remaining balance (`cost / credits`).
+    pub conversion_rate: Option<f64>,
+    /// Mistral API credit conversion factor.
+    pub api_conversion_rate: Option<f64>,
+    /// Mistral Vibe credit conversion factor.
+    pub vibe_conversion_rate: Option<f64>,
 }
 
 impl Account {
@@ -50,6 +59,14 @@ pub struct NewAccount {
     pub sort_order: i64,
     /// Account tag, e.g. `Personal` or `Work`.
     pub tag: String,
+    /// Selected subscription plan id, if any.
+    pub plan_id: Option<String>,
+    /// Conversion rate resolved from the plan catalog.
+    pub conversion_rate: Option<f64>,
+    /// Mistral API credit conversion factor.
+    pub api_conversion_rate: Option<f64>,
+    /// Mistral Vibe credit conversion factor.
+    pub vibe_conversion_rate: Option<f64>,
 }
 
 /// Mutable fields for an account update. `None` means "leave unchanged";
@@ -63,6 +80,10 @@ pub struct AccountChanges {
     pub enabled: Option<bool>,
     pub sort_order: Option<i64>,
     pub tag: Option<String>,
+    pub plan_id: Option<String>,
+    pub conversion_rate: Option<Option<f64>>,
+    pub api_conversion_rate: Option<Option<f64>>,
+    pub vibe_conversion_rate: Option<Option<f64>>,
 }
 
 pub async fn list(db: &Database, enabled_only: bool) -> Result<Vec<Account>, DbError> {
@@ -106,6 +127,10 @@ pub async fn create(db: &Database, new: NewAccount) -> Result<Account, DbError> 
         created_at: now.clone(),
         updated_at: now,
         tag: new.tag,
+        plan_id: new.plan_id,
+        conversion_rate: new.conversion_rate,
+        api_conversion_rate: new.api_conversion_rate,
+        vibe_conversion_rate: new.vibe_conversion_rate,
     };
 
     // Atomic conditional insert: the count check and the insert happen in a
@@ -114,8 +139,9 @@ pub async fn create(db: &Database, new: NewAccount) -> Result<Account, DbError> 
         .conn()
         .execute(
             "INSERT INTO accounts \
-             (id, label, provider, encrypted_secret, config_json, warn_threshold, enabled, sort_order, created_at, updated_at, tag) \
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? \
+             (id, label, provider, encrypted_secret, config_json, warn_threshold, enabled, sort_order, created_at, updated_at, tag, \
+              plan_id, conversion_rate, api_conversion_rate, vibe_conversion_rate) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? \
              WHERE (SELECT COUNT(*) FROM accounts) < ?",
             params![
                 account.id.clone(),
@@ -129,6 +155,10 @@ pub async fn create(db: &Database, new: NewAccount) -> Result<Account, DbError> 
                 account.created_at.clone(),
                 account.updated_at.clone(),
                 account.tag.clone(),
+                account.plan_id.clone(),
+                account.conversion_rate,
+                account.api_conversion_rate,
+                account.vibe_conversion_rate,
                 MAX_ACCOUNTS,
             ],
         )
@@ -172,12 +202,26 @@ pub async fn update(
     if let Some(tag) = changes.tag {
         account.tag = tag;
     }
+    if let Some(plan_id) = changes.plan_id {
+        account.plan_id = Some(plan_id);
+    }
+    if let Some(rate) = changes.conversion_rate {
+        account.conversion_rate = rate;
+    }
+    if let Some(rate) = changes.api_conversion_rate {
+        account.api_conversion_rate = rate;
+    }
+    if let Some(rate) = changes.vibe_conversion_rate {
+        account.vibe_conversion_rate = rate;
+    }
     account.updated_at = now_rfc3339();
 
     db.conn()
         .execute(
             "UPDATE accounts SET label = ?, encrypted_secret = ?, config_json = ?, \
-             warn_threshold = ?, enabled = ?, sort_order = ?, updated_at = ?, tag = ? WHERE id = ?",
+             warn_threshold = ?, enabled = ?, sort_order = ?, updated_at = ?, tag = ?, \
+             plan_id = ?, conversion_rate = ?, api_conversion_rate = ?, vibe_conversion_rate = ? \
+             WHERE id = ?",
             params![
                 account.label.clone(),
                 account.encrypted_secret.clone(),
@@ -187,6 +231,10 @@ pub async fn update(
                 account.sort_order,
                 account.updated_at.clone(),
                 account.tag.clone(),
+                account.plan_id.clone(),
+                account.conversion_rate,
+                account.api_conversion_rate,
+                account.vibe_conversion_rate,
                 account.id.clone(),
             ],
         )
@@ -246,5 +294,9 @@ fn row_to_account(row: &libsql::Row) -> Result<Account, DbError> {
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
         tag: row.get(10)?,
+        plan_id: row.get(11)?,
+        conversion_rate: row.get(12)?,
+        api_conversion_rate: row.get(13)?,
+        vibe_conversion_rate: row.get(14)?,
     })
 }

@@ -178,6 +178,10 @@ async fn history_endpoint_returns_usage_analytics() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -250,6 +254,10 @@ async fn analytics_endpoint_aggregates_daily_usage_for_7d() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -264,6 +272,10 @@ async fn analytics_endpoint_aggregates_daily_usage_for_7d() {
             warn_threshold: None,
             sort_order: 1,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -414,6 +426,10 @@ async fn analytics_endpoint_reports_input_output_token_split() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -469,6 +485,10 @@ async fn analytics_endpoint_prefers_total_usage_over_max() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await
@@ -524,6 +544,10 @@ async fn analytics_endpoint_returns_per_quota_breakdown() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

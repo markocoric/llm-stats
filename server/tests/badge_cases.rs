@@ -150,6 +150,10 @@ impl From<AccountFixture> for AccountView {
             config: Value::Null,
             created_at: String::new(),
             updated_at: String::new(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
             latest: account.latest.map(SnapshotView::from),
         }
     }
@@ -283,6 +287,10 @@ async fn summary_endpoint_computes_badge_text_from_query_preferences() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await

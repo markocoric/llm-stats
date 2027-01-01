@@ -43,6 +43,10 @@ async fn account_creation_is_capped_atomically() {
             warn_threshold: None,
             sort_order: 0,
             tag: "Personal".to_string(),
+            plan_id: None,
+            conversion_rate: None,
+            api_conversion_rate: None,
+            vibe_conversion_rate: None,
         },
     )
     .await;
@@ -326,6 +330,10 @@ async fn concurrent_account_creation_never_exceeds_cap() {
                     warn_threshold: None,
                     sort_order: index as i64,
                     tag: "Personal".to_string(),
+                    plan_id: None,
+                    conversion_rate: None,
+                    api_conversion_rate: None,
+                    vibe_conversion_rate: None,
                 },
             )
             .await
