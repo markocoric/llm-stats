@@ -1029,6 +1029,12 @@ textarea:focus {
   color: var(--text);
 }
 
+.stat-breakdown {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .analytics-card {
   display: grid;
   gap: 0.9rem;

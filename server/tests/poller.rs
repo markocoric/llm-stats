@@ -155,6 +155,62 @@ async fn test_increment_total_usage_keeps_quota_types_separate() {
     assert_eq!(vibe.total_usage_usd, 4.0);
 }
 
+#[tokio::test]
+async fn test_upsert_daily_usage_accumulates_token_split_and_derives_total() {
+    let test_db = test_db().await;
+    let account = create_account(&test_db.db, "Split Account").await;
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+
+    daily_usage::upsert_daily_usage_for_date(
+        &test_db.db,
+        &account.id,
+        "openai",
+        &today,
+        Some(1.0),
+        None,
+        Some(100),
+        Some(50),
+    )
+    .await
+    .expect("first split upsert");
+    daily_usage::upsert_daily_usage_for_date(
+        &test_db.db,
+        &account.id,
+        "openai",
+        &today,
+        Some(2.0),
+        None,
+        Some(10),
+        Some(5),
+    )
+    .await
+    .expect("second split upsert");
+
+    let records = daily_usage::get_daily_usage(&test_db.db, &account.id, &today, &today)
+        .await
+        .expect("load daily usage");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].input_tokens, 110);
+    assert_eq!(records[0].output_tokens, 55);
+    assert_eq!(records[0].effective_tokens(), 150);
+
+    daily_usage::update_daily_usage_split_for_date(
+        &test_db.db,
+        &account.id,
+        "openai",
+        &today,
+        200,
+        75,
+    )
+    .await
+    .expect("update split");
+    let records = daily_usage::get_daily_usage(&test_db.db, &account.id, &today, &today)
+        .await
+        .expect("reload daily usage");
+    assert_eq!(records[0].input_tokens, 200);
+    assert_eq!(records[0].output_tokens, 75);
+}
+
 #[test]
 fn test_quota_usage_deltas_track_each_mistral_budget_independently() {
     let previous = r#"{

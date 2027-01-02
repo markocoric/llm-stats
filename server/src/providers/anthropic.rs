@@ -25,11 +25,13 @@ use chrono::{DateTime, Datelike, SecondsFormat, TimeZone, Utc};
 use serde_json::{Map, Value};
 
 use super::{
-    as_amount, safe_sub, sanitize_error_text, ModelUsage, NormalizedSnapshot, ProviderError, Unit,
+    as_amount, extract_token_split, safe_sub, sanitize_error_text, ModelUsage, NormalizedSnapshot,
+    ProviderError, Unit,
 };
 
 const BASE_URL: &str = "https://api.anthropic.com";
 const COST_REPORT_PATH: &str = "/v1/organizations/cost_report";
+const USAGE_REPORT_PATH: &str = "/v1/organizations/usage_report/messages";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_PAGES: usize = 20;
 
@@ -148,6 +150,115 @@ fn build_cost_url(
     Ok(url.into())
 }
 
+fn build_usage_report_url(
+    base_url: &str,
+    starting_at: &str,
+    ending_at: &str,
+    next_page: Option<&str>,
+) -> Result<String, ProviderError> {
+    let mut url = reqwest::Url::parse(&format!("{base_url}{USAGE_REPORT_PATH}"))
+        .map_err(|err| ProviderError::Config(format!("invalid Anthropic usage URL: {err}")))?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("starting_at", starting_at);
+        pairs.append_pair("ending_at", ending_at);
+        pairs.append_pair("bucket_width", "1d");
+        pairs.append_pair("limit", "31");
+        if let Some(page) = next_page {
+            pairs.append_pair("page", page);
+        }
+    }
+    Ok(url.into())
+}
+
+/// Best-effort fetch of today's input/output tokens from the usage report.
+///
+/// The cost report only exposes billed USD amounts, so token counts come from
+/// the sibling messages usage report. A failure here never hides a valid cost
+/// reading.
+async fn fetch_today_tokens(
+    client: &reqwest::Client,
+    base_url: &str,
+    token: &str,
+    cfg: &AnthropicConfig,
+    starting_at: &str,
+    ending_at: &str,
+    today_start: DateTime<Utc>,
+) -> Result<Option<(Option<i64>, Option<i64>)>, ProviderError> {
+    let mut total_input: Option<i64> = None;
+    let mut total_output: Option<i64> = None;
+    let mut next_page: Option<String> = None;
+
+    for _ in 0..MAX_PAGES {
+        let url = build_usage_report_url(base_url, starting_at, ending_at, next_page.as_deref())?;
+        let page = get_anthropic_json(client, &url, token).await?;
+
+        let Some(buckets) = page.get("data").and_then(Value::as_array) else {
+            let split = extract_token_split(&page);
+            if split.0.is_some() || split.1.is_some() {
+                return Ok(Some(split));
+            }
+            return Ok(None);
+        };
+
+        for bucket in buckets {
+            let is_today = bucket
+                .get("starting_at")
+                .and_then(Value::as_str)
+                .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+                .is_some_and(|dt| dt.with_timezone(&Utc) >= today_start);
+            if !is_today {
+                continue;
+            }
+            let Some(results) = bucket.get("results").and_then(Value::as_array) else {
+                continue;
+            };
+            for result in results {
+                if let Some(filter_ws) = cfg.workspace_id.as_deref() {
+                    let row_ws = result
+                        .get("workspace_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if row_ws != filter_ws {
+                        continue;
+                    }
+                }
+                let (input, output) = extract_token_split(result);
+                if let Some(value) = input {
+                    total_input = Some(total_input.unwrap_or(0).saturating_add(value));
+                }
+                if let Some(value) = output {
+                    total_output = Some(total_output.unwrap_or(0).saturating_add(value));
+                }
+            }
+        }
+
+        let has_more = page
+            .get("has_more")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let cursor = page
+            .get("next_page")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if has_more {
+            if let Some(c) = cursor {
+                next_page = Some(c);
+                continue;
+            }
+        }
+        break;
+    }
+
+    if total_input.is_none() && total_output.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some((total_input, total_output)))
+    }
+}
+
 async fn get_anthropic_json(
     client: &reqwest::Client,
     url: &str,
@@ -249,7 +360,31 @@ async fn fetch_with_base(
         break;
     }
 
-    normalize_buckets(&all_buckets, cfg, bounds.next_start, bounds.today_start)
+    let token_split = match fetch_today_tokens(
+        client,
+        base_url,
+        token,
+        cfg,
+        &starting_at,
+        &ending_at,
+        bounds.today_start,
+    )
+    .await
+    {
+        Ok(split) => split,
+        Err(error) => {
+            tracing::debug!(%error, provider = "anthropic", "usage report endpoint failed");
+            None
+        }
+    };
+
+    normalize_buckets(
+        &all_buckets,
+        cfg,
+        bounds.next_start,
+        bounds.today_start,
+        token_split,
+    )
 }
 
 fn normalize_buckets(
@@ -257,6 +392,7 @@ fn normalize_buckets(
     cfg: &AnthropicConfig,
     next_month_start: DateTime<Utc>,
     today_start: DateTime<Utc>,
+    token_split: Option<(Option<i64>, Option<i64>)>,
 ) -> Result<NormalizedSnapshot, ProviderError> {
     let mut total_usd = 0.0_f64;
     let mut today_usd = 0.0_f64;
@@ -347,6 +483,24 @@ fn normalize_buckets(
     raw.insert("today_usd".to_string(), Value::from(today_usd));
     raw.insert(MODELS_KEY.to_string(), Value::Object(models_json));
 
+    let (input_tokens, output_tokens) = token_split.unwrap_or((None, None));
+    let usage_24h_tokens = match (input_tokens, output_tokens) {
+        (Some(input), Some(output)) => input.checked_add(output).filter(|total| *total >= 0),
+        (Some(input), None) => Some(input),
+        (None, Some(output)) => Some(output),
+        (None, None) => None,
+    };
+    if input_tokens.is_some() || output_tokens.is_some() {
+        let mut usage = Map::new();
+        if let Some(input) = input_tokens {
+            usage.insert("input_tokens".to_string(), Value::from(input));
+        }
+        if let Some(output) = output_tokens {
+            usage.insert("output_tokens".to_string(), Value::from(output));
+        }
+        raw.insert("llm_stats_usage".to_string(), Value::Object(usage));
+    }
+
     Ok(NormalizedSnapshot {
         unit: Unit::Usd,
         remaining,
@@ -356,9 +510,9 @@ fn normalize_buckets(
         secondary_label: None,
         reset_at: Some(next_month_start.to_rfc3339_opts(SecondsFormat::Secs, true)),
         usage_24h_usd: Some(today_usd),
-        usage_24h_tokens: None,
-        input_tokens: None,
-        output_tokens: None,
+        usage_24h_tokens,
+        input_tokens,
+        output_tokens,
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
@@ -402,7 +556,7 @@ mod tests {
             monthly_budget: Some(50.0),
             workspace_id: None,
         };
-        let snap = normalize_buckets(buckets, &cfg, next_month, today).expect("normalize ok");
+        let snap = normalize_buckets(buckets, &cfg, next_month, today, None).expect("normalize ok");
 
         // 1234.50 cents + 250.00 cents = 1484.50 cents = $14.845
         assert_eq!(snap.unit, Unit::Usd);
@@ -426,7 +580,7 @@ mod tests {
             monthly_budget: None,
             workspace_id: Some("ws_other".to_string()),
         };
-        let snap = normalize_buckets(buckets, &cfg, next_month, today).expect("filtered ok");
+        let snap = normalize_buckets(buckets, &cfg, next_month, today, None).expect("filtered ok");
         assert_eq!(snap.used, Some(0.0));
         assert_eq!(snap.remaining, None);
     }
@@ -499,6 +653,73 @@ mod tests {
         .await
         .expect_err("403 must map to Config");
         assert!(matches!(err, ProviderError::Config(_)));
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn fetch_merges_today_usage_report_token_split() {
+        use axum::{routing::get, Router};
+        use serde_json::json;
+
+        let app = Router::new()
+            .route(COST_REPORT_PATH, get(|| async { FIXTURE }))
+            .route(
+                USAGE_REPORT_PATH,
+                get(|| async {
+                    json!({
+                        "data": [
+                            {
+                                "starting_at": "2026-12-31T00:00:00Z",
+                                "ending_at": "2027-01-01T00:00:00Z",
+                                "results": [{
+                                    "uncached_input_tokens": 200,
+                                    "cache_creation_input_tokens": 10,
+                                    "cache_read_input_tokens": 20,
+                                    "output_tokens": 80,
+                                    "workspace_id": "ws_redacted"
+                                }]
+                            },
+                            {
+                                "starting_at": "2026-12-01T00:00:00Z",
+                                "ending_at": "2026-12-02T00:00:00Z",
+                                "results": [{
+                                    "uncached_input_tokens": 999,
+                                    "output_tokens": 999,
+                                    "workspace_id": "ws_redacted"
+                                }]
+                            }
+                        ],
+                        "has_more": false
+                    })
+                    .to_string()
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+        let cfg = AnthropicConfig::default();
+        let snap = fetch_with_base(
+            &client,
+            &format!("http://{addr}"),
+            "sk-ant-admin-test",
+            &cfg,
+            now,
+        )
+        .await
+        .expect("fetch ok");
+        assert_eq!(snap.input_tokens, Some(230));
+        assert_eq!(snap.output_tokens, Some(80));
+        assert_eq!(snap.usage_24h_tokens, Some(310));
+        assert_eq!(snap.raw_json["llm_stats_usage"]["output_tokens"], 80);
 
         server.abort();
     }

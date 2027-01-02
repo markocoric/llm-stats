@@ -315,6 +315,103 @@ pub fn model_usage(kind: ProviderKind, raw_json: &str) -> Vec<ModelUsage> {
     }
 }
 
+/// Reads a non-negative integer token count from a JSON value.
+///
+/// Providers mix numeric and string-encoded counts, so both are accepted and
+/// floats are only used when they are non-negative whole numbers.
+fn token_count(value: &Value) -> Option<i64> {
+    let count = match value {
+        Value::Number(number) => number.as_i64().or_else(|| {
+            number
+                .as_f64()
+                .filter(|candidate| candidate.is_finite() && *candidate >= 0.0)
+                .and_then(|candidate| {
+                    let rounded = candidate.trunc();
+                    (rounded <= i64::MAX as f64).then_some(rounded as i64)
+                })
+        })?,
+        Value::String(text) => text.trim().parse::<i64>().ok()?,
+        _ => return None,
+    };
+    (count >= 0).then_some(count)
+}
+
+fn first_token_count(object: &Value, keys: &[&str]) -> Option<i64> {
+    keys.iter()
+        .find_map(|key| object.get(*key).and_then(token_count))
+}
+
+/// Extracts the input/output token split from a JSON object.
+///
+/// Explicit totals win (`input_tokens`, `prompt_tokens`, `output_tokens`,
+/// `completion_tokens`). Anthropic-style usage rows expose only the input
+/// components, so those are summed when no total is present.
+pub fn extract_token_split(value: &Value) -> (Option<i64>, Option<i64>) {
+    let input = first_token_count(
+        value,
+        &[
+            "input_tokens",
+            "prompt_tokens",
+            "inputTokens",
+            "promptTokens",
+        ],
+    )
+    .or_else(|| {
+        let mut found = false;
+        let mut total = 0i64;
+        for key in [
+            "uncached_input_tokens",
+            "cache_creation_input_tokens",
+            "cache_read_input_tokens",
+        ] {
+            if let Some(part) = value.get(key).and_then(token_count) {
+                found = true;
+                total = total.saturating_add(part);
+            }
+        }
+        found.then_some(total)
+    });
+
+    let output = first_token_count(
+        value,
+        &[
+            "output_tokens",
+            "completion_tokens",
+            "outputTokens",
+            "completionTokens",
+        ],
+    );
+
+    (input, output)
+}
+
+/// Extracts the token split from a stored raw provider payload.
+///
+/// Checks the provider-specific wrapper first (Ollama's `usage.totals`, the
+/// `llm_stats_usage` block written by the cost-report adapters), then generic
+/// `usage` / top-level shapes. Returns `(None, None)` when no split exists.
+pub fn token_split(raw: &Value) -> (Option<i64>, Option<i64>) {
+    let candidates = [
+        raw.get("llm_stats_usage"),
+        raw.pointer("/usage/totals"),
+        raw.pointer("/totals"),
+        raw.get("usage"),
+        raw.pointer("/data"),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        if candidate.is_object() {
+            let split = extract_token_split(candidate);
+            if split.0.is_some() || split.1.is_some() {
+                return split;
+            }
+        }
+    }
+    if raw.is_object() {
+        return extract_token_split(raw);
+    }
+    (None, None)
+}
+
 /// Extracts every quota window from a stored raw provider payload.
 ///
 /// Failures are intentionally non-fatal: the primary snapshot remains usable
@@ -1298,5 +1395,36 @@ mod tests {
     fn used_is_clamped_when_remaining_exceeds_limit() {
         assert_eq!(used_from_limit(100.0, 120.0), Some(0.0));
         assert_eq!(used_from_limit(100.0, 40.0), Some(60.0));
+    }
+
+    #[test]
+    fn token_split_reads_generic_and_provider_shapes() {
+        let generic = serde_json::json!({
+            "usage": { "prompt_tokens": 120, "completion_tokens": 30 }
+        });
+        assert_eq!(token_split(&generic), (Some(120), Some(30)));
+
+        let ollama = serde_json::json!({
+            "usage": { "totals": { "input_tokens": 106000, "output_tokens": 13600 } }
+        });
+        assert_eq!(token_split(&ollama), (Some(106_000), Some(13_600)));
+
+        let anthropic = serde_json::json!({
+            "uncached_input_tokens": 100,
+            "cache_creation_input_tokens": 10,
+            "cache_read_input_tokens": 5,
+            "output_tokens": 40
+        });
+        assert_eq!(extract_token_split(&anthropic), (Some(115), Some(40)));
+
+        let stored = serde_json::json!({
+            "llm_stats_usage": { "input_tokens": 10, "output_tokens": 20 }
+        });
+        assert_eq!(token_split(&stored), (Some(10), Some(20)));
+
+        assert_eq!(
+            token_split(&serde_json::json!({ "total_usd": 1.0 })),
+            (None, None)
+        );
     }
 }

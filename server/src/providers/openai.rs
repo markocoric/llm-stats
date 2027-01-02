@@ -20,12 +20,13 @@ use chrono::{DateTime, Datelike, SecondsFormat, TimeZone, Utc};
 use serde_json::{Map, Value};
 
 use super::{
-    as_amount, get_json_keep_forbidden, safe_sub, ModelUsage, NormalizedSnapshot, ProviderError,
-    Unit,
+    as_amount, extract_token_split, get_json_keep_forbidden, safe_sub, ModelUsage,
+    NormalizedSnapshot, ProviderError, Unit,
 };
 
 const BASE_URL: &str = "https://api.openai.com";
 const COSTS_PATH: &str = "/v1/organization/costs";
+const USAGE_PATH: &str = "/v1/organization/usage/completions";
 const MAX_PAGES: usize = 20;
 
 const PRODUCT_KEY: &str = "llm_stats_product";
@@ -148,6 +149,118 @@ fn build_costs_url(
     Ok(url.into())
 }
 
+fn build_usage_url(
+    base_url: &str,
+    start_time: i64,
+    end_time: i64,
+    cfg: &OpenAiConfig,
+    next_page: Option<&str>,
+) -> Result<String, ProviderError> {
+    let mut url = reqwest::Url::parse(&format!("{base_url}{USAGE_PATH}"))
+        .map_err(|err| ProviderError::Config(format!("invalid OpenAI usage URL: {err}")))?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("start_time", &start_time.to_string());
+        pairs.append_pair("end_time", &end_time.to_string());
+        pairs.append_pair("bucket_width", "1d");
+        pairs.append_pair("limit", "31");
+        if let Some(project_id) = cfg.project_id.as_deref() {
+            pairs.append_pair("project_ids", project_id);
+        }
+        if let Some(api_key_id) = cfg.api_key_id.as_deref() {
+            pairs.append_pair("api_key_ids", api_key_id);
+        }
+        if let Some(page) = next_page {
+            pairs.append_pair("page", page);
+        }
+    }
+    Ok(url.into())
+}
+
+/// Best-effort fetch of today's token split from the organization usage API.
+///
+/// The costs endpoint only exposes billed USD amounts, so token counts come
+/// from the sibling usage endpoint. A failure here never hides a valid costs
+/// reading.
+async fn fetch_today_tokens(
+    client: &reqwest::Client,
+    base_url: &str,
+    token: &str,
+    cfg: &OpenAiConfig,
+    month_start: i64,
+    next_month_start: i64,
+    today_start: i64,
+) -> Result<Option<(Option<i64>, Option<i64>)>, ProviderError> {
+    let mut total_input: Option<i64> = None;
+    let mut total_output: Option<i64> = None;
+    let mut next_page: Option<String> = None;
+
+    for _ in 0..MAX_PAGES {
+        let url = build_usage_url(
+            base_url,
+            month_start,
+            next_month_start,
+            cfg,
+            next_page.as_deref(),
+        )?;
+        let page = get_json_keep_forbidden(client, &url, token).await?;
+
+        let Some(buckets) = page.get("data").and_then(Value::as_array) else {
+            let split = extract_token_split(&page);
+            if split.0.is_some() || split.1.is_some() {
+                return Ok(Some(split));
+            }
+            return Ok(None);
+        };
+
+        for bucket in buckets {
+            let bucket_start = bucket
+                .get("start_time")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            if bucket_start < today_start {
+                continue;
+            }
+            let Some(results) = bucket.get("results").and_then(Value::as_array) else {
+                continue;
+            };
+            for result in results {
+                let (input, output) = extract_token_split(result);
+                if let Some(value) = input {
+                    total_input = Some(total_input.unwrap_or(0).saturating_add(value));
+                }
+                if let Some(value) = output {
+                    total_output = Some(total_output.unwrap_or(0).saturating_add(value));
+                }
+            }
+        }
+
+        let has_more = page
+            .get("has_more")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let cursor = page
+            .get("next_page")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if has_more {
+            if let Some(c) = cursor {
+                next_page = Some(c);
+                continue;
+            }
+        }
+        break;
+    }
+
+    if total_input.is_none() && total_output.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some((total_input, total_output)))
+    }
+}
+
 pub async fn fetch(
     client: &reqwest::Client,
     secret: &str,
@@ -210,11 +323,30 @@ async fn fetch_with_base(
         break;
     }
 
+    let token_split = match fetch_today_tokens(
+        client,
+        base_url,
+        token,
+        cfg,
+        month_start,
+        next_month_start,
+        today_start,
+    )
+    .await
+    {
+        Ok(split) => split,
+        Err(error) => {
+            tracing::debug!(%error, provider = "openai", "usage endpoint failed");
+            None
+        }
+    };
+
     normalize_buckets(
         &all_buckets,
         cfg.monthly_budget,
         next_month_start,
         today_start,
+        token_split,
     )
 }
 
@@ -223,6 +355,7 @@ fn normalize_buckets(
     monthly_budget: Option<f64>,
     next_month_start: i64,
     today_start: i64,
+    token_split: Option<(Option<i64>, Option<i64>)>,
 ) -> Result<NormalizedSnapshot, ProviderError> {
     let mut total_usd = 0.0_f64;
     let mut today_usd = 0.0_f64;
@@ -303,6 +436,24 @@ fn normalize_buckets(
     raw.insert("today_usd".to_string(), Value::from(today_usd));
     raw.insert(LINE_ITEMS_KEY.to_string(), Value::Object(line_items_json));
 
+    let (input_tokens, output_tokens) = token_split.unwrap_or((None, None));
+    let usage_24h_tokens = match (input_tokens, output_tokens) {
+        (Some(input), Some(output)) => input.checked_add(output).filter(|total| *total >= 0),
+        (Some(input), None) => Some(input),
+        (None, Some(output)) => Some(output),
+        (None, None) => None,
+    };
+    if input_tokens.is_some() || output_tokens.is_some() {
+        let mut usage = Map::new();
+        if let Some(input) = input_tokens {
+            usage.insert("input_tokens".to_string(), Value::from(input));
+        }
+        if let Some(output) = output_tokens {
+            usage.insert("output_tokens".to_string(), Value::from(output));
+        }
+        raw.insert("llm_stats_usage".to_string(), Value::Object(usage));
+    }
+
     Ok(NormalizedSnapshot {
         unit: Unit::Usd,
         remaining,
@@ -312,9 +463,9 @@ fn normalize_buckets(
         secondary_label: None,
         reset_at,
         usage_24h_usd: Some(today_usd),
-        usage_24h_tokens: None,
-        input_tokens: None,
-        output_tokens: None,
+        usage_24h_tokens,
+        input_tokens,
+        output_tokens,
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
@@ -353,7 +504,7 @@ mod tests {
         let buckets = page["data"].as_array().expect("data array");
 
         // 2026-12-31T00:00:00Z = 1798675200, 2027-01-01T00:00:00Z = 1798761600
-        let snap = normalize_buckets(buckets, None, 1_798_761_600, 1_798_675_200)
+        let snap = normalize_buckets(buckets, None, 1_798_761_600, 1_798_675_200, None)
             .expect("spend-only snapshot");
         assert_eq!(snap.unit, Unit::Usd);
         assert_eq!(snap.remaining, None);
@@ -366,7 +517,7 @@ mod tests {
         let breakdown = model_usage(&snap.raw_json);
         assert_eq!(breakdown.len(), 3);
 
-        let budgeted = normalize_buckets(buckets, Some(50.0), 1_798_761_600, 1_798_675_200)
+        let budgeted = normalize_buckets(buckets, Some(50.0), 1_798_761_600, 1_798_675_200, None)
             .expect("budgeted snapshot");
         assert_eq!(budgeted.limit_total, Some(50.0));
         assert_eq!(budgeted.remaining, Some(47.6));
@@ -379,7 +530,7 @@ mod tests {
             "results": [{ "amount": { "value": 1.0, "currency": "eur" } }]
         })];
         assert!(matches!(
-            normalize_buckets(&buckets, None, 1_798_761_600, 1_798_675_200),
+            normalize_buckets(&buckets, None, 1_798_761_600, 1_798_675_200, None),
             Err(ProviderError::InvalidResponse(_))
         ));
 
@@ -465,6 +616,84 @@ mod tests {
         .await
         .expect_err("403 must map to Config");
         assert!(matches!(err, ProviderError::Config(_)));
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn fetch_merges_today_usage_endpoint_token_split() {
+        use axum::{routing::get, Router};
+        use serde_json::json;
+
+        let app = Router::new()
+            .route(
+                COSTS_PATH,
+                get(|| async {
+                    json!({
+                        "object": "page",
+                        "data": [{
+                            "start_time": 1798675200,
+                            "results": [{
+                                "amount": { "value": 1.0, "currency": "usd" },
+                                "line_item": "gpt-4o"
+                            }]
+                        }],
+                        "has_more": false
+                    })
+                    .to_string()
+                }),
+            )
+            .route(
+                USAGE_PATH,
+                get(|| async {
+                    json!({
+                        "object": "page",
+                        "data": [
+                            {
+                                "start_time": 1798675200,
+                                "results": [{
+                                    "input_tokens": 300,
+                                    "output_tokens": 120
+                                }]
+                            },
+                            {
+                                "start_time": 1796083200,
+                                "results": [{
+                                    "input_tokens": 999,
+                                    "output_tokens": 999
+                                }]
+                            }
+                        ],
+                        "has_more": false
+                    })
+                    .to_string()
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+        let cfg = OpenAiConfig::default();
+        let snap = fetch_with_base(
+            &client,
+            &format!("http://{addr}"),
+            "sk-admin-test",
+            &cfg,
+            now,
+        )
+        .await
+        .expect("fetch ok");
+        assert_eq!(snap.input_tokens, Some(300));
+        assert_eq!(snap.output_tokens, Some(120));
+        assert_eq!(snap.usage_24h_tokens, Some(420));
+        assert_eq!(snap.raw_json["llm_stats_usage"]["input_tokens"], 300);
 
         server.abort();
     }

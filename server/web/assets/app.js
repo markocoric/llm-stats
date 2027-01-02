@@ -1455,6 +1455,7 @@
       $('#daily-spend-chart').hidden = true;
       $('#total-spend-value').textContent = '—';
       $('#total-tokens-value').textContent = '—';
+      $('#total-tokens-breakdown').textContent = '—';
       $('#provider-list').replaceChildren();
       const empty = $('#analytics-empty');
       empty.textContent = `Could not load analytics: ${error.message}`;
@@ -1484,6 +1485,14 @@
     const totalTokensEl = $('#total-tokens-value');
     totalTokensEl.textContent = tokensEstimated ? `≈ ${totalTokensText}` : totalTokensText;
     totalTokensEl.title = tokensEstimated ? 'Estimated from USD spend' : '';
+
+    const inputTokens = Number(data.total_input_tokens);
+    const outputTokens = Number(data.total_output_tokens);
+    const inputTokensText = formatCompact(Number.isFinite(inputTokens) ? inputTokens : 0);
+    const outputTokensText = formatCompact(Number.isFinite(outputTokens) ? outputTokens : 0);
+    const breakdownEl = $('#total-tokens-breakdown');
+    breakdownEl.textContent = `${tokensEstimated ? '≈ ' : ''}Input: ${inputTokensText} · Output: ${outputTokensText}`;
+    breakdownEl.title = tokensEstimated ? 'Estimated from USD spend' : '';
 
     renderDailyChart(Array.isArray(data.daily_data) ? data.daily_data : []);
     renderProviderBreakdown(

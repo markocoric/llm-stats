@@ -15,9 +15,9 @@ Ovaj dokument sadrži predloge za nove funkcionalnosti, rangirane po prioritetu 
 - Android + Web dashboard u paritetu
 
 #### 11. 🎯 Token Analitika (Input vs Output)
-**Status:** 🔄 U implementaciji
+**Status:** ✅ Završeno
 - Parsiranje token podataka iz provider odgovora
-- Razdvajanje input/output gde je dostupno (OpenAI, Anthropic)
+- Razdvajanje input/output gde je dostupno (OpenAI, Anthropic, Ollama)
 - Agregacija u `daily_usage` tabeli
 - Prikaz u Analytics ekranu (tab "Tokens")
 - "Tokens per dollar" metrika

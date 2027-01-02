@@ -36,8 +36,21 @@ async fn main() -> Result<()> {
         let mut daily_totals: BTreeMap<(String, String), f64> = BTreeMap::new();
         let mut daily_tokens: BTreeMap<(String, String), i64> = BTreeMap::new();
         let mut estimated_days: BTreeMap<(String, String), bool> = BTreeMap::new();
+        let mut daily_splits: BTreeMap<String, (i64, i64)> = BTreeMap::new();
 
         for snapshot in snapshots {
+            if snapshot.is_ok() {
+                if let Some(date) = snapshot.fetched_at.get(..10) {
+                    if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&snapshot.raw_json) {
+                        let (input, output) = providers::token_split(&raw);
+                        if input.is_some() || output.is_some() {
+                            let entry = daily_splits.entry(date.to_string()).or_insert((0, 0));
+                            entry.0 = entry.0.max(input.unwrap_or(0).max(0));
+                            entry.1 = entry.1.max(output.unwrap_or(0).max(0));
+                        }
+                    }
+                }
+            }
             let quotas = kind
                 .map(|kind| providers::quota_balances(kind, &snapshot.raw_json))
                 .unwrap_or_default();
@@ -123,6 +136,24 @@ async fn main() -> Result<()> {
             .with_context(|| {
                 format!(
                     "update {quota_type} daily usage for {} on {}",
+                    account.id, date
+                )
+            })?;
+        }
+
+        for (date, (input, output)) in daily_splits {
+            daily_usage::update_daily_usage_split_for_date(
+                &db,
+                &account.id,
+                &account.provider,
+                &date,
+                input,
+                output,
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "update token split daily usage for {} on {}",
                     account.id, date
                 )
             })?;

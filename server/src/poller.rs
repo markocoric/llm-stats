@@ -376,8 +376,17 @@ impl Poller {
                         }
                     }
                 }
+                let split_total = match (normalized.input_tokens, normalized.output_tokens) {
+                    (Some(input), Some(output)) => {
+                        input.checked_add(output).filter(|total| *total >= 0)
+                    }
+                    (Some(input), None) => Some(input.max(0)),
+                    (None, Some(output)) => Some(output.max(0)),
+                    (None, None) => None,
+                };
                 let (aggregate_tokens, aggregate_estimated) = match snapshot.usage_24h_tokens {
                     Some(tokens) => (Some(tokens.max(0)), false),
+                    None if split_total.is_some() => (split_total, false),
                     None => {
                         let estimated = pricing::estimate_tokens_from_usd(
                             &account.provider,

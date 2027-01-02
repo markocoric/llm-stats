@@ -309,14 +309,21 @@ private fun TokenSummary(response: AnalyticsResponse) {
                 fontWeight = FontWeight.Bold,
             )
             Spacer(modifier = Modifier.height(8.dp))
+            val estimatePrefix = if (response.isEstimated) "≈ " else ""
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    text = stringResource(R.string.analytics_input, Format.compactTokens(response.totalInputTokens)),
+                    text = stringResource(
+                        R.string.analytics_input,
+                        estimatePrefix + Format.compactTokens(response.totalInputTokens),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = stringResource(R.string.analytics_output, Format.compactTokens(response.totalOutputTokens)),
+                    text = stringResource(
+                        R.string.analytics_output,
+                        estimatePrefix + Format.compactTokens(response.totalOutputTokens),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

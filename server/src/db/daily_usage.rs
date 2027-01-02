@@ -166,15 +166,21 @@ pub async fn upsert_daily_usage_for_date_with_estimation(
     let usage_usd = usage_24h_usd
         .filter(|value| value.is_finite())
         .unwrap_or(0.0);
-    let usage_tokens = usage_24h_tokens.unwrap_or(0);
     // Providers without an explicit split report the whole total in
     // `output_tokens`, so input + output still equals the total.
     let split_input = input_tokens.unwrap_or(0).max(0);
     let split_output = match (input_tokens, output_tokens) {
         (_, Some(output)) => output.max(0),
         (Some(_), None) => 0,
-        (None, None) => usage_tokens.max(0),
+        (None, None) => usage_24h_tokens.unwrap_or(0).max(0),
     };
+    let derived_total = match (input_tokens, output_tokens) {
+        (Some(input), Some(output)) => input.max(0).checked_add(output.max(0)),
+        (Some(input), None) => Some(input.max(0)),
+        (None, Some(output)) => Some(output.max(0)),
+        (None, None) => None,
+    };
+    let usage_tokens = usage_24h_tokens.unwrap_or(derived_total.unwrap_or(0));
 
     db.conn()
         .execute(
@@ -209,6 +215,34 @@ pub async fn upsert_daily_usage_for_date_with_estimation(
         )
         .await?;
 
+    Ok(())
+}
+
+/// Replaces the input/output split on an existing daily row (used by the
+/// backfill to recover token detail from stored raw snapshots).
+pub async fn update_daily_usage_split_for_date(
+    db: &Database,
+    account_id: &str,
+    provider: &str,
+    date: &str,
+    input_tokens: i64,
+    output_tokens: i64,
+) -> Result<(), DbError> {
+    db.conn()
+        .execute(
+            "UPDATE daily_usage \
+             SET provider = ?, input_tokens = ?, output_tokens = ? \
+             WHERE account_id = ? AND date = ? AND quota_type = ?",
+            params![
+                provider.to_string(),
+                input_tokens.max(0),
+                output_tokens.max(0),
+                account_id.to_string(),
+                date.to_string(),
+                PRIMARY_QUOTA_TYPE.to_string(),
+            ],
+        )
+        .await?;
     Ok(())
 }
 

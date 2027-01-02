@@ -316,6 +316,177 @@ struct ProviderUsage: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// One day of aggregated token and spend data from the analytics endpoint.
+struct DailyDataPoint: Codable, Equatable, Sendable {
+    let date: String
+    let spendUsd: Double
+    let tokens: Int
+    let inputTokens: Int
+    let outputTokens: Int
+    let isEstimated: Bool
+
+    init(
+        date: String,
+        spendUsd: Double,
+        tokens: Int,
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        isEstimated: Bool = false
+    ) {
+        self.date = date
+        self.spendUsd = spendUsd
+        self.tokens = tokens
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.isEstimated = isEstimated
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        date = try container.decodeIfPresent(String.self, forKey: .date) ?? ""
+        spendUsd = try container.decodeIfPresent(Double.self, forKey: .spendUsd) ?? 0
+        tokens = try container.decodeIfPresent(Int.self, forKey: .tokens) ?? 0
+        inputTokens = try container.decodeIfPresent(Int.self, forKey: .inputTokens) ?? 0
+        outputTokens = try container.decodeIfPresent(Int.self, forKey: .outputTokens) ?? 0
+        isEstimated = try container.decodeIfPresent(Bool.self, forKey: .isEstimated) ?? false
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case spendUsd = "spend_usd"
+        case tokens
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case isEstimated = "is_estimated"
+    }
+}
+
+/// One account tag's share of spend.
+struct TagBreakdown: Codable, Equatable, Sendable {
+    let tag: String
+    let spendUsd: Double
+    let percentage: Double
+
+    init(tag: String, spendUsd: Double, percentage: Double) {
+        self.tag = tag
+        self.spendUsd = spendUsd
+        self.percentage = percentage
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case tag
+        case spendUsd = "spend_usd"
+        case percentage
+    }
+}
+
+/// One provider's share of spend in the selected analytics range.
+struct ProviderBreakdown: Codable, Identifiable, Equatable, Sendable {
+    let provider: String
+    let spendUsd: Double
+    let percentage: Double
+    let quotas: [QuotaUsage]
+
+    var id: String { provider }
+
+    init(
+        provider: String,
+        spendUsd: Double,
+        percentage: Double,
+        quotas: [QuotaUsage] = []
+    ) {
+        self.provider = provider
+        self.spendUsd = spendUsd
+        self.percentage = percentage
+        self.quotas = quotas
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try container.decodeIfPresent(String.self, forKey: .provider) ?? ""
+        spendUsd = try container.decodeIfPresent(Double.self, forKey: .spendUsd) ?? 0
+        percentage = try container.decodeIfPresent(Double.self, forKey: .percentage) ?? 0
+        quotas = try container.decodeIfPresent([QuotaUsage].self, forKey: .quotas) ?? []
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case provider
+        case spendUsd = "spend_usd"
+        case percentage
+        case quotas
+    }
+}
+
+/// Mirrors `GET /api/v1/analytics`.
+struct AnalyticsResponse: Codable, Equatable, Sendable {
+    let range: String
+    let totalSpendUsd: Double
+    let totalTokens: Int
+    let totalInputTokens: Int
+    let totalOutputTokens: Int
+    let isEstimated: Bool
+    let tokensPerDollar: Double
+    let dailyData: [DailyDataPoint]
+    let providerBreakdown: [ProviderBreakdown]
+    let providerUsage: [ProviderUsage]
+    let tagBreakdown: [TagBreakdown]
+
+    init(
+        range: String,
+        totalSpendUsd: Double,
+        totalTokens: Int,
+        totalInputTokens: Int = 0,
+        totalOutputTokens: Int = 0,
+        isEstimated: Bool = false,
+        tokensPerDollar: Double = 0,
+        dailyData: [DailyDataPoint] = [],
+        providerBreakdown: [ProviderBreakdown] = [],
+        providerUsage: [ProviderUsage] = [],
+        tagBreakdown: [TagBreakdown] = []
+    ) {
+        self.range = range
+        self.totalSpendUsd = totalSpendUsd
+        self.totalTokens = totalTokens
+        self.totalInputTokens = totalInputTokens
+        self.totalOutputTokens = totalOutputTokens
+        self.isEstimated = isEstimated
+        self.tokensPerDollar = tokensPerDollar
+        self.dailyData = dailyData
+        self.providerBreakdown = providerBreakdown
+        self.providerUsage = providerUsage
+        self.tagBreakdown = tagBreakdown
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        range = try container.decodeIfPresent(String.self, forKey: .range) ?? ""
+        totalSpendUsd = try container.decodeIfPresent(Double.self, forKey: .totalSpendUsd) ?? 0
+        totalTokens = try container.decodeIfPresent(Int.self, forKey: .totalTokens) ?? 0
+        totalInputTokens = try container.decodeIfPresent(Int.self, forKey: .totalInputTokens) ?? 0
+        totalOutputTokens = try container.decodeIfPresent(Int.self, forKey: .totalOutputTokens) ?? 0
+        isEstimated = try container.decodeIfPresent(Bool.self, forKey: .isEstimated) ?? false
+        tokensPerDollar = try container.decodeIfPresent(Double.self, forKey: .tokensPerDollar) ?? 0
+        dailyData = try container.decodeIfPresent([DailyDataPoint].self, forKey: .dailyData) ?? []
+        providerBreakdown = try container.decodeIfPresent([ProviderBreakdown].self, forKey: .providerBreakdown) ?? []
+        providerUsage = try container.decodeIfPresent([ProviderUsage].self, forKey: .providerUsage) ?? []
+        tagBreakdown = try container.decodeIfPresent([TagBreakdown].self, forKey: .tagBreakdown) ?? []
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case range
+        case totalSpendUsd = "total_spend_usd"
+        case totalTokens = "total_tokens"
+        case totalInputTokens = "total_input_tokens"
+        case totalOutputTokens = "total_output_tokens"
+        case isEstimated = "is_estimated"
+        case tokensPerDollar = "tokens_per_dollar"
+        case dailyData = "daily_data"
+        case providerBreakdown = "provider_breakdown"
+        case providerUsage = "provider_usage"
+        case tagBreakdown = "tag_breakdown"
+    }
+}
+
 // MARK: - History API models
 
 /// Server-computed usage statistics over a history range.
