@@ -110,6 +110,8 @@
     <string name="status_view_history">Prikaži istoriju</string>
     <string name="status_remaining_description">%1$s preostalo %2$s</string>
     <string name="status_rpm">RPM: %1$d/%2$d (%3$s)</string>
+    <string name="status_rpm_simple">RPM: %1$d/%2$d</string>
+    <string name="status_tpm_simple">TPM: %1$d/%2$d</string>
 
     <!-- Setup screen -->
     <string name="setup_ready">Spremno.</string>

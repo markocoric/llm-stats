@@ -620,6 +620,12 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.meta-chip.warning {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
 .warn-note {
   font-size: 0.75rem;
   color: var(--warn);

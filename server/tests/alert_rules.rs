@@ -47,6 +47,10 @@ fn normalized(remaining: f64, limit_total: f64) -> NormalizedSnapshot {
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: json!({}),
     }
 }
@@ -221,6 +225,10 @@ async fn summary_includes_active_alerts() {
             rate_limit_remaining: None,
             rate_limit_limit: None,
             rate_limit_reset: None,
+            rate_limit_remaining_requests: None,
+            rate_limit_limit_requests: None,
+            rate_limit_remaining_tokens: None,
+            rate_limit_limit_tokens: None,
             raw_json: "{}".to_string(),
         },
     )

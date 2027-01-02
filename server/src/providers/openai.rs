@@ -20,8 +20,9 @@ use chrono::{DateTime, Datelike, SecondsFormat, TimeZone, Utc};
 use serde_json::{Map, Value};
 
 use super::{
-    as_amount, extract_token_split, get_json_keep_forbidden, safe_sub, ModelUsage,
-    NormalizedSnapshot, ProviderError, Unit,
+    apply_rate_limit, as_amount, extract_token_split, get_json_keep_forbidden,
+    get_json_keep_forbidden_meta, safe_sub, ModelUsage, NormalizedSnapshot, ProviderError,
+    RateLimitInfo, Unit,
 };
 
 const BASE_URL: &str = "https://api.openai.com";
@@ -287,11 +288,17 @@ async fn fetch_with_base(
     let (month_start, next_month_start, today_start) = month_bounds_utc(now)?;
     let mut all_buckets = Vec::new();
     let mut next_page: Option<String> = None;
+    let mut rate_limit: Option<RateLimitInfo> = None;
 
     for _ in 0..MAX_PAGES {
         let url = build_costs_url(base_url, month_start, cfg, next_page.as_deref())?;
-        let page = match get_json_keep_forbidden(client, &url, token).await {
-            Ok(value) => value,
+        let page = match get_json_keep_forbidden_meta(client, &url, token).await {
+            Ok((value, page_rate_limit)) => {
+                if page_rate_limit.is_some() {
+                    rate_limit = page_rate_limit;
+                }
+                value
+            }
             Err(ProviderError::HttpStatus { status: 403, .. }) => {
                 return Err(ProviderError::Config(FORBIDDEN_HINT.to_string()));
             }
@@ -341,13 +348,15 @@ async fn fetch_with_base(
         }
     };
 
-    normalize_buckets(
+    let mut snapshot = normalize_buckets(
         &all_buckets,
         cfg.monthly_budget,
         next_month_start,
         today_start,
         token_split,
-    )
+    )?;
+    apply_rate_limit(&mut snapshot, rate_limit);
+    Ok(snapshot)
 }
 
 fn normalize_buckets(
@@ -469,6 +478,10 @@ fn normalize_buckets(
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: Value::Object(raw),
     })
 }
@@ -694,6 +707,68 @@ mod tests {
         assert_eq!(snap.output_tokens, Some(120));
         assert_eq!(snap.usage_24h_tokens, Some(420));
         assert_eq!(snap.raw_json["llm_stats_usage"]["input_tokens"], 300);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn fetch_captures_rate_limit_headers() {
+        use axum::{http::HeaderMap, routing::get, Router};
+
+        let app = Router::new().route(
+            COSTS_PATH,
+            get(|| async {
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    "x-ratelimit-remaining-requests",
+                    "45".parse().expect("header"),
+                );
+                headers.insert("x-ratelimit-limit-requests", "60".parse().expect("header"));
+                headers.insert("x-ratelimit-reset-requests", "30".parse().expect("header"));
+                headers.insert(
+                    "x-ratelimit-remaining-tokens",
+                    "9000".parse().expect("header"),
+                );
+                headers.insert("x-ratelimit-limit-tokens", "10000".parse().expect("header"));
+                headers.insert("x-ratelimit-reset-tokens", "12".parse().expect("header"));
+                (
+                    headers,
+                    json!({
+                        "object": "page",
+                        "data": [],
+                        "has_more": false
+                    })
+                    .to_string(),
+                )
+            }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+        let snap = fetch_with_base(
+            &client,
+            &format!("http://{addr}"),
+            "sk-admin-test",
+            &OpenAiConfig::default(),
+            now,
+        )
+        .await
+        .expect("fetch ok");
+        assert_eq!(snap.rate_limit_remaining, Some(45));
+        assert_eq!(snap.rate_limit_limit, Some(60));
+        assert_eq!(snap.rate_limit_reset, Some(30));
+        assert_eq!(snap.rate_limit_remaining_requests, Some(45));
+        assert_eq!(snap.rate_limit_limit_requests, Some(60));
+        assert_eq!(snap.rate_limit_remaining_tokens, Some(9000));
+        assert_eq!(snap.rate_limit_limit_tokens, Some(10000));
 
         server.abort();
     }

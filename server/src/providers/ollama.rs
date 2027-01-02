@@ -8,8 +8,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{
-    clamp_percent, get_json, safe_sub, used_from_limit, NormalizedSnapshot, ProviderError,
-    QuotaBalance, QuotaWindow, Unit,
+    apply_rate_limit, clamp_percent, get_json, get_json_meta, safe_sub, used_from_limit,
+    NormalizedSnapshot, ProviderError, QuotaBalance, QuotaWindow, Unit,
 };
 
 const BALANCE_URL: &str = "https://ollama.com/api/balance";
@@ -91,7 +91,7 @@ pub async fn fetch(
         ));
     }
 
-    let balance_value = get_json(client, BALANCE_URL, secret).await?;
+    let (balance_value, rate_limit) = get_json_meta(client, BALANCE_URL, secret).await?;
 
     // The 24h usage endpoint is a bonus; a failure there must not hide a valid
     // balance reading. The reason is preserved in `raw_json.usage_error`.
@@ -113,6 +113,7 @@ pub async fn fetch(
     });
 
     let mut snapshot = normalize(&balance_value, usage.as_ref())?;
+    apply_rate_limit(&mut snapshot, rate_limit);
 
     let mut raw = json!({ "balance": balance_value, "usage": usage_value });
     if let (Some(object), Some(error)) = (raw.as_object_mut(), usage_error) {
@@ -201,6 +202,10 @@ fn normalize(
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: Value::Null,
     };
 

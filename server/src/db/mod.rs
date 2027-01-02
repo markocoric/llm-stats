@@ -33,6 +33,7 @@ const DAILY_USAGE_QUOTA_TYPE_MIGRATION_SQL: &str =
 const DAILY_USAGE_TOTAL_TOKENS_MIGRATION_SQL: &str =
     include_str!("../../migrations/012_daily_usage_total_tokens.sql");
 const ACCOUNT_PLANS_MIGRATION_SQL: &str = include_str!("../../migrations/013_account_plans.sql");
+const RATE_LIMITS_V2_MIGRATION_SQL: &str = include_str!("../../migrations/014_rate_limits.sql");
 
 /// One entry of the ordered migration list.
 struct Migration {
@@ -110,6 +111,11 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         name: "013_account_plans.sql",
         sql: ACCOUNT_PLANS_MIGRATION_SQL,
+        alter: true,
+    },
+    Migration {
+        name: "014_rate_limits.sql",
+        sql: RATE_LIMITS_V2_MIGRATION_SQL,
         alter: true,
     },
 ];

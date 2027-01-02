@@ -12,7 +12,8 @@ pub const STATUS_ERROR: &str = "error";
 const SNAPSHOT_COLUMNS: &str = "id, account_id, fetched_at, status, error_message, unit, \
      remaining, limit_total, used, secondary_balance, secondary_label, reset_at, \
      usage_24h_usd, usage_24h_tokens, rate_limit_remaining, rate_limit_limit, \
-     rate_limit_reset, raw_json";
+     rate_limit_reset, rate_limit_remaining_requests, rate_limit_limit_requests, \
+     rate_limit_remaining_tokens, rate_limit_limit_tokens, raw_json";
 
 /// A persisted, normalized provider reading.
 #[derive(Debug, Clone)]
@@ -34,6 +35,10 @@ pub struct Snapshot {
     pub rate_limit_remaining: Option<i64>,
     pub rate_limit_limit: Option<i64>,
     pub rate_limit_reset: Option<i64>,
+    pub rate_limit_remaining_requests: Option<i64>,
+    pub rate_limit_limit_requests: Option<i64>,
+    pub rate_limit_remaining_tokens: Option<i64>,
+    pub rate_limit_limit_tokens: Option<i64>,
     pub raw_json: String,
 }
 
@@ -62,6 +67,10 @@ pub struct NewSnapshot {
     pub rate_limit_remaining: Option<i64>,
     pub rate_limit_limit: Option<i64>,
     pub rate_limit_reset: Option<i64>,
+    pub rate_limit_remaining_requests: Option<i64>,
+    pub rate_limit_limit_requests: Option<i64>,
+    pub rate_limit_remaining_tokens: Option<i64>,
+    pub rate_limit_limit_tokens: Option<i64>,
     pub raw_json: String,
 }
 
@@ -71,8 +80,10 @@ pub async fn insert(db: &Database, snapshot: &NewSnapshot) -> Result<(), DbError
             "INSERT INTO snapshots \
              (account_id, fetched_at, status, error_message, unit, remaining, limit_total, used, \
               secondary_balance, secondary_label, reset_at, usage_24h_usd, usage_24h_tokens, \
-              rate_limit_remaining, rate_limit_limit, rate_limit_reset, raw_json) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              rate_limit_remaining, rate_limit_limit, rate_limit_reset, \
+              rate_limit_remaining_requests, rate_limit_limit_requests, \
+              rate_limit_remaining_tokens, rate_limit_limit_tokens, raw_json) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 snapshot.account_id.clone(),
                 snapshot.fetched_at.clone(),
@@ -90,6 +101,10 @@ pub async fn insert(db: &Database, snapshot: &NewSnapshot) -> Result<(), DbError
                 snapshot.rate_limit_remaining,
                 snapshot.rate_limit_limit,
                 snapshot.rate_limit_reset,
+                snapshot.rate_limit_remaining_requests,
+                snapshot.rate_limit_limit_requests,
+                snapshot.rate_limit_remaining_tokens,
+                snapshot.rate_limit_limit_tokens,
                 snapshot.raw_json.clone(),
             ],
         )
@@ -265,6 +280,10 @@ fn row_to_snapshot(row: &libsql::Row) -> Result<Snapshot, DbError> {
         rate_limit_remaining: row.get(14)?,
         rate_limit_limit: row.get(15)?,
         rate_limit_reset: row.get(16)?,
-        raw_json: row.get(17)?,
+        rate_limit_remaining_requests: row.get(17)?,
+        rate_limit_limit_requests: row.get(18)?,
+        rate_limit_remaining_tokens: row.get(19)?,
+        rate_limit_limit_tokens: row.get(20)?,
+        raw_json: row.get(21)?,
     })
 }

@@ -185,6 +185,10 @@ pub struct SnapshotView {
     pub rate_limit_remaining: Option<i64>,
     pub rate_limit_limit: Option<i64>,
     pub rate_limit_reset: Option<i64>,
+    pub rate_limit_remaining_requests: Option<i64>,
+    pub rate_limit_limit_requests: Option<i64>,
+    pub rate_limit_remaining_tokens: Option<i64>,
+    pub rate_limit_limit_tokens: Option<i64>,
     /// Additional provider quota windows (e.g. Ollama legacy session + weekly).
     pub windows: Vec<QuotaWindow>,
     /// Per-model (or per-tool) usage when the provider exposes a breakdown.
@@ -224,6 +228,10 @@ impl From<&Snapshot> for SnapshotView {
             rate_limit_remaining: snapshot.rate_limit_remaining,
             rate_limit_limit: snapshot.rate_limit_limit,
             rate_limit_reset: snapshot.rate_limit_reset,
+            rate_limit_remaining_requests: snapshot.rate_limit_remaining_requests,
+            rate_limit_limit_requests: snapshot.rate_limit_limit_requests,
+            rate_limit_remaining_tokens: snapshot.rate_limit_remaining_tokens,
+            rate_limit_limit_tokens: snapshot.rate_limit_limit_tokens,
             windows: Vec::new(),
             model_usage: Vec::new(),
             model_breakdown: Vec::new(),
@@ -1472,6 +1480,10 @@ mod tests {
             rate_limit_remaining: None,
             rate_limit_limit: None,
             rate_limit_reset: None,
+            rate_limit_remaining_requests: None,
+            rate_limit_limit_requests: None,
+            rate_limit_remaining_tokens: None,
+            rate_limit_limit_tokens: None,
             raw_json: raw.to_string(),
         }
     }

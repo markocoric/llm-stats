@@ -365,6 +365,10 @@ pub fn normalize(payload: &Value) -> Result<NormalizedSnapshot, ProviderError> {
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: build_raw_json(payload, limit_reached),
     })
 }

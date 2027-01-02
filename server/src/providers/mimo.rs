@@ -255,6 +255,10 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: raw,
     })
 }
@@ -394,6 +398,10 @@ fn normalize_token_plan(value: &Value) -> Result<NormalizedSnapshot, ProviderErr
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: raw,
     })
 }

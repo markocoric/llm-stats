@@ -426,8 +426,8 @@ private fun AccountCard(
                 PrimaryLine(snapshot, accent, warning)
                 WindowLines(snapshot, accent, warning)
                 SecondaryLine(snapshot)
-                RateLimitLine(snapshot)
                 ResetLine(snapshot)
+                RateLimitLine(snapshot)
                 if (warning) {
                     Text(
                         text = "⚠ " + (account.warningSubject ?: stringResource(R.string.status_warning_default)),
@@ -578,20 +578,38 @@ private fun SecondaryLine(snapshot: Snapshot) {
 
 @Composable
 private fun RateLimitLine(snapshot: Snapshot) {
-    val remaining = snapshot.rateLimitRemaining ?: return
-    val limit = snapshot.rateLimitLimit ?: return
-    val reset = snapshot.rateLimitReset ?: return
-    if (limit <= 0) return
+    val rpmRemaining = snapshot.rateLimitRemainingRequests ?: snapshot.rateLimitRemaining
+    val rpmLimit = snapshot.rateLimitLimitRequests ?: snapshot.rateLimitLimit
+    if (rpmRemaining != null && rpmLimit != null && rpmLimit > 0) {
+        val low = (rpmRemaining.toDouble() / rpmLimit.toDouble()) * 100.0 < 20.0
+        val reset = snapshot.rateLimitReset
+        val text = if (reset != null) {
+            val resetText = Format.reset(Instant.ofEpochSecond(reset).toString())
+            stringResource(R.string.status_rpm, rpmRemaining, rpmLimit, resetText)
+        } else {
+            stringResource(R.string.status_rpm_simple, rpmRemaining, rpmLimit)
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (low) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 
-    val percentage = (remaining.toDouble() / limit.toDouble()) * 100.0
-    val resetText = Format.reset(Instant.ofEpochSecond(reset).toString())
-    Text(
-        text = stringResource(R.string.status_rpm, remaining, limit, resetText),
-        style = MaterialTheme.typography.bodySmall,
-        color = if (percentage < 20.0) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
-    )
+    val tpmRemaining = snapshot.rateLimitRemainingTokens
+    val tpmLimit = snapshot.rateLimitLimitTokens
+    if (tpmRemaining != null && tpmLimit != null && tpmLimit > 0) {
+        val low = (tpmRemaining.toDouble() / tpmLimit.toDouble()) * 100.0 < 20.0
+        Text(
+            text = stringResource(R.string.status_tpm_simple, tpmRemaining, tpmLimit),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (low) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }
 
 @Composable

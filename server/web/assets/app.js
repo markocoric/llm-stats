@@ -732,6 +732,7 @@
     if (hasValue(latest?.usage_24h_tokens)) {
       metaRow.append(el('span', 'meta-chip', `${formatCompact(latest.usage_24h_tokens)} tokens`));
     }
+    for (const chip of renderRateLimit(latest)) metaRow.append(chip);
     if (metaRow.childElementCount) card.append(metaRow);
     card.append(actions);
 
@@ -742,6 +743,36 @@
     });
 
     return card;
+  }
+
+  function renderRateLimit(latest) {
+    const chips = [];
+
+    const rpmRemaining = hasValue(latest?.rate_limit_remaining_requests)
+      ? latest.rate_limit_remaining_requests
+      : latest?.rate_limit_remaining;
+    const rpmLimit = hasValue(latest?.rate_limit_limit_requests)
+      ? latest.rate_limit_limit_requests
+      : latest?.rate_limit_limit;
+    if (hasValue(rpmRemaining) && hasValue(rpmLimit) && rpmLimit > 0) {
+      const chip = el('span', 'meta-chip', `RPM: ${rpmRemaining}/${rpmLimit}`);
+      if (rpmRemaining / rpmLimit < 0.2) chip.classList.add('warning');
+      chips.push(chip);
+    }
+
+    const tpmRemaining = latest?.rate_limit_remaining_tokens;
+    const tpmLimit = latest?.rate_limit_limit_tokens;
+    if (hasValue(tpmRemaining) && hasValue(tpmLimit) && tpmLimit > 0) {
+      const chip = el(
+        'span',
+        'meta-chip',
+        `TPM: ${formatCompact(tpmRemaining)}/${formatCompact(tpmLimit)}`,
+      );
+      if (tpmRemaining / tpmLimit < 0.2) chip.classList.add('warning');
+      chips.push(chip);
+    }
+
+    return chips;
   }
 
   function renderMetric(latest) {

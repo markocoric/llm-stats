@@ -25,8 +25,8 @@ use chrono::{DateTime, Datelike, SecondsFormat, TimeZone, Utc};
 use serde_json::{Map, Value};
 
 use super::{
-    as_amount, extract_token_split, safe_sub, sanitize_error_text, ModelUsage, NormalizedSnapshot,
-    ProviderError, Unit,
+    apply_rate_limit, as_amount, extract_token_split, parse_rate_limit_headers, safe_sub,
+    sanitize_error_text, ModelUsage, NormalizedSnapshot, ProviderError, RateLimitInfo, Unit,
 };
 
 const BASE_URL: &str = "https://api.anthropic.com";
@@ -191,7 +191,7 @@ async fn fetch_today_tokens(
 
     for _ in 0..MAX_PAGES {
         let url = build_usage_report_url(base_url, starting_at, ending_at, next_page.as_deref())?;
-        let page = get_anthropic_json(client, &url, token).await?;
+        let (page, _) = get_anthropic_json(client, &url, token).await?;
 
         let Some(buckets) = page.get("data").and_then(Value::as_array) else {
             let split = extract_token_split(&page);
@@ -263,7 +263,7 @@ async fn get_anthropic_json(
     client: &reqwest::Client,
     url: &str,
     api_key: &str,
-) -> Result<Value, ProviderError> {
+) -> Result<(Value, Option<RateLimitInfo>), ProviderError> {
     let response = client
         .get(url)
         .header("x-api-key", api_key)
@@ -273,6 +273,7 @@ async fn get_anthropic_json(
         .await?;
 
     let status = response.status();
+    let rate_limit = parse_rate_limit_headers(response.headers());
     let body = response.text().await?;
 
     if status == reqwest::StatusCode::UNAUTHORIZED {
@@ -291,12 +292,13 @@ async fn get_anthropic_json(
         });
     }
 
-    serde_json::from_str(&body).map_err(|error| {
+    let value = serde_json::from_str(&body).map_err(|error| {
         ProviderError::InvalidResponse(format!(
             "{error} while parsing {}",
             sanitize_error_text(&body, 200)
         ))
-    })
+    })?;
+    Ok((value, rate_limit))
 }
 
 pub async fn fetch(
@@ -328,10 +330,14 @@ async fn fetch_with_base(
 
     let mut all_buckets = Vec::new();
     let mut next_page: Option<String> = None;
+    let mut rate_limit: Option<RateLimitInfo> = None;
 
     for _ in 0..MAX_PAGES {
         let url = build_cost_url(base_url, &starting_at, &ending_at, next_page.as_deref())?;
-        let page = get_anthropic_json(client, &url, token).await?;
+        let (page, page_rate_limit) = get_anthropic_json(client, &url, token).await?;
+        if page_rate_limit.is_some() {
+            rate_limit = page_rate_limit;
+        }
 
         let buckets = page.get("data").and_then(Value::as_array).ok_or_else(|| {
             ProviderError::InvalidResponse(
@@ -378,13 +384,15 @@ async fn fetch_with_base(
         }
     };
 
-    normalize_buckets(
+    let mut snapshot = normalize_buckets(
         &all_buckets,
         cfg,
         bounds.next_start,
         bounds.today_start,
         token_split,
-    )
+    )?;
+    apply_rate_limit(&mut snapshot, rate_limit);
+    Ok(snapshot)
 }
 
 fn normalize_buckets(
@@ -516,6 +524,10 @@ fn normalize_buckets(
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: Value::Object(raw),
     })
 }
@@ -720,6 +732,68 @@ mod tests {
         assert_eq!(snap.output_tokens, Some(80));
         assert_eq!(snap.usage_24h_tokens, Some(310));
         assert_eq!(snap.raw_json["llm_stats_usage"]["output_tokens"], 80);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn fetch_captures_rate_limit_headers() {
+        use axum::{
+            http::{HeaderMap, StatusCode},
+            routing::get,
+            Router,
+        };
+
+        let app = Router::new()
+            .route(
+                COST_REPORT_PATH,
+                get(|| async {
+                    let mut headers = HeaderMap::new();
+                    headers.insert(
+                        "x-ratelimit-remaining-requests",
+                        "12".parse().expect("header"),
+                    );
+                    headers.insert("x-ratelimit-limit-requests", "50".parse().expect("header"));
+                    headers.insert("x-ratelimit-reset-requests", "20".parse().expect("header"));
+                    headers.insert(
+                        "x-ratelimit-remaining-tokens",
+                        "4000".parse().expect("header"),
+                    );
+                    headers.insert(
+                        "x-ratelimit-limit-tokens",
+                        "80000".parse().expect("header"),
+                    );
+                    headers.insert("x-ratelimit-reset-tokens", "15".parse().expect("header"));
+                    (StatusCode::OK, headers, FIXTURE)
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+        let snap = fetch_with_base(
+            &client,
+            &format!("http://{addr}"),
+            "sk-ant-admin-test",
+            &AnthropicConfig::default(),
+            now,
+        )
+        .await
+        .expect("fetch ok");
+        assert_eq!(snap.rate_limit_remaining, Some(12));
+        assert_eq!(snap.rate_limit_limit, Some(50));
+        assert_eq!(snap.rate_limit_reset, Some(20));
+        assert_eq!(snap.rate_limit_remaining_requests, Some(12));
+        assert_eq!(snap.rate_limit_limit_requests, Some(50));
+        assert_eq!(snap.rate_limit_remaining_tokens, Some(4000));
+        assert_eq!(snap.rate_limit_limit_tokens, Some(80000));
 
         server.abort();
     }

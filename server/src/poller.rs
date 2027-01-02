@@ -315,6 +315,10 @@ impl Poller {
             rate_limit_remaining: normalized.rate_limit_remaining,
             rate_limit_limit: normalized.rate_limit_limit,
             rate_limit_reset: normalized.rate_limit_reset,
+            rate_limit_remaining_requests: normalized.rate_limit_remaining_requests,
+            rate_limit_limit_requests: normalized.rate_limit_limit_requests,
+            rate_limit_remaining_tokens: normalized.rate_limit_remaining_tokens,
+            rate_limit_limit_tokens: normalized.rate_limit_limit_tokens,
             raw_json,
         };
 
@@ -482,6 +486,10 @@ impl Poller {
             rate_limit_remaining: None,
             rate_limit_limit: None,
             rate_limit_reset: None,
+            rate_limit_remaining_requests: None,
+            rate_limit_limit_requests: None,
+            rate_limit_remaining_tokens: None,
+            rate_limit_limit_tokens: None,
             raw_json: json!({ "error": message }).to_string(),
         };
 

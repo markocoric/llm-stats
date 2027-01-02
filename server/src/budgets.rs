@@ -118,6 +118,10 @@ pub fn normalized_snapshot(snapshot: &Snapshot) -> NormalizedSnapshot {
         rate_limit_remaining: snapshot.rate_limit_remaining,
         rate_limit_limit: snapshot.rate_limit_limit,
         rate_limit_reset: snapshot.rate_limit_reset,
+        rate_limit_remaining_requests: snapshot.rate_limit_remaining_requests,
+        rate_limit_limit_requests: snapshot.rate_limit_limit_requests,
+        rate_limit_remaining_tokens: snapshot.rate_limit_remaining_tokens,
+        rate_limit_limit_tokens: snapshot.rate_limit_limit_tokens,
         raw_json,
     }
 }

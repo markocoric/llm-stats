@@ -227,28 +227,68 @@ pub struct NormalizedSnapshot {
     pub rate_limit_remaining: Option<i64>,
     pub rate_limit_limit: Option<i64>,
     pub rate_limit_reset: Option<i64>,
+    pub rate_limit_remaining_requests: Option<i64>,
+    pub rate_limit_limit_requests: Option<i64>,
+    pub rate_limit_remaining_tokens: Option<i64>,
+    pub rate_limit_limit_tokens: Option<i64>,
     pub raw_json: Value,
 }
 
 /// Rate limit state reported through `x-ratelimit-*` response headers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitInfo {
-    pub remaining: i64,
-    pub limit: i64,
-    /// Epoch seconds when the window resets.
-    pub reset: i64,
+    pub remaining: Option<i64>,
+    pub limit: Option<i64>,
+    /// Epoch seconds when the request window resets.
+    pub reset: Option<i64>,
+    pub remaining_tokens: Option<i64>,
+    pub limit_tokens: Option<i64>,
+    /// Epoch seconds when the token window resets.
+    pub reset_tokens: Option<i64>,
 }
 
-/// Parses the request rate limit headers sent by OpenAI-compatible providers.
+/// Parses the request (RPM) and token (TPM) rate limit headers sent by providers.
+///
+/// A window is only reported when its `remaining` and `limit` headers are both
+/// present, so a partial header set never yields misleading numbers. Returns
+/// `None` when neither window is available.
 pub fn parse_rate_limit_headers(headers: &HeaderMap) -> Option<RateLimitInfo> {
-    let remaining = header_i64(headers, "x-ratelimit-remaining-requests")?;
-    let limit = header_i64(headers, "x-ratelimit-limit-requests")?;
-    let reset = header_i64(headers, "x-ratelimit-reset-requests")?;
+    let remaining_requests = header_i64(headers, "x-ratelimit-remaining-requests");
+    let limit_requests = header_i64(headers, "x-ratelimit-limit-requests");
+    let reset_requests = header_i64(headers, "x-ratelimit-reset-requests");
+    let remaining_tokens = header_i64(headers, "x-ratelimit-remaining-tokens");
+    let limit_tokens = header_i64(headers, "x-ratelimit-limit-tokens");
+    let reset_tokens = header_i64(headers, "x-ratelimit-reset-tokens");
+
+    let has_requests = remaining_requests.is_some() && limit_requests.is_some();
+    let has_tokens = remaining_tokens.is_some() && limit_tokens.is_some();
+    if !has_requests && !has_tokens {
+        return None;
+    }
+
     Some(RateLimitInfo {
-        remaining,
-        limit,
-        reset,
+        remaining: if has_requests { remaining_requests } else { None },
+        limit: if has_requests { limit_requests } else { None },
+        reset: if has_requests { reset_requests } else { None },
+        remaining_tokens: if has_tokens { remaining_tokens } else { None },
+        limit_tokens: if has_tokens { limit_tokens } else { None },
+        reset_tokens: if has_tokens { reset_tokens } else { None },
     })
+}
+
+/// Copies parsed rate limit headers onto a snapshot, preserving the legacy
+/// request-only columns for backward compatibility.
+pub(crate) fn apply_rate_limit(snapshot: &mut NormalizedSnapshot, info: Option<RateLimitInfo>) {
+    let Some(info) = info else {
+        return;
+    };
+    snapshot.rate_limit_remaining = info.remaining;
+    snapshot.rate_limit_limit = info.limit;
+    snapshot.rate_limit_reset = info.reset;
+    snapshot.rate_limit_remaining_requests = info.remaining;
+    snapshot.rate_limit_limit_requests = info.limit;
+    snapshot.rate_limit_remaining_tokens = info.remaining_tokens;
+    snapshot.rate_limit_limit_tokens = info.limit_tokens;
 }
 
 fn header_i64(headers: &HeaderMap, name: &str) -> Option<i64> {
@@ -521,6 +561,15 @@ pub(crate) async fn get_json(
     secret: &str,
 ) -> Result<Value, ProviderError> {
     get_json_with(client, url, |request| request.bearer_auth(secret)).await
+}
+
+/// Same as [`get_json`], but also returns the rate limit headers when present.
+pub(crate) async fn get_json_meta(
+    client: &reqwest::Client,
+    url: &str,
+    secret: &str,
+) -> Result<(Value, Option<RateLimitInfo>), ProviderError> {
+    request_json_meta(client, url, |request| request.bearer_auth(secret), true).await
 }
 
 /// Same as [`get_json`], but keeps HTTP 403 as `HttpStatus` instead of
@@ -1373,15 +1422,55 @@ mod tests {
         assert_eq!(
             parse_rate_limit_headers(&headers),
             Some(RateLimitInfo {
-                remaining: 45,
-                limit: 60,
-                reset: 1_700_000_000,
+                remaining: Some(45),
+                limit: Some(60),
+                reset: Some(1_700_000_000),
+                remaining_tokens: None,
+                limit_tokens: None,
+                reset_tokens: None,
             })
         );
 
         let mut partial = HeaderMap::new();
         partial.insert("x-ratelimit-remaining-requests", "45".parse().expect("hdr"));
         assert_eq!(parse_rate_limit_headers(&partial), None);
+    }
+
+    #[test]
+    fn parses_token_rate_limit_headers() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-ratelimit-remaining-requests", "45".parse().expect("hdr"));
+        headers.insert("x-ratelimit-limit-requests", "60".parse().expect("hdr"));
+        headers.insert("x-ratelimit-reset-requests", "30".parse().expect("hdr"));
+        headers.insert("x-ratelimit-remaining-tokens", "9000".parse().expect("hdr"));
+        headers.insert("x-ratelimit-limit-tokens", "10000".parse().expect("hdr"));
+        headers.insert("x-ratelimit-reset-tokens", "12".parse().expect("hdr"));
+        assert_eq!(
+            parse_rate_limit_headers(&headers),
+            Some(RateLimitInfo {
+                remaining: Some(45),
+                limit: Some(60),
+                reset: Some(30),
+                remaining_tokens: Some(9000),
+                limit_tokens: Some(10000),
+                reset_tokens: Some(12),
+            })
+        );
+
+        let mut tokens_only = HeaderMap::new();
+        tokens_only.insert("x-ratelimit-remaining-tokens", "9000".parse().expect("hdr"));
+        tokens_only.insert("x-ratelimit-limit-tokens", "10000".parse().expect("hdr"));
+        assert_eq!(
+            parse_rate_limit_headers(&tokens_only),
+            Some(RateLimitInfo {
+                remaining: None,
+                limit: None,
+                reset: None,
+                remaining_tokens: Some(9000),
+                limit_tokens: Some(10000),
+                reset_tokens: None,
+            })
+        );
     }
 
     #[test]

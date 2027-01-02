@@ -211,6 +211,10 @@ data class Snapshot(
     @SerialName("rate_limit_remaining") val rateLimitRemaining: Long? = null,
     @SerialName("rate_limit_limit") val rateLimitLimit: Long? = null,
     @SerialName("rate_limit_reset") val rateLimitReset: Long? = null,
+    @SerialName("rate_limit_remaining_requests") val rateLimitRemainingRequests: Long? = null,
+    @SerialName("rate_limit_limit_requests") val rateLimitLimitRequests: Long? = null,
+    @SerialName("rate_limit_remaining_tokens") val rateLimitRemainingTokens: Long? = null,
+    @SerialName("rate_limit_limit_tokens") val rateLimitLimitTokens: Long? = null,
     val windows: List<QuotaWindow> = emptyList(),
     @SerialName("model_usage") val modelUsage: List<ModelUsage> = emptyList(),
     /** Server-sorted, percentage-annotated breakdown. */

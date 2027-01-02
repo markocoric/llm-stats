@@ -23,8 +23,8 @@
 use serde_json::Value;
 
 use super::{
-    as_amount, get_json_keep_forbidden, get_json_keep_forbidden_meta, safe_div, safe_mul, safe_sub,
-    NormalizedSnapshot, ProviderError, QuotaBalance, QuotaWindow, RateLimitInfo, Unit,
+    apply_rate_limit, as_amount, get_json_keep_forbidden, get_json_keep_forbidden_meta, safe_div,
+    safe_mul, safe_sub, NormalizedSnapshot, ProviderError, QuotaBalance, QuotaWindow, Unit,
 };
 
 const BASE_URL: &str = "https://api.mistral.ai";
@@ -102,14 +102,6 @@ async fn fetch_with_base(
     Ok(snapshot)
 }
 
-fn apply_rate_limit(snapshot: &mut NormalizedSnapshot, rate_limit: Option<RateLimitInfo>) {
-    if let Some(info) = rate_limit {
-        snapshot.rate_limit_remaining = Some(info.remaining);
-        snapshot.rate_limit_limit = Some(info.limit);
-        snapshot.rate_limit_reset = Some(info.reset);
-    }
-}
-
 /// Turns a Mistral budget payload into a snapshot.
 ///
 /// Pure so the parser stays testable without a network.
@@ -158,6 +150,10 @@ fn normalize(value: &Value) -> Result<NormalizedSnapshot, ProviderError> {
         rate_limit_remaining: None,
         rate_limit_limit: None,
         rate_limit_reset: None,
+        rate_limit_remaining_requests: None,
+        rate_limit_limit_requests: None,
+        rate_limit_remaining_tokens: None,
+        rate_limit_limit_tokens: None,
         raw_json: raw,
     })
 }

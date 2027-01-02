@@ -184,6 +184,10 @@ impl From<SnapshotFixture> for SnapshotView {
             rate_limit_remaining: None,
             rate_limit_limit: None,
             rate_limit_reset: None,
+            rate_limit_remaining_requests: None,
+            rate_limit_limit_requests: None,
+            rate_limit_remaining_tokens: None,
+            rate_limit_limit_tokens: None,
         }
     }
 }
@@ -315,6 +319,10 @@ async fn summary_endpoint_computes_badge_text_from_query_preferences() {
             rate_limit_remaining: None,
             rate_limit_limit: None,
             rate_limit_reset: None,
+            rate_limit_remaining_requests: None,
+            rate_limit_limit_requests: None,
+            rate_limit_remaining_tokens: None,
+            rate_limit_limit_tokens: None,
             raw_json: json!({}).to_string(),
         },
     )
